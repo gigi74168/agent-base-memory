@@ -50,8 +50,10 @@ test('cocher une case enregistre la note', async ({ page, request }) => {
 test('créer une note, écrire avec la suggestion [[ et retrouver le texte', async ({ page, request }, testInfo) => {
   const name = `Test ${uid()}`;
   await page.goto('/');
-  if (isMobile(testInfo)) await page.locator('.bottom-nav .new').tap();
-  else await page.keyboard.press('Control+n');
+  if (isMobile(testInfo)) {
+    await page.locator('.bottom-nav .new').tap();
+    await page.locator('.pop-item', { hasText: 'Note' }).first().tap();
+  } else await page.keyboard.press('Control+n');
   await page.locator('#f-title').fill(name);
   await page.locator('#f-folder').fill('essais');
   await page.getByRole('button', { name: 'Créer', exact: true }).click();

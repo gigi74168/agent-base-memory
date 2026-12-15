@@ -158,7 +158,7 @@ export async function createApp(config, { log = console } = {}) {
     setHeaders: (res, p) => res.set('Cache-Control', p.endsWith('.html') ? 'no-cache' : 'public, max-age=3600'),
   }));
   const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
-  app.get(['/', '/note/*', '/graph', '/settings', '/login', '/setup', '/search'], (_req, res) => {
+  app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/login', '/setup', '/search'], (_req, res) => {
     res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' }).sendFile(path.join(PUBLIC, 'index.html'));
   });
 
