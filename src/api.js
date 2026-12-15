@@ -1,0 +1,126 @@
+// API REST v1 : /api/v1/... (jeton d'agent en Bearer ou session du navigateur).
+import express from 'express';
+import { badRequest, HttpError } from './errors.js';
+import { openapi } from './openapi.js';
+
+const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+export function requireScope(scope) {
+  return (req, _res, next) => {
+    const p = req.principal;
+    if (!p) return next(new HttpError(401, 'unauthorized', 'Authentification requise (jeton Bearer ou session).'));
+    if (scope === 'write' && p.scope === 'read') return next(new HttpError(403, 'forbidden', 'Ce jeton est en lecture seule.'));
+    if (scope === 'admin' && p.scope !== 'admin') return next(new HttpError(403, 'forbidden', 'Réservé à la session du propriétaire.'));
+    next();
+  };
+}
+
+const authorOf = (req) => (req.principal?.kind === 'token' ? req.principal.name : 'web');
+
+// Le chemin de la note est tout ce qui suit /notes/ (peut contenir des /).
+const pathParam = (req) => {
+  const p = req.params[0];
+  if (!p) throw badRequest('Chemin de note manquant');
+  return p;
+};
+
+export function apiRouter({ store, auth, config }) {
+  const r = express.Router();
+  const read = requireScope('read');
+  const write = requireScope('write');
+
+  r.get('/openapi.json', (req, res) => res.json(openapi(config.publicUrl || `${req.protocol}://${req.get('host')}`)));
+
+  r.get('/status', read, ah(async (_req, res) => res.json({ ok: true, ...(await store.stats()) })));
+
+  r.get('/notes', read, ah(async (req, res) => {
+    res.json({ notes: await store.list({ folder: req.query.folder ?? null, tag: req.query.tag ?? null }) });
+  }));
+
+  r.post('/notes', write, express.json({ limit: '6mb' }), ah(async (req, res) => {
+    const { path, content = '', overwrite = false } = req.body || {};
+    const out = await store.write(path, content, { mode: overwrite ? 'upsert' : 'create', author: authorOf(req) });
+    res.status(out.created ? 201 : 200).json(out);
+  }));
+
+  // routes à suffixe avant la route générique
+  r.get('/notes/*/backlinks', read, ah(async (req, res) => res.json({ backlinks: await store.backlinks(req.params[0]) })));
+  r.get('/notes/*/history', read, ah(async (req, res) => res.json({ history: await store.history(req.params[0]) })));
+
+  r.get('/notes/*', read, ah(async (req, res) => {
+    const note = await store.get(pathParam(req));
+    res.set('ETag', `"${note.version}"`);
+    if (req.accepts(['application/json', 'text/markdown']) === 'text/markdown' && !req.accepts('application/json')) {
+      return res.type('text/markdown; charset=utf-8').send(note.content);
+    }
+    res.json(note);
+  }));
+
+  r.put('/notes/*', write, express.json({ limit: '6mb' }), express.text({ type: ['text/*'], limit: '6mb' }), ah(async (req, res) => {
+    const isText = typeof req.body === 'string';
+    const content = isText ? req.body : req.body?.content;
+    const ifMatch = (req.get('If-Match') || '').replace(/^W\//, '').replace(/"/g, '') || null;
+    const expectedVersion = (!isText && req.body?.expected_version) || ifMatch;
+    const out = await store.write(pathParam(req), content, { mode: 'upsert', expectedVersion, author: authorOf(req) });
+    res.status(out.created ? 201 : 200).set('ETag', `"${out.version}"`).json(out);
+  }));
+
+  r.post('/notes/*/append', write, express.json({ limit: '6mb' }), express.text({ type: ['text/*'], limit: '6mb' }), ah(async (req, res) => {
+    const text = typeof req.body === 'string' ? req.body : req.body?.content;
+    res.json(await store.append(req.params[0], text, { author: authorOf(req), heading: req.body?.heading }));
+  }));
+
+  r.post('/notes/*/move', write, express.json(), ah(async (req, res) => {
+    res.json(await store.move(req.params[0], req.body?.to, { author: authorOf(req), updateLinks: req.body?.update_links !== false }));
+  }));
+
+
+  r.delete('/notes/*', write, ah(async (req, res) => {
+    const ifMatch = (req.get('If-Match') || '').replace(/"/g, '') || null;
+    res.json(await store.remove(pathParam(req), { author: authorOf(req), expectedVersion: ifMatch }));
+  }));
+
+  r.get('/search', read, ah(async (req, res) => {
+    res.json({ results: await store.search(req.query.q, { limit: Number(req.query.limit) || 20, tag: req.query.tag, folder: req.query.folder }) });
+  }));
+
+  r.get('/graph', read, ah(async (req, res) => {
+    res.json(await store.graph({
+      center: req.query.center || null,
+      depth: Number(req.query.depth) || 2,
+      includeUnresolved: req.query.unresolved !== 'false',
+      includeTags: req.query.tags === 'true',
+    }));
+  }));
+
+  r.get('/tags', read, ah(async (_req, res) => res.json({ tags: await store.tags() })));
+  r.get('/folders', read, ah(async (_req, res) => res.json({ folders: await store.folders() })));
+  r.get('/images', read, ah(async (_req, res) => res.json({ images: await store.listImages() })));
+
+  // Upload d'image : corps brut (Content-Type image/*) ou JSON { filename, data_base64 }.
+  r.post('/images', write,
+    express.raw({ type: ['image/*', 'application/octet-stream'], limit: `${config.maxImageMb}mb` }),
+    express.json({ limit: `${Math.ceil(config.maxImageMb * 1.4) + 1}mb` }),
+    ah(async (req, res) => {
+      let data, filename, mimeType;
+      if (Buffer.isBuffer(req.body)) {
+        data = req.body;
+        filename = req.query.filename || req.get('X-Filename') || 'image';
+        mimeType = req.get('Content-Type');
+      } else if (req.body?.data_base64) {
+        data = Buffer.from(String(req.body.data_base64).replace(/^data:[^;]+;base64,/, ''), 'base64');
+        filename = req.body.filename || 'image';
+        mimeType = req.body.mime_type;
+      } else throw badRequest('Envoie l\'image en corps brut (Content-Type: image/png…) ou en JSON { filename, data_base64 }.');
+      const out = await store.saveImage({ filename, data, mimeType, notePath: req.query.note || req.body?.note_path || null, author: authorOf(req) });
+      res.status(201).json(out);
+    }));
+
+  // ---------- jetons (réservé au propriétaire connecté dans le navigateur) ----------
+  r.get('/tokens', requireScope('admin'), (_req, res) => res.json({ tokens: auth.listTokens() }));
+  r.post('/tokens', requireScope('admin'), express.json(), ah(async (req, res) => res.status(201).json(await auth.createToken(req.body || {}))));
+  r.delete('/tokens/:id', requireScope('admin'), ah(async (req, res) => res.json(await auth.revokeToken(req.params.id))));
+
+  r.use((_req, _res, next) => next(new HttpError(404, 'not_found', 'Route API inconnue. Voir /api/v1/openapi.json')));
+  return r;
+}

@@ -1,0 +1,569 @@
+// Le coffre de notes : des fichiers .md dans un dossier (source de vérité), un index en mémoire,
+// les liens [[wikilinks]], les rétroliens, le graphe, la recherche et les images.
+import fs from 'node:fs/promises';
+import fssync from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { analyzeNote } from './markdown.js';
+import {
+  NOTE_EXT, IMAGE_TYPES, MIME_TO_EXT, cleanRelPath, notePath, resolveInside, baseName, dirName, slugifyFilename,
+} from './paths.js';
+import { badRequest, notFound, conflict } from './errors.js';
+
+export const APP_DIR = '.agent-base-memory';
+
+export function versionOf(content) {
+  return crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
+}
+
+function relPosix(from, to) {
+  const r = path.posix.relative(from || '.', to);
+  return r || path.posix.basename(to);
+}
+
+export class NoteStore {
+  constructor(root, { git = null, attachmentsDir = 'attachments', maxImageBytes = 10 * 1024 * 1024, log = console } = {}) {
+    this.root = path.resolve(root);
+    this.git = git;
+    this.attachmentsDir = attachmentsDir;
+    this.maxImageBytes = maxImageBytes;
+    this.log = log;
+    this.notes = new Map(); // chemin -> métadonnées
+    this.files = new Map(); // chemin -> { size, mtimeMs } pour les fichiers non .md (images…)
+    this.cache = new Map(); // chemin -> { mtimeMs, size, meta }
+    this.revision = 0;
+    this.lastScan = 0;
+    this.dirty = true;
+    this.lock = Promise.resolve();
+    this.watcher = null;
+  }
+
+  async init() {
+    await fs.mkdir(this.root, { recursive: true });
+    await fs.mkdir(path.join(this.root, APP_DIR), { recursive: true });
+    await this.scan(true);
+    try {
+      // Les modifications faites directement dans le dossier de l'hôte sont vues tout de suite.
+      this.watcher = fssync.watch(this.root, { recursive: true }, (_evt, file) => {
+        if (file && String(file).split(path.sep).some((p) => p.startsWith('.'))) return;
+        this.dirty = true;
+      });
+      this.watcher.on('error', () => { this.watcher = null; });
+    } catch {
+      this.watcher = null; // pas grave : on rescane régulièrement
+    }
+  }
+
+  close() { this.watcher?.close(); }
+
+  // ---------- index ----------
+
+  async ensureFresh() {
+    const age = Date.now() - this.lastScan;
+    if (this.dirty || age > (this.watcher ? 15000 : 2000)) await this.scan();
+  }
+
+  async scan(force = false) {
+    if (this._scanning) return this._scanning;
+    this._scanning = (async () => {
+      this.dirty = false;
+      const seenNotes = new Map();
+      const seenFiles = new Map();
+      const walk = async (dirAbs, rel) => {
+        let entries;
+        try { entries = await fs.readdir(dirAbs, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+          if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+          const relPath = rel ? `${rel}/${e.name}` : e.name;
+          const abs = path.join(dirAbs, e.name);
+          if (e.isDirectory()) { await walk(abs, relPath); continue; }
+          if (!e.isFile()) continue;
+          let st;
+          try { st = await fs.stat(abs); } catch { continue; }
+          if (e.name.toLowerCase().endsWith(NOTE_EXT)) {
+            const cached = this.cache.get(relPath);
+            if (!force && cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+              seenNotes.set(relPath, cached.meta);
+              continue;
+            }
+            const content = await fs.readFile(abs, 'utf8').catch(() => null);
+            if (content == null) continue;
+            const meta = this.buildMeta(relPath, content, st);
+            this.cache.set(relPath, { mtimeMs: st.mtimeMs, size: st.size, meta });
+            seenNotes.set(relPath, meta);
+          } else {
+            seenFiles.set(relPath, { size: st.size, mtimeMs: st.mtimeMs });
+          }
+        }
+      };
+      await walk(this.root, '');
+      for (const k of this.cache.keys()) if (!seenNotes.has(k)) this.cache.delete(k);
+      const changed = seenNotes.size !== this.notes.size || [...seenNotes].some(([k, v]) => this.notes.get(k) !== v)
+        || seenFiles.size !== this.files.size;
+      this.notes = seenNotes;
+      this.files = seenFiles;
+      if (changed) { this.revision++; this._linkCache = null; }
+      this.lastScan = Date.now();
+    })().finally(() => { this._scanning = null; });
+    return this._scanning;
+  }
+
+  buildMeta(relPath, content, st) {
+    const a = analyzeNote(content, baseName(relPath));
+    return {
+      path: relPath,
+      name: baseName(relPath),
+      folder: dirName(relPath),
+      title: a.title,
+      tags: a.tags,
+      frontmatter: a.frontmatter,
+      rawLinks: [...a.wikilinks, ...a.mdlinks.map((l) => ({ ...l, md: true }))],
+      size: st?.size ?? Buffer.byteLength(content),
+      mtime: new Date(st?.mtimeMs ?? Date.now()).toISOString(),
+      version: versionOf(content),
+      _text: content.length <= 200000 ? content : content.slice(0, 200000),
+    };
+  }
+
+  // Résout la cible d'un lien vers un chemin de note (ou de fichier) existant.
+  resolveLink(target, fromPath = '') {
+    const t = target.replace(/\\/g, '/').trim();
+    if (!t) return null;
+    const lower = t.toLowerCase();
+    const isFile = /\.[a-z0-9]{2,5}$/i.test(t) && !lower.endsWith(NOTE_EXT);
+    const pool = isFile ? this.files : this.notes;
+    const withExt = isFile || lower.endsWith(NOTE_EXT) ? t : t + NOTE_EXT;
+    const fromDir = dirName(fromPath);
+    const candidates = [];
+    if (t.includes('/')) {
+      candidates.push(path.posix.normalize(path.posix.join(fromDir, withExt)).replace(/^\/+/, ''));
+      candidates.push(withExt.replace(/^\/+/, ''));
+    } else {
+      candidates.push(fromDir ? `${fromDir}/${withExt}` : withExt);
+    }
+    for (const c of candidates) if (pool.has(c)) return c;
+    const lc = candidates.map((c) => c.toLowerCase());
+    for (const k of pool.keys()) if (lc.includes(k.toLowerCase())) return k;
+    // par nom de fichier, partout dans le coffre (comme Obsidian) ; le plus court chemin gagne
+    const wanted = withExt.split('/').pop().toLowerCase();
+    let best = null;
+    for (const k of pool.keys()) {
+      if (k.split('/').pop().toLowerCase() === wanted && (!best || k.length < best.length)) best = k;
+    }
+    return best;
+  }
+
+  linkIndex() {
+    if (this._linkCache) return this._linkCache;
+    const outgoing = new Map();
+    const incoming = new Map();
+    const unresolved = new Map();
+    const embeds = new Map();
+    for (const [p, meta] of this.notes) {
+      const outs = new Set();
+      const emb = new Set();
+      for (const l of meta.rawLinks) {
+        const r = this.resolveLink(l.target, p);
+        if (r && this.notes.has(r)) {
+          if (r !== p) outs.add(r);
+        } else if (r && this.files.has(r)) {
+          emb.add(r);
+        } else if (!l.md && !/\.[a-z0-9]{2,5}$/i.test(l.target)) {
+          const key = l.target;
+          if (!unresolved.has(key)) unresolved.set(key, new Set());
+          unresolved.get(key).add(p);
+        }
+      }
+      outgoing.set(p, outs);
+      embeds.set(p, emb);
+      for (const o of outs) {
+        if (!incoming.has(o)) incoming.set(o, new Set());
+        incoming.get(o).add(p);
+      }
+    }
+    this._linkCache = { outgoing, incoming, unresolved, embeds };
+    return this._linkCache;
+  }
+
+  publicMeta(meta, { withLinks = false } = {}) {
+    const out = {
+      path: meta.path, name: meta.name, folder: meta.folder, title: meta.title, tags: meta.tags,
+      size: meta.size, mtime: meta.mtime, version: meta.version,
+    };
+    if (withLinks) {
+      const li = this.linkIndex();
+      out.links = [...(li.outgoing.get(meta.path) || [])].sort();
+      out.backlinks = [...(li.incoming.get(meta.path) || [])].sort();
+      out.attachments = [...(li.embeds.get(meta.path) || [])].sort();
+      out.frontmatter = meta.frontmatter;
+    }
+    return out;
+  }
+
+  // ---------- lecture ----------
+
+  async list({ folder = null, tag = null } = {}) {
+    await this.ensureFresh();
+    let arr = [...this.notes.values()];
+    if (folder != null && folder !== '') {
+      const f = cleanRelPath(folder);
+      arr = arr.filter((n) => n.folder === f || n.folder.startsWith(f + '/'));
+    }
+    if (tag) {
+      const t = String(tag).replace(/^#/, '').toLowerCase();
+      arr = arr.filter((n) => n.tags.some((x) => x.toLowerCase() === t || x.toLowerCase().startsWith(t + '/')));
+    }
+    return arr.sort((a, b) => a.path.localeCompare(b.path, 'fr')).map((m) => this.publicMeta(m));
+  }
+
+  async folders() {
+    await this.ensureFresh();
+    const set = new Set();
+    const walk = async (dirAbs, rel) => {
+      const entries = await fs.readdir(dirAbs, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue;
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        set.add(r);
+        await walk(path.join(dirAbs, e.name), r);
+      }
+    };
+    await walk(this.root, '');
+    return [...set].sort((a, b) => a.localeCompare(b, 'fr'));
+  }
+
+  async tags() {
+    await this.ensureFresh();
+    const counts = new Map();
+    for (const n of this.notes.values()) for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
+    return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'fr'));
+  }
+
+  async findPath(input) {
+    await this.ensureFresh();
+    const p = notePath(input);
+    if (this.notes.has(p)) return p;
+    // tolère un nom de note sans dossier ([[Ma note]])
+    const r = this.resolveLink(input.replace(/\.md$/i, ''), '');
+    if (r && this.notes.has(r)) return r;
+    return null;
+  }
+
+  async get(input) {
+    const p = await this.findPath(input);
+    if (!p) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
+    const abs = resolveInside(this.root, p);
+    const content = await fs.readFile(abs, 'utf8').catch(() => null);
+    if (content == null) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
+    const st = await fs.stat(abs);
+    let meta = this.notes.get(p);
+    if (!meta || meta.version !== versionOf(content)) {
+      meta = this.buildMeta(p, content, st);
+      this.notes.set(p, meta);
+      this.cache.set(p, { mtimeMs: st.mtimeMs, size: st.size, meta });
+      this._linkCache = null;
+    }
+    return { ...this.publicMeta(meta, { withLinks: true }), content };
+  }
+
+  async backlinks(input) {
+    const p = await this.findPath(input);
+    if (!p) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
+    const li = this.linkIndex();
+    return [...(li.incoming.get(p) || [])].sort().map((b) => {
+      const meta = this.notes.get(b);
+      return { ...this.publicMeta(meta), context: this.linkContext(meta, p) };
+    });
+  }
+
+  linkContext(meta, targetPath) {
+    const name = baseName(targetPath).toLowerCase();
+    const line = meta._text.split('\n').find((l) => l.toLowerCase().includes(`[[${name}`) || l.toLowerCase().includes(encodeURI(path.posix.basename(targetPath)).toLowerCase()) || l.toLowerCase().includes(path.posix.basename(targetPath).toLowerCase()));
+    return line ? line.trim().slice(0, 240) : null;
+  }
+
+  async graph({ center = null, depth = 2, includeUnresolved = true, includeTags = false } = {}) {
+    await this.ensureFresh();
+    const li = this.linkIndex();
+    let keep = null;
+    if (center) {
+      const c = await this.findPath(center);
+      if (!c) throw notFound(`Note introuvable : ${center}`, 'note_not_found');
+      keep = new Set([c]);
+      let frontier = [c];
+      for (let d = 0; d < Math.max(1, Math.min(depth, 5)); d++) {
+        const next = [];
+        for (const n of frontier) {
+          for (const x of [...(li.outgoing.get(n) || []), ...(li.incoming.get(n) || [])]) {
+            if (!keep.has(x)) { keep.add(x); next.push(x); }
+          }
+        }
+        frontier = next;
+      }
+    }
+    const nodes = [];
+    const links = [];
+    for (const [p, meta] of this.notes) {
+      if (keep && !keep.has(p)) continue;
+      nodes.push({
+        id: p, title: meta.title, folder: meta.folder, tags: meta.tags, type: 'note',
+        degree: (li.outgoing.get(p)?.size || 0) + (li.incoming.get(p)?.size || 0),
+      });
+      for (const o of li.outgoing.get(p) || []) if (!keep || keep.has(o)) links.push({ source: p, target: o });
+    }
+    if (includeUnresolved) {
+      for (const [target, froms] of li.unresolved) {
+        const fs2 = [...froms].filter((f) => !keep || keep.has(f));
+        if (!fs2.length) continue;
+        const id = `missing:${target}`;
+        nodes.push({ id, title: target, folder: '', tags: [], type: 'missing', degree: fs2.length });
+        for (const f of fs2) links.push({ source: f, target: id });
+      }
+    }
+    if (includeTags) {
+      const tagSet = new Set();
+      for (const n of nodes) if (n.type === 'note') for (const t of n.tags) {
+        tagSet.add(t);
+        links.push({ source: n.id, target: `tag:${t}`, kind: 'tag' });
+      }
+      for (const t of tagSet) nodes.push({ id: `tag:${t}`, title: `#${t}`, folder: '', tags: [], type: 'tag', degree: 0 });
+    }
+    return { revision: this.revision, nodes, links };
+  }
+
+  async search(query, { limit = 20, tag = null, folder = null } = {}) {
+    await this.ensureFresh();
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return [];
+    const terms = q.split(/\s+/).filter(Boolean).slice(0, 12);
+    const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const nterms = terms.map(norm);
+    const results = [];
+    for (const meta of this.notes.values()) {
+      if (tag && !meta.tags.some((t) => t.toLowerCase() === String(tag).replace(/^#/, '').toLowerCase())) continue;
+      if (folder && !(meta.folder === folder || meta.folder.startsWith(folder + '/'))) continue;
+      const title = norm(meta.title);
+      const p = norm(meta.path);
+      const text = norm(meta._text);
+      const tagsTxt = norm(meta.tags.join(' '));
+      let score = 0;
+      let all = true;
+      for (const t of nterms) {
+        let s = 0;
+        if (title.includes(t)) s += 10;
+        if (p.includes(t)) s += 4;
+        if (tagsTxt.includes(t)) s += 6;
+        let idx = -1, count = 0;
+        while ((idx = text.indexOf(t, idx + 1)) !== -1 && count < 50) count++;
+        s += Math.min(count, 10);
+        if (!s) { all = false; break; }
+        score += s;
+      }
+      if (!all) continue;
+      if (title === norm(q)) score += 20;
+      const first = text.indexOf(nterms[0]);
+      const start = Math.max(0, first - 80);
+      const snippet = meta._text.slice(start, start + 220).replace(/\s+/g, ' ').trim();
+      results.push({ ...this.publicMeta(meta), score, snippet: (start > 0 ? '…' : '') + snippet });
+    }
+    return results.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path)).slice(0, Math.max(1, Math.min(limit, 200)));
+  }
+
+  // ---------- écriture (une à la fois) ----------
+
+  withLock(fn) {
+    const run = this.lock.then(fn, fn);
+    this.lock = run.catch(() => {});
+    return run;
+  }
+
+  async atomicWrite(abs, data) {
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${Date.now()}.tmp`);
+    await fs.writeFile(tmp, data);
+    await fs.rename(tmp, abs);
+  }
+
+  async afterWrite(message, author) {
+    this.dirty = true;
+    await this.scan();
+    if (this.git) await this.git.commitAll(message, author);
+  }
+
+  // mode : 'create' (échoue si existe), 'update' (échoue si absente), 'upsert'
+  async write(input, content, { mode = 'upsert', expectedVersion = null, author = 'web' } = {}) {
+    if (typeof content !== 'string') throw badRequest('Contenu manquant (texte attendu)');
+    if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw badRequest('Note trop grosse (5 Mo max)', 'too_large');
+    const p = notePath(input);
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, p);
+      const existing = await fs.readFile(abs, 'utf8').catch(() => null);
+      if (mode === 'create' && existing != null) throw conflict(`La note existe déjà : ${p}`, { currentVersion: versionOf(existing) });
+      if (mode === 'update' && existing == null) throw notFound(`Note introuvable : ${p}`, 'note_not_found');
+      if (expectedVersion && existing != null && versionOf(existing) !== expectedVersion) {
+        throw conflict('La note a été modifiée entre-temps (par un autre agent ou à la main). Relis-la puis réessaie.', { currentVersion: versionOf(existing) });
+      }
+      if (expectedVersion && existing == null) throw conflict('La note n\'existe plus.', { currentVersion: null });
+      if (existing === content) return { ...this.publicMeta(this.buildMeta(p, content, null)), created: false, changed: false };
+      await this.atomicWrite(abs, content);
+      await this.afterWrite(`${existing == null ? 'Crée' : 'Modifie'} ${p}`, author);
+      const meta = this.notes.get(p) || this.buildMeta(p, content, null);
+      return { ...this.publicMeta(meta), created: existing == null, changed: true };
+    });
+  }
+
+  async append(input, text, { author = 'web', heading = null } = {}) {
+    if (typeof text !== 'string' || !text) throw badRequest('Texte à ajouter manquant');
+    const p = (await this.findPath(input)) || notePath(input);
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, p);
+      let existing = await fs.readFile(abs, 'utf8').catch(() => null);
+      let next;
+      if (existing == null) {
+        next = (heading ? `## ${heading}\n\n` : '') + text.replace(/\s*$/, '\n');
+      } else {
+        const sep = existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n';
+        next = existing + sep + (heading ? `## ${heading}\n\n` : '') + text.replace(/\s*$/, '\n');
+      }
+      await this.atomicWrite(abs, next);
+      await this.afterWrite(`Complète ${p}`, author);
+      return { ...this.publicMeta(this.notes.get(p) || this.buildMeta(p, next, null)), created: existing == null };
+    });
+  }
+
+  async remove(input, { author = 'web', expectedVersion = null } = {}) {
+    const p = await this.findPath(input);
+    if (!p) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, p);
+      if (expectedVersion) {
+        const cur = await fs.readFile(abs, 'utf8').catch(() => null);
+        if (cur != null && versionOf(cur) !== expectedVersion) throw conflict('La note a changé, suppression annulée.', { currentVersion: versionOf(cur) });
+      }
+      await fs.rm(abs, { force: true });
+      // supprime les dossiers devenus vides
+      let dir = path.dirname(abs);
+      while (dir.startsWith(this.root + path.sep)) {
+        const left = await fs.readdir(dir).catch(() => ['x']);
+        if (left.length) break;
+        await fs.rmdir(dir).catch(() => {});
+        dir = path.dirname(dir);
+      }
+      await this.afterWrite(`Supprime ${p}`, author);
+      return { path: p, deleted: true };
+    });
+  }
+
+  // Déplace/renomme une note et met à jour les [[liens]] qui pointaient vers elle.
+  async move(fromInput, toInput, { author = 'web', updateLinks = true } = {}) {
+    const from = await this.findPath(fromInput);
+    if (!from) throw notFound(`Note introuvable : ${fromInput}`, 'note_not_found');
+    const to = notePath(toInput);
+    if (from === to) return { from, to, updatedLinks: 0 };
+    const li = this.linkIndex();
+    const referrers = [...(li.incoming.get(from) || [])];
+    return this.withLock(async () => {
+      const absTo = resolveInside(this.root, to);
+      if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
+      await fs.mkdir(path.dirname(absTo), { recursive: true });
+      await fs.rename(resolveInside(this.root, from), absTo);
+      let updated = 0;
+      if (updateLinks && baseName(from) !== baseName(to)) {
+        const oldName = baseName(from);
+        const newName = baseName(to);
+        const esc = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`\\[\\[((?:[^\\]|#]*/)?)${esc}((?:#[^\\]|]*)?(?:\\|[^\\]]*)?)\\]\\]`, 'gi');
+        for (const r of referrers) {
+          const rp = r === from ? to : r;
+          const abs = resolveInside(this.root, rp);
+          const text = await fs.readFile(abs, 'utf8').catch(() => null);
+          if (text == null) continue;
+          const next = text.replace(re, (_m, prefix, rest) => `[[${prefix ? dirName(to) + (dirName(to) ? '/' : '') : ''}${newName}${rest}]]`);
+          if (next !== text) { await this.atomicWrite(abs, next); updated++; }
+        }
+      }
+      await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+      return { from, to, updatedLinks: updated };
+    });
+  }
+
+  // ---------- images ----------
+
+  async saveImage({ filename = 'image', data, mimeType = null, notePath: forNote = null, author = 'web' }) {
+    if (!Buffer.isBuffer(data) || !data.length) throw badRequest('Image vide');
+    if (data.length > this.maxImageBytes) throw badRequest(`Image trop lourde (max ${Math.round(this.maxImageBytes / 1048576)} Mo)`, 'too_large');
+    let ext = path.extname(String(filename)).toLowerCase();
+    const sniffed = sniffImage(data);
+    if (!sniffed) throw badRequest('Ce fichier n\'est pas une image reconnue (png, jpg, gif, webp, avif, svg)', 'unsupported_type');
+    if (mimeType && MIME_TO_EXT[mimeType] && MIME_TO_EXT[mimeType] !== MIME_TO_EXT[sniffed] && !(sniffed === 'image/jpeg' && mimeType === 'image/jpeg')) {
+      // le contenu fait foi
+    }
+    ext = MIME_TO_EXT[sniffed];
+    const stem = slugifyFilename(path.basename(String(filename), path.extname(String(filename)))) || 'image';
+    const hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 8);
+    const now = new Date();
+    const folder = `${this.attachmentsDir}/${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const rel = cleanRelPath(`${folder}/${stem}-${hash}${ext}`);
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, rel);
+      const exists = await fs.stat(abs).then(() => true, () => false);
+      if (!exists) {
+        await this.atomicWrite(abs, data);
+        await this.afterWrite(`Ajoute l'image ${rel}`, author);
+      }
+      const name = rel.split('/').pop();
+      const fromDir = forNote ? dirName(notePath(forNote)) : '';
+      const relLink = relPosix(fromDir, rel).split('/').map(encodeURIComponent).join('/');
+      return {
+        path: rel,
+        size: data.length,
+        mimeType: sniffed,
+        markdown: `![${stem}](${relLink})`,
+        wikiEmbed: `![[${name}]]`,
+        url: `/files/${rel.split('/').map(encodeURIComponent).join('/')}`,
+      };
+    });
+  }
+
+  async readFile(input) {
+    const rel = cleanRelPath(input);
+    const ext = path.extname(rel).toLowerCase();
+    const abs = resolveInside(this.root, rel);
+    const st = await fs.stat(abs).catch(() => null);
+    if (!st || !st.isFile()) throw notFound('Fichier introuvable', 'file_not_found');
+    const type = IMAGE_TYPES[ext] || (ext === NOTE_EXT ? 'text/markdown; charset=utf-8' : 'application/octet-stream');
+    return { abs, type, size: st.size, mtime: st.mtime };
+  }
+
+  async listImages() {
+    await this.ensureFresh();
+    return [...this.files].filter(([p]) => IMAGE_TYPES[path.extname(p).toLowerCase()])
+      .map(([p, f]) => ({ path: p, size: f.size, mtime: new Date(f.mtimeMs).toISOString() }))
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  async history(input, limit = 20) {
+    const p = await this.findPath(input);
+    if (!p) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
+    return this.git ? this.git.history(p, limit) : [];
+  }
+
+  async stats() {
+    await this.ensureFresh();
+    const li = this.linkIndex();
+    let links = 0;
+    for (const s of li.outgoing.values()) links += s.size;
+    return { notes: this.notes.size, files: this.files.size, links, revision: this.revision };
+  }
+}
+
+export function sniffImage(buf) {
+  if (buf.length >= 8 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length >= 6 && (buf.slice(0, 6).toString('ascii') === 'GIF87a' || buf.slice(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
+  if (buf.length >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  if (buf.length >= 12 && buf.slice(4, 8).toString('ascii') === 'ftyp' && /avi[fs]/.test(buf.slice(8, 12).toString('ascii'))) return 'image/avif';
+  const head = buf.slice(0, 512).toString('utf8').trimStart();
+  if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(head)) return 'image/svg+xml';
+  return null;
+}

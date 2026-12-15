@@ -1,0 +1,34 @@
+{
+  "name": "agent-base-memory",
+  "version": "0.1.0",
+  "description": "Base de connaissances Markdown auto-hébergée, avec carte des notes, API REST et serveur MCP pour agents IA.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test --test-force-exit --test-concurrency=1 \"test/*.test.js\"",
+    "test:e2e": "playwright test",
+    "check": "npm test && npm run test:e2e"
+  },
+  "dependencies": {
+    "@fontsource-variable/sn-pro": "^5.3.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dompurify": "^3.5.1",
+    "express": "^4.22.3",
+    "force-graph": "^1.52.1",
+    "marked": "^18.4.2",
+    "qrcode": "^1.5.4",
+    "yaml": "^2.9.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@getpapillon/papicons": "^0.2.5",
+    "@playwright/test": "^1.66.0"
+  }
+}

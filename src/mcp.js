@@ -1,0 +1,155 @@
+// Serveur MCP (Streamable HTTP, sans état) : les agents IA lisent, cherchent, écrivent et ajoutent des images.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { z } from 'zod';
+import { HttpError } from './errors.js';
+
+const VERSION = '0.1.0';
+
+const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
+const fail = (err) => ({ isError: true, content: [{ type: 'text', text: err instanceof HttpError ? `${err.code}: ${err.message}${err.currentVersion ? ` (version actuelle : ${err.currentVersion})` : ''}` : `Erreur : ${err.message}` }] });
+
+function wrap(fn) {
+  return async (args) => {
+    try { return await fn(args); } catch (err) { return fail(err); }
+  };
+}
+
+export function buildMcpServer(store, principal) {
+  const canWrite = principal.scope === 'write' || principal.scope === 'admin';
+  const author = principal.name || 'agent';
+  const server = new McpServer(
+    { name: 'agent-base-memory', title: 'Agent Base Memory', version: VERSION },
+    {
+      instructions: [
+        'Base de connaissances partagée en Markdown (notes .md, liens [[Nom de note]], #tags, frontmatter YAML).',
+        'Avant d\'écrire : cherche (search_notes) si une note existe déjà, et complète-la plutôt que d\'en créer une en double.',
+        'Pour modifier une note : lis-la (read_note), puis write_note avec expected_version pour ne pas écraser le travail d\'un autre agent.',
+        'Relie les sujets avec des [[liens]] : ils forment la carte des notes. Range tes notes dans des dossiers parlants.',
+        'Les images : upload_image renvoie le Markdown à coller dans la note.',
+      ].join('\n'),
+    },
+  );
+
+  const ro = { readOnlyHint: true, openWorldHint: false };
+
+  server.registerTool('search_notes', {
+    title: 'Chercher dans les notes',
+    description: 'Recherche plein texte (titre, chemin, tags, contenu). Renvoie les notes les plus pertinentes avec un extrait.',
+    inputSchema: { query: z.string().min(1).describe('Mots à chercher'), limit: z.number().int().min(1).max(100).optional(), tag: z.string().optional(), folder: z.string().optional() },
+    annotations: ro,
+  }, wrap(async ({ query, limit = 10, tag, folder }) => json({ results: await store.search(query, { limit, tag, folder }) })));
+
+  server.registerTool('list_notes', {
+    title: 'Lister les notes',
+    description: 'Liste les notes (chemin, titre, tags, date). Filtre facultatif par dossier ou par tag.',
+    inputSchema: { folder: z.string().optional(), tag: z.string().optional() },
+    annotations: ro,
+  }, wrap(async ({ folder, tag }) => {
+    const notes = await store.list({ folder, tag });
+    return json({ count: notes.length, notes: notes.slice(0, 500), truncated: notes.length > 500 });
+  }));
+
+  server.registerTool('read_note', {
+    title: 'Lire une note',
+    description: 'Renvoie le contenu Markdown d\'une note, sa version, ses liens sortants et ses rétroliens. Accepte un chemin (dossier/note.md) ou un nom de note.',
+    inputSchema: { path: z.string().min(1) },
+    annotations: ro,
+  }, wrap(async ({ path }) => json(await store.get(path))));
+
+  server.registerTool('get_backlinks', {
+    title: 'Rétroliens d\'une note',
+    description: 'Les notes qui pointent vers cette note, avec la ligne où le lien apparaît.',
+    inputSchema: { path: z.string().min(1) },
+    annotations: ro,
+  }, wrap(async ({ path }) => json({ backlinks: await store.backlinks(path) })));
+
+  server.registerTool('get_graph', {
+    title: 'Carte des notes',
+    description: 'Graphe des notes et de leurs liens. Avec "center", renvoie seulement le voisinage de cette note (profondeur 1 à 5).',
+    inputSchema: { center: z.string().optional(), depth: z.number().int().min(1).max(5).optional() },
+    annotations: ro,
+  }, wrap(async ({ center, depth = 1 }) => {
+    const g = await store.graph({ center, depth, includeUnresolved: true });
+    return json({ nodes: g.nodes.map(({ id, title, type, tags }) => ({ id, title, type, tags })), links: g.links });
+  }));
+
+  server.registerTool('list_tags', {
+    title: 'Lister les tags', description: 'Tous les #tags utilisés, avec leur nombre de notes.', inputSchema: {}, annotations: ro,
+  }, wrap(async () => json({ tags: await store.tags() })));
+
+  if (!canWrite) return server;
+
+  server.registerTool('write_note', {
+    title: 'Écrire une note',
+    description: 'Crée ou remplace une note Markdown. Pour modifier une note existante, passe expected_version (lu avec read_note) : si un autre agent l\'a changée entre-temps, l\'écriture est refusée au lieu d\'écraser.',
+    inputSchema: {
+      path: z.string().min(1).describe('ex : projets/homelab.md (dossiers créés au besoin)'),
+      content: z.string().describe('Contenu Markdown complet'),
+      expected_version: z.string().optional(),
+      mode: z.enum(['upsert', 'create', 'update']).optional().describe('create : échoue si elle existe ; update : échoue si elle n\'existe pas'),
+    },
+    annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, wrap(async ({ path, content, expected_version, mode = 'upsert' }) => json(await store.write(path, content, { mode, expectedVersion: expected_version, author }))));
+
+  server.registerTool('append_to_note', {
+    title: 'Ajouter à une note',
+    description: 'Ajoute du texte à la fin d\'une note (la crée si besoin). Sans risque d\'écraser le reste : idéal pour un journal ou des agents qui écrivent en même temps.',
+    inputSchema: { path: z.string().min(1), content: z.string().min(1), heading: z.string().optional().describe('Titre de section ajouté avant le texte') },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, wrap(async ({ path, content, heading }) => json(await store.append(path, content, { author, heading }))));
+
+  server.registerTool('move_note', {
+    title: 'Déplacer / renommer une note',
+    description: 'Déplace ou renomme une note et met à jour les [[liens]] qui pointaient vers elle.',
+    inputSchema: { from: z.string().min(1), to: z.string().min(1) },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, wrap(async ({ from, to }) => json(await store.move(from, to, { author }))));
+
+  server.registerTool('delete_note', {
+    title: 'Supprimer une note',
+    description: 'Supprime une note (elle reste récupérable dans l\'historique Git si activé).',
+    inputSchema: { path: z.string().min(1), expected_version: z.string().optional() },
+    annotations: { destructiveHint: true, openWorldHint: false },
+  }, wrap(async ({ path, expected_version }) => json(await store.remove(path, { author, expectedVersion: expected_version }))));
+
+  server.registerTool('upload_image', {
+    title: 'Ajouter une image',
+    description: 'Enregistre une image (png, jpg, gif, webp, avif, svg) encodée en base64 dans le dossier des pièces jointes et renvoie le Markdown à insérer dans la note (champ "markdown"). Passe note_path pour un lien relatif correct.',
+    inputSchema: {
+      filename: z.string().min(1).describe('ex : schema-reseau.png'),
+      data_base64: z.string().min(1).describe('Contenu de l\'image en base64 (sans préfixe data:)'),
+      mime_type: z.string().optional(),
+      note_path: z.string().optional().describe('Note où l\'image sera insérée'),
+      append_to_note: z.boolean().optional().describe('Si vrai, ajoute directement l\'image à la fin de note_path'),
+    },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, wrap(async ({ filename, data_base64, mime_type, note_path, append_to_note }) => {
+    const b64 = data_base64.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
+    const data = Buffer.from(b64, 'base64');
+    const img = await store.saveImage({ filename, data, mimeType: mime_type, notePath: note_path, author });
+    if (append_to_note && note_path) await store.append(note_path, img.markdown, { author });
+    return json(img);
+  }));
+
+  return server;
+}
+
+// Gestionnaire Express : un serveur MCP neuf par requête (mode sans état, idéal derrière Cloudflare).
+export function mcpHandler(store) {
+  return async (req, res) => {
+    if (req.method !== 'POST') {
+      res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', error: { code: -32000, message: 'Méthode non autorisée : ce serveur MCP est sans état (POST uniquement).' }, id: null });
+      return;
+    }
+    const server = buildMcpServer(store, req.principal);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch (err) {
+      if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Erreur interne' }, id: null });
+    }
+  };
+}

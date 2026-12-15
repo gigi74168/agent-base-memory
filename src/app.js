@@ -1,0 +1,177 @@
+// Assemble l'application : sécurité HTTP, auth, API REST, MCP, fichiers, interface web.
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
+import { NoteStore } from './store.js';
+import { AuthStore, SESSION_COOKIE } from './auth.js';
+import { GitHistory } from './git.js';
+import { apiRouter, requireScope } from './api.js';
+import { mcpHandler } from './mcp.js';
+import { HttpError } from './errors.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.resolve(here, '../public');
+const NM = path.resolve(here, '../node_modules');
+const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function parseCookies(header = '') {
+  const out = {};
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+export async function createApp(config, { log = console } = {}) {
+  const git = new GitHistory(config.dataDir, { enabled: config.git, log });
+  const store = new NoteStore(config.dataDir, { git, attachmentsDir: config.attachmentsDir, maxImageBytes: config.maxImageMb * 1024 * 1024, log });
+  await store.init();
+  await git.init();
+  const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
+  // commit régulier des changements faits directement dans le dossier de l'hôte
+  const timer = setInterval(() => git.commitAll('Changements faits hors de l\'appli', 'hote'), 60000);
+  timer.unref();
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
+
+  // En-têtes de sécurité (compatibles Cloudflare : pas de cache sur l'API et les pages privées)
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+    });
+    if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+
+  // Qui fait la requête ? Jeton Bearer (agents) ou cookie de session (navigateur).
+  app.use((req, _res, next) => {
+    req.principal = null;
+    const h = req.get('Authorization') || '';
+    if (/^Bearer\s+/i.test(h)) {
+      req.principal = auth.verifyToken(h.replace(/^Bearer\s+/i, '').trim());
+      req.authVia = 'bearer';
+    } else {
+      const s = auth.verifySession(parseCookies(req.get('Cookie'))[SESSION_COOKIE]);
+      if (s) { req.principal = s; req.authVia = 'cookie'; }
+    }
+    next();
+  });
+
+  // Anti-CSRF : une requête qui modifie quelque chose avec le cookie doit porter l'en-tête X-ABM (impossible à forger depuis un autre site).
+  app.use((req, _res, next) => {
+    if (req.authVia === 'cookie' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('X-ABM') !== '1') {
+      return next(new HttpError(403, 'csrf', 'Requête refusée (protection CSRF).'));
+    }
+    next();
+  });
+
+  const setCookie = (req, res, session) => {
+    const secure = config.cookieSecure === 'auto' ? req.secure : /^(1|true|yes)$/i.test(config.cookieSecure);
+    res.cookie(SESSION_COOKIE, session.token, { httpOnly: true, sameSite: 'lax', secure, expires: session.expires, path: '/' });
+  };
+
+  app.get('/healthz', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
+
+  // ---------- authentification du navigateur ----------
+  const authR = express.Router();
+  authR.use(express.json({ limit: '20kb' }));
+  authR.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+  authR.get('/status', (req, res) => res.json({ configured: auth.isConfigured(), loggedIn: req.principal?.kind === 'session', user: req.principal?.kind === 'session' ? req.principal.name : null }));
+  authR.post('/setup', ah(async (req, res) => {
+    const out = await auth.startSetup(req.body || {});
+    const qr = await QRCode.toString(out.otpauth, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    res.json({ secret: out.secret, otpauth: out.otpauth, qrSvg: qr });
+  }));
+  authR.post('/setup/confirm', ah(async (req, res) => {
+    const s = await auth.confirmSetup(req.body || {});
+    setCookie(req, res, s);
+    res.json({ ok: true });
+  }));
+  authR.post('/login', ah(async (req, res) => {
+    const s = await auth.login({ ...(req.body || {}), ip: req.ip });
+    setCookie(req, res, s);
+    res.json({ ok: true });
+  }));
+  authR.post('/logout', (req, res) => { res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); });
+  authR.post('/logout-all', requireScope('admin'), ah(async (req, res) => { await auth.logoutEverywhere(); res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); }));
+  authR.post('/password', requireScope('admin'), ah(async (req, res) => {
+    const s = await auth.changePassword(req.body || {});
+    setCookie(req, res, s);
+    res.json({ ok: true });
+  }));
+  app.use('/api/auth', authR);
+
+  // ---------- API REST ----------
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config }));
+
+  // ---------- MCP ----------
+  const mcp = mcpHandler(store);
+  const mcpJson = express.json({ limit: `${Math.ceil(config.maxImageMb * 1.4) + 2}mb` });
+  app.all('/mcp', mcpJson, (req, res, next) => {
+    if (!req.principal || req.principal.kind !== 'token') {
+      res.set('WWW-Authenticate', 'Bearer realm="agent-base-memory"');
+      return next(new HttpError(401, 'unauthorized', 'Jeton d\'agent requis : Authorization: Bearer abm_...'));
+    }
+    mcp(req, res);
+  });
+  // Variante avec le jeton dans l'URL, pour les clients MCP qui ne savent pas envoyer d'en-tête.
+  app.all('/mcp/:token', mcpJson, (req, res, next) => {
+    if (!config.mcpTokenInUrl) return next(new HttpError(404, 'not_found', 'Désactivé (MCP_TOKEN_IN_URL=false).'));
+    const p = auth.verifyToken(req.params.token);
+    if (!p) return next(new HttpError(401, 'unauthorized', 'Jeton invalide.'));
+    req.principal = p;
+    res.set('Referrer-Policy', 'no-referrer');
+    mcp(req, res);
+  });
+
+  // ---------- fichiers du coffre (images, pièces jointes) ----------
+  app.get('/files/*', requireScope('read'), ah(async (req, res) => {
+    const f = await store.readFile(req.params[0]);
+    res.set({
+      'Content-Type': f.type,
+      // un SVG ou un HTML ouvert directement ne peut exécuter aucun script
+      'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+      'Cache-Control': 'private, max-age=300',
+    });
+    res.sendFile(f.abs);
+  }));
+
+  // ---------- interface web ----------
+  const vendor = {
+    '/vendor/force-graph.min.js': `${NM}/force-graph/dist/force-graph.min.js`,
+    '/vendor/marked.umd.js': `${NM}/marked/lib/marked.umd.js`,
+    '/vendor/purify.min.js': `${NM}/dompurify/dist/purify.min.js`,
+  };
+  for (const [url, file] of Object.entries(vendor)) app.get(url, (_req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(file));
+  app.use('/fonts', express.static(path.join(NM, '@fontsource-variable/sn-pro/files'), { maxAge: '30d', fallthrough: true }));
+  app.use(express.static(PUBLIC, {
+    index: false,
+    setHeaders: (res, p) => res.set('Cache-Control', p.endsWith('.html') ? 'no-cache' : 'public, max-age=3600'),
+  }));
+  const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+  app.get(['/', '/note/*', '/graph', '/settings', '/login', '/setup', '/search'], (_req, res) => {
+    res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' }).sendFile(path.join(PUBLIC, 'index.html'));
+  });
+
+  // ---------- erreurs ----------
+  app.use((err, req, res, _next) => {
+    const status = err.status || err.statusCode || 500;
+    if (status >= 500) log.error?.('[erreur]', err);
+    if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
+    const body = { error: err.code || (status === 400 ? 'bad_request' : 'error'), message: status >= 500 ? 'Erreur interne' : err.message };
+    if (err.currentVersion !== undefined) body.currentVersion = err.currentVersion;
+    if (err.type === 'entity.too.large') { body.error = 'too_large'; body.message = 'Requête trop volumineuse.'; }
+    if (err.type === 'entity.parse.failed') { body.error = 'bad_json'; body.message = 'JSON invalide.'; }
+    res.status(status).json(body);
+  });
+
+  return { app, store, auth, git, close: () => { clearInterval(timer); store.close(); } };
+}
