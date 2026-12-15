@@ -30,6 +30,7 @@ export async function createApp(config, { log = console } = {}) {
   await store.init();
   await git.init();
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
+  const stopAuthWatch = auth.watch();
   // commit régulier des changements faits directement dans le dossier de l'hôte
   const timer = setInterval(() => git.commitAll('Changements faits hors de l\'appli', 'hote'), 60000);
   timer.unref();
@@ -173,5 +174,5 @@ export async function createApp(config, { log = console } = {}) {
     res.status(status).json(body);
   });
 
-  return { app, store, auth, git, close: () => { clearInterval(timer); store.close(); } };
+  return { app, store, auth, git, close: () => { clearInterval(timer); stopAuthWatch(); store.close(); } };
 }

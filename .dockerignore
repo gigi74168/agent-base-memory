@@ -1,0 +1,15 @@
+node_modules
+data
+.git
+.github
+e2e
+test
+docs
+test-results
+playwright-report
+*.log
+.env
+.env.*
+Dockerfile
+docker-compose*.yml
+scripts

@@ -76,7 +76,35 @@ export class AuthStore {
     if (!this.data.sessionSecret) { this.data.sessionSecret = crypto.randomBytes(32).toString('base64'); await this.save(); }
     this.data.tokens ||= [];
     if (!this.isConfigured() && !this.setupToken) this.setupToken = crypto.randomBytes(9).toString('base64url');
+    this.diskMtime = await this.readMtime();
     return this;
+  }
+
+  async readMtime() {
+    return (await fs.stat(this.file).catch(() => null))?.mtimeMs ?? 0;
+  }
+
+  // Relit auth.json s'il a été modifié par un autre processus (ex. « abm create-token » dans le conteneur).
+  async reloadIfChanged() {
+    await this.saving;
+    const m = await this.readMtime();
+    if (!m || m === this.diskMtime) return false;
+    const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
+    if (!raw) return false;
+    try {
+      const d = JSON.parse(raw);
+      d.tokens ||= [];
+      if (!d.sessionSecret) return false;
+      this.data = d;
+      this.diskMtime = m;
+      return true;
+    } catch { return false; }
+  }
+
+  watch(intervalMs = 2000) {
+    const t = setInterval(() => { this.reloadIfChanged().catch(() => {}); }, intervalMs);
+    t.unref?.();
+    return () => clearInterval(t);
   }
 
   save() {
@@ -84,6 +112,7 @@ export class AuthStore {
       const tmp = this.file + '.tmp';
       await fs.writeFile(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
       await fs.rename(tmp, this.file);
+      this.diskMtime = await this.readMtime();
     });
     this.saving = job.catch(() => {});
     return job;

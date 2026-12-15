@@ -1,0 +1,41 @@
+# Agent Base Memory : à copier sur ton NAS (UGREEN, ZimaOS, Synology, PC Linux…).
+# Démarrer : docker compose up -d   puis lire le code d'installation : docker compose logs memory
+services:
+  memory:
+    image: ghcr.io/gigi74168/agent-base-memory:latest
+    container_name: agent-base-memory
+    restart: unless-stopped
+    ports:
+      - "${PORT_HOTE:-3000}:3000"
+    environment:
+      PUID: ${PUID:-1000}          # ton utilisateur sur le NAS (commande : id)
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Paris}
+      PUBLIC_URL: ${PUBLIC_URL:-}  # ex : https://memoire.mondomaine.fr (utile derrière Cloudflare)
+      GIT_HISTORY: ${GIT_HISTORY:-true}
+      MAX_IMAGE_MB: ${MAX_IMAGE_MB:-10}
+    volumes:
+      # TOUTE ta base est ici, en clair : dossiers, fichiers .md, images, dossier caché .agent-base-memory
+      - ${DOSSIER_DONNEES:-./donnees}:/data
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  # Optionnel : accès depuis Internet sans ouvrir de port, avec Cloudflare Tunnel.
+  # Activer : docker compose --profile cloudflare up -d   (voir docs/cloudflare.md)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: agent-base-memory-tunnel
+    restart: unless-stopped
+    profiles: ["cloudflare"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}   # à mettre dans .env (voir docs/cloudflare.md)
+    depends_on:
+      - memory
