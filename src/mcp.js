@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { HttpError } from './errors.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
 const fail = (err) => ({ isError: true, content: [{ type: 'text', text: err instanceof HttpError ? `${err.code}: ${err.message}${err.currentVersion ? ` (version actuelle : ${err.currentVersion})` : ''}` : `Erreur : ${err.message}` }] });
@@ -27,6 +27,7 @@ export function buildMcpServer(store, principal) {
         'Pour modifier une note : lis-la (read_note), puis write_note avec expected_version pour ne pas écraser le travail d\'un autre agent.',
         'Relie les sujets avec des [[liens]] : ils forment la carte des notes. Range tes notes dans des dossiers parlants.',
         'Les images : upload_image renvoie le Markdown à coller dans la note.',
+        'Autres fichiers : documents .html, tableurs .csv, code (list_files, read_file, write_file). Présentations : notes .slides.md, une diapo par bloc séparé par ---.',
       ].join('\n'),
     },
   );
@@ -77,6 +78,20 @@ export function buildMcpServer(store, principal) {
   server.registerTool('list_tags', {
     title: 'Lister les tags', description: 'Tous les #tags utilisés, avec leur nombre de notes.', inputSchema: {}, annotations: ro,
   }, wrap(async () => json({ tags: await store.tags() })));
+
+  server.registerTool('list_files', {
+    title: 'Lister les fichiers',
+    description: 'Liste les fichiers qui ne sont pas des notes : documents (.html), tableurs (.csv), code, texte, images, Word/Excel/PowerPoint, PDF. Champ kind : document, sheet, code, text, image, docx, xlsx, pptx, pdf, office, other. Les présentations sont des notes qui finissent par .slides.md.',
+    inputSchema: { kind: z.string().optional(), folder: z.string().optional() },
+    annotations: ro,
+  }, wrap(async ({ kind, folder }) => json({ files: await store.listFiles({ kind: kind || null, folder: folder ?? null }) })));
+
+  server.registerTool('read_file', {
+    title: 'Lire un fichier texte',
+    description: 'Renvoie le contenu et la version d\'un document (.html), tableur (.csv/.tsv), fichier de code ou texte. Pour une note .md, utilise read_note.',
+    inputSchema: { path: z.string().min(1) },
+    annotations: ro,
+  }, wrap(async ({ path }) => json(await store.readText(path))));
 
   if (!canWrite) return server;
 
@@ -130,6 +145,31 @@ export function buildMcpServer(store, principal) {
     const img = await store.saveImage({ filename, data, mimeType: mime_type, notePath: note_path, author });
     if (append_to_note && note_path) await store.append(note_path, img.markdown, { author });
     return json(img);
+  }));
+
+  server.registerTool('write_file', {
+    title: 'Écrire un fichier texte',
+    description: 'Crée ou remplace un document (.html), un tableur (.csv, une ligne par rangée, formules Excel acceptées comme =SUM(A1:A3)), un fichier de code ou un .txt. Passe expected_version (lu avec read_file) pour ne pas écraser une modification. Pour une présentation, écris une note .slides.md avec write_note (diapos séparées par une ligne ---).',
+    inputSchema: {
+      path: z.string().min(1).describe('ex : documents/compte-rendu.html, tableurs/budget.csv, scripts/backup.sh'),
+      content: z.string(),
+      expected_version: z.string().optional(),
+      mode: z.enum(['upsert', 'create']).optional(),
+    },
+    annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, wrap(async ({ path, content, expected_version, mode = 'upsert' }) => json(await store.writeText(path, content, { mode, expectedVersion: expected_version, author }))));
+
+  server.registerTool('upload_file', {
+    title: 'Déposer un fichier',
+    description: 'Dépose un fichier encodé en base64 (docx, xlsx, pptx, pdf, csv…) dans la base. Ne remplace jamais un fichier existant : ajoute (2), (3)… au nom.',
+    inputSchema: {
+      path: z.string().min(1).describe('ex : documents/rapport.docx'),
+      data_base64: z.string().min(1),
+    },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, wrap(async ({ path, data_base64 }) => {
+    const data = Buffer.from(data_base64.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, ''), 'base64');
+    return json(await store.saveFile({ path, data, author }));
   }));
 
   return server;

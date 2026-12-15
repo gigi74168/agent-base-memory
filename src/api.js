@@ -116,6 +116,39 @@ export function apiRouter({ store, auth, config }) {
       res.status(201).json(out);
     }));
 
+  // ---------- fichiers : documents (.html), tableurs (.csv), code, texte, Office ----------
+  r.get('/files', read, ah(async (req, res) => res.json({ files: await store.listFiles({ kind: req.query.kind || null, folder: req.query.folder ?? null }) })));
+  r.get('/files/*/history', read, ah(async (req, res) => res.json({ history: await store.history(req.params[0]) })));
+  r.get('/files/*', read, ah(async (req, res) => {
+    const f = await store.readText(pathParam(req));
+    res.set('ETag', `"${f.version}"`).json(f);
+  }));
+  r.put('/files/*', write, express.json({ limit: '6mb' }), express.text({ type: ['text/*', 'application/xml', 'application/javascript'], limit: '6mb' }), ah(async (req, res) => {
+    const isText = typeof req.body === 'string';
+    const content = isText ? req.body : req.body?.content;
+    const ifMatch = (req.get('If-Match') || '').replace(/^W\//, '').replace(/"/g, '') || null;
+    const out = await store.writeText(pathParam(req), content, { expectedVersion: (!isText && req.body?.expected_version) || ifMatch, author: authorOf(req) });
+    res.status(out.created ? 201 : 200).set('ETag', `"${out.version}"`).json(out);
+  }));
+  r.post('/files', write,
+    express.raw({ type: (req) => !/^application\/json/i.test(req.headers['content-type'] || ''), limit: `${config.maxFileMb}mb` }),
+    express.json({ limit: `${Math.ceil(config.maxFileMb * 1.4) + 1}mb` }),
+    ah(async (req, res) => {
+      let data, filePath;
+      if (Buffer.isBuffer(req.body)) {
+        data = req.body;
+        filePath = req.query.path || safeDecode(req.get('X-Path'));
+      } else if (req.body?.data_base64) {
+        data = Buffer.from(String(req.body.data_base64).replace(/^data:[^;]+;base64,/, ''), 'base64');
+        filePath = req.body.path;
+      } else throw badRequest('Envoie le fichier en corps brut avec ?path=dossier/nom.ext, ou en JSON { path, data_base64 }.');
+      if (!filePath) throw badRequest('Chemin du fichier manquant (?path=dossier/nom.ext)');
+      const overwrite = req.query.overwrite === 'true' || req.body?.overwrite === true;
+      res.status(201).json(await store.saveFile({ path: filePath, data, overwrite, author: authorOf(req) }));
+    }));
+  r.post('/files/*/move', write, express.json(), ah(async (req, res) => res.json(await store.moveFile(req.params[0], req.body?.to, { author: authorOf(req) }))));
+  r.delete('/files/*', write, ah(async (req, res) => res.json(await store.removeFile(pathParam(req), { author: authorOf(req) }))));
+
   // ---------- jetons (réservé au propriétaire connecté dans le navigateur) ----------
   r.get('/tokens', requireScope('admin'), (_req, res) => res.json({ tokens: auth.listTokens() }));
   r.post('/tokens', requireScope('admin'), express.json(), ah(async (req, res) => res.status(201).json(await auth.createToken(req.body || {}))));

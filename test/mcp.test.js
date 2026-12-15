@@ -17,7 +17,7 @@ test('MCP : un agent écrit, cherche, lit, relie et ajoute une image', async () 
     const { token } = (await s.req('POST', '/api/v1/tokens', { body: { name: 'claude', scope: 'write' } })).json;
     const c = await connect(`${s.base}/mcp`, { Authorization: `Bearer ${token}` });
     const tools = (await c.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(tools, ['append_to_note', 'delete_note', 'get_backlinks', 'get_graph', 'list_notes', 'list_tags', 'move_note', 'read_note', 'search_notes', 'upload_image', 'write_note']);
+    assert.deepEqual(tools, ['append_to_note', 'delete_note', 'get_backlinks', 'get_graph', 'list_files', 'list_notes', 'list_tags', 'move_note', 'read_file', 'read_note', 'search_notes', 'upload_file', 'upload_image', 'write_file', 'write_note']);
     let r = await c.callTool({ name: 'write_note', arguments: { path: 'Paul/Préférences.md', content: '# Préférences\nRéponses courtes. Voir [[Projets]] #perso' } });
     assert.ok(!r.isError, r.content?.[0]?.text);
     await c.callTool({ name: 'write_note', arguments: { path: 'Projets.md', content: '# Projets\n- agent-base-memory' } });

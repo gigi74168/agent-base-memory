@@ -26,7 +26,7 @@ function parseCookies(header = '') {
 
 export async function createApp(config, { log = console } = {}) {
   const git = new GitHistory(config.dataDir, { enabled: config.git, log });
-  const store = new NoteStore(config.dataDir, { git, attachmentsDir: config.attachmentsDir, maxImageBytes: config.maxImageMb * 1024 * 1024, log });
+  const store = new NoteStore(config.dataDir, { git, attachmentsDir: config.attachmentsDir, maxImageBytes: config.maxImageMb * 1024 * 1024, maxFileBytes: config.maxFileMb * 1024 * 1024, log });
   await store.init();
   await git.init();
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
@@ -115,7 +115,7 @@ export async function createApp(config, { log = console } = {}) {
 
   // ---------- MCP ----------
   const mcp = mcpHandler(store);
-  const mcpJson = express.json({ limit: `${Math.ceil(config.maxImageMb * 1.4) + 2}mb` });
+  const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });
   app.all('/mcp', mcpJson, (req, res, next) => {
     if (!req.principal || req.principal.kind !== 'token') {
       res.set('WWW-Authenticate', 'Bearer realm="agent-base-memory"');
