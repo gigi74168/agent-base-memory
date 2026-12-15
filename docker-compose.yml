@@ -14,6 +14,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}  # ex : https://memoire.mondomaine.fr (utile derrière Cloudflare)
       GIT_HISTORY: ${GIT_HISTORY:-true}
       MAX_IMAGE_MB: ${MAX_IMAGE_MB:-10}
+      # Accès depuis Internet avec le tunnel Cloudflare intégré : mets ton jeton dans .env (voir docs/cloudflare.md)
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     volumes:
       # TOUTE ta base est ici, en clair : dossiers, fichiers .md, images, dossier caché .agent-base-memory
       - ${DOSSIER_DONNEES:-./donnees}:/data
@@ -27,15 +29,3 @@ services:
         limits:
           memory: 512m
 
-  # Optionnel : accès depuis Internet sans ouvrir de port, avec Cloudflare Tunnel.
-  # Activer : docker compose --profile cloudflare up -d   (voir docs/cloudflare.md)
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: agent-base-memory-tunnel
-    restart: unless-stopped
-    profiles: ["cloudflare"]
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}   # à mettre dans .env (voir docs/cloudflare.md)
-    depends_on:
-      - memory

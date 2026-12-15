@@ -12,7 +12,10 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && find node_modules -type d \( -name test -o -name tests -o -name __tests__ -o -name docs -o -name example -o -name examples \) -prune -exec rm -rf {} + \
  && find node_modules/@fontsource-variable/sn-pro/files -type f ! -name "*latin*.woff2" -delete
 
-# --- étape 2 : image finale ---
+# --- étape 2 : Cloudflare Tunnel (programme officiel, binaire statique amd64/arm64) ---
+FROM cloudflare/cloudflared:2026.12.0 AS cloudflared
+
+# --- étape 3 : image finale ---
 FROM node:22-alpine
 LABEL org.opencontainers.image.title="Agent Base Memory" \
       org.opencontainers.image.description="Base de connaissances Markdown auto-hébergée avec carte des notes, API REST et serveur MCP pour agents IA" \
@@ -35,10 +38,12 @@ COPY src ./src
 COPY public ./public
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/abm-entrypoint
 COPY --chmod=755 docker/abm.sh /usr/local/bin/abm
+# cloudflared ne démarre que si tu fournis TUNNEL_TOKEN (voir docs/cloudflare.md)
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 RUN mkdir -p /data
 VOLUME ["/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
-ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/abm-entrypoint"]
+ENTRYPOINT ["/sbin/tini", "-g", "--", "/usr/local/bin/abm-entrypoint"]
 CMD ["node", "src/server.js"]
