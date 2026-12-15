@@ -19,6 +19,10 @@ Pré-version : les éditeurs intégrés, activés par défaut. Détails et limit
 - Enregistrement automatique avec détection des modifications faites en même temps par un agent.
 - API : routes `/api/v1/files` (lister, lire, écrire, envoyer, déplacer, supprimer, historique). MCP : outils `list_files`, `read_file`, `write_file`, `upload_file`.
 
+### Documentation
+- Vidéo de démo animée en tête du README, avec un curseur visible (`npm run demo` la refait).
+- Guide des éditeurs (`docs/editeurs.md`) et nouvelles captures.
+
 ### Tests
 - Tests navigateur des éditeurs sur ordinateur, iPhone et Android ; tests du moteur de formules.
 

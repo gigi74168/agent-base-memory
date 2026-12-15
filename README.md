@@ -16,7 +16,9 @@
   <img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-a3c498">
 </p>
 
-![La note « Bienvenue » sur ordinateur, thème Obsidian](docs/screenshots/ordi-note-obsidian.png)
+![Démo : ouvrir une note, suivre un lien, le graphe, une formule dans le tableur, un document, une présentation en plein écran et les thèmes](docs/demo/demo.gif)
+
+*En 45 secondes : notes et liens, graphe, tableur, document, présentation et thèmes.*
 
 ## Ce que ça fait
 
@@ -46,8 +48,8 @@ Les éditeurs intégrés (v0.2) :
 | Tableur (Paul) | Document (Basique) |
 |---|---|
 | ![Tableur avec formules en thème Paul](docs/screenshots/ordi-tableur-paul.png) | ![Document en thème Basique](docs/screenshots/ordi-document-basique.png) |
-| **Présentation (Obsidian)** | |
-| ![Éditeur de présentation en thème Obsidian](docs/screenshots/ordi-presentation-obsidian.png) | |
+| **Présentation (Obsidian)** | **Note (Obsidian)** |
+| ![Éditeur de présentation en thème Obsidian](docs/screenshots/ordi-presentation-obsidian.png) | ![La note « Bienvenue » en thème Obsidian](docs/screenshots/ordi-note-obsidian.png) |
 
 Sur téléphone :
 
