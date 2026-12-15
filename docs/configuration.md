@@ -36,7 +36,8 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 |---|---|
 | `DOSSIER_DONNEES` | Dossier de la machine monté sur `/data`. |
 | `PORT_HOTE` | Port ouvert sur la machine. |
-| `TUNNEL_TOKEN` | Jeton du tunnel Cloudflare (profil `cloudflare`). |
+| `TUNNEL_TOKEN` | Jeton du tunnel Cloudflare intégré. Vide = tunnel éteint. Voir [cloudflare.md](cloudflare.md). |
+| `TUNNEL_TOKEN_FILE` | Chemin d'un fichier qui contient le jeton (secrets Docker), à la place de `TUNNEL_TOKEN`. |
 
 ## Commandes de secours
 

@@ -29,6 +29,7 @@
 ## Bonnes pratiques
 
 - Ne publie pas le port 3000 directement sur Internet : passe par Cloudflare Tunnel (voir [cloudflare.md](cloudflare.md)) ou un VPN (Tailscale, WireGuard).
+- Le jeton du tunnel Cloudflare est un secret : garde-le dans `.env` (`chmod 600 .env`) et régénère-le s'il a fuité (voir [cloudflare.md](cloudflare.md#5-régénérer-le-jeton-sil-a-fuité)).
 - Garde la **clé 2FA** affichée à l'installation dans ton gestionnaire de mots de passe.
 - Préfère l'en-tête `Authorization` à l'adresse `/mcp/<jeton>` quand le client le permet, et coupe-la (`MCP_TOKEN_IN_URL=false`) si tu ne t'en sers pas.
 - Sauvegarde le dossier des données, mais protège la sauvegarde : `auth.json` contient le secret 2FA.

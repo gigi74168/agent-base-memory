@@ -14,5 +14,6 @@
 | [yaml](https://github.com/eemeli/yaml) | Frontmatter | ISC |
 | [Node.js](https://nodejs.org/) (image Alpine) | Moteur | MIT |
 | [git](https://git-scm.com/), [tini](https://github.com/krallin/tini), [su-exec](https://github.com/ncopa/su-exec) | Dans l'image Docker | GPL-2.0 / MIT / MIT |
+| [cloudflared](https://github.com/cloudflare/cloudflared) | Tunnel Cloudflare dans l'image Docker | Apache-2.0 |
 
 Les noms Obsidian et GitHub servent seulement à décrire l'inspiration des thèmes de couleurs. Aucun logo ni fichier de ces produits n'est inclus.

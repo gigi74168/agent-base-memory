@@ -56,7 +56,7 @@ Si un jour tu rends le dépôt public, tu peux aussi rendre le paquet public (Gi
    - `${PUID:-1000}` et `${PGID:-1000}` par tes valeurs.
 4. Installe, puis ouvre les logs du conteneur pour le code d'installation.
 
-Si l'interface refuse le bloc `deploy:` ou le service `cloudflared`, supprime-les : ils sont facultatifs.
+Si l'interface refuse le bloc `deploy:`, supprime-le : il est facultatif. Pour l'accès depuis Internet, le tunnel Cloudflare est déjà dans l'image : il suffit d'ajouter `TUNNEL_TOKEN` (voir [cloudflare.md](cloudflare.md)).
 
 ## 4. N'importe quel Linux avec Docker
 

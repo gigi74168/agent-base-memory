@@ -2,36 +2,85 @@
 
 Le plus simple et le plus sûr : **Cloudflare Tunnel**. Tu n'ouvres aucun port sur ta box, Cloudflare fournit le HTTPS, et tu peux ajouter **Cloudflare Access** pour une couche de protection en plus du 2FA de l'appli.
 
+**Le tunnel est déjà dans l'image.** Le programme officiel `cloudflared` est inclus : tu n'as rien à installer, juste à donner ton jeton de tunnel. Sans jeton, il reste éteint et rien ne change.
+
 L'appli est faite pour ça :
 
-- elle lit `X-Forwarded-Proto` / `X-Forwarded-For` des proxys de ton réseau local (dont le conteneur `cloudflared`), donc le cookie de session passe en **`Secure`** tout seul en HTTPS et la limite d'essais voit la vraie adresse IP ;
+- elle lit `X-Forwarded-Proto` / `X-Forwarded-For` des proxys de ton réseau local (dont le tunnel intégré), donc le cookie de session passe en **`Secure`** tout seul en HTTPS et la limite d'essais voit la vraie adresse IP ;
 - le serveur MCP répond en JSON simple, sans connexion longue : il passe sans souci dans le tunnel ;
 - l'API et la connexion envoient `Cache-Control: no-store`, rien de privé n'est mis en cache par Cloudflare.
 
-## 1. Créer le tunnel
+## 1. Créer le tunnel et récupérer le jeton
 
-1. Tableau de bord Cloudflare → **Zero Trust → Réseaux → Tunnels → Créer un tunnel** → type *Cloudflared*.
-2. Donne un nom (ex. `nas`), puis copie le **jeton** affiché dans la commande d'installation (la longue suite après `--token`).
-3. Dans ton `.env` :
+1. Tableau de bord Cloudflare → **Networking → Tunnels** → **Create Tunnel**.
+2. Donne un nom (ex. `nas`), puis **Create Tunnel** encore.
+3. Sur l'écran **Setup Environment**, choisis **Docker**. Ne lance pas la commande affichée : copie seulement le **jeton**, la longue suite après `--token` (il commence par `eyJ`).
 
-   ```ini
-   TUNNEL_TOKEN=le-jeton-copié
-   PUBLIC_URL=https://memoire.ton-domaine.fr
-   ```
-4. Démarre avec le profil Cloudflare :
+   Si tu l'as fermé : **Networking → Tunnels** → ton tunnel → onglet **Overview** → carte **Tunnel token** → affiche-le et copie-le.
 
-   ```bash
-   docker compose --profile cloudflare up -d
-   ```
-5. Dans le tunnel → **Nom d'hôte public → Ajouter** :
-   - Sous-domaine : `memoire`, domaine : `ton-domaine.fr`
-   - Type : `HTTP`, URL : `memory:3000` (le nom du service dans le compose)
+## 2. Mettre le jeton dans le docker compose
 
-   Si `cloudflared` tourne ailleurs (autre machine, appli du NAS), mets plutôt `IP-DU-NAS:3000`.
+Dans le fichier `.env` à côté de `docker-compose.yml` :
+
+```ini
+TUNNEL_TOKEN=eyJ...ton-jeton...
+PUBLIC_URL=https://memoire.ton-domaine.fr
+```
+
+Puis relance :
+
+```bash
+docker compose up -d
+docker compose logs memory   # tu dois voir « [tunnel] démarrage de Cloudflare Tunnel »
+```
+
+Le compose fourni passe déjà `TUNNEL_TOKEN` au conteneur. Si tu écris ton compose à la main (interface du NAS), ajoute juste la variable :
+
+```yaml
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+```
 
 `PUBLIC_URL` sert à afficher les bonnes adresses MCP et API dans les réglages.
 
-## 2. Protéger avec Cloudflare Access (conseillé)
+Le tunnel tourne dans le même conteneur que l'appli, avec ton utilisateur (`PUID`/`PGID`). S'il s'arrête (coupure Internet, jeton refusé), il redémarre tout seul toutes les 10 secondes. L'appli ne voit pas le jeton, et il n'apparaît ni dans les journaux ni dans la liste des processus.
+
+## 3. Relier ton adresse à l'appli
+
+Dans **Networking → Tunnels** → ton tunnel :
+
+1. Sous **Routes**, **Add route** → **Published application**.
+2. **Hostname** : sous-domaine `memoire`, domaine `ton-domaine.fr`.
+3. **Service URL** : `http://127.0.0.1:3000` (le tunnel est dans le conteneur, donc l'appli est « à côté »).
+4. **Add route**. Cloudflare crée l'enregistrement DNS tout seul.
+
+Si tu as changé `PORT` dans la config, remplace `3000` par ce port.
+
+## 4. Garder le jeton secret
+
+Le jeton suffit pour faire passer ton tunnel par n'importe quelle machine. Traite-le comme un mot de passe :
+
+- mets-le **seulement** dans `.env`, jamais dans `docker-compose.yml` si tu le partages ou le mets sur GitHub ;
+- protège le fichier : `chmod 600 .env` ;
+- ne le colle pas dans une capture d'écran, un ticket ou une discussion.
+
+Attention : quelqu'un qui a accès à Docker sur ton NAS peut le lire avec `docker inspect`. Garde l'accès SSH et Docker du NAS pour toi.
+
+**Variante avec un fichier** (secrets Docker) : à la place de `TUNNEL_TOKEN`, mets le jeton dans un fichier et donne son chemin dans `TUNNEL_TOKEN_FILE`.
+
+## 5. Régénérer le jeton s'il a fuité
+
+1. **Networking → Tunnels** → ton tunnel → onglet **Overview** → carte **Tunnel token** → **Rotate token**.
+2. Coche **Also disconnect existing replicas** (ça coupe aussi la personne qui aurait l'ancien jeton), puis **Rotate token**.
+3. Copie le nouveau jeton, remplace-le dans `.env`, puis `docker compose up -d`.
+
+Entre l'étape 2 et l'étape 3, ton adresse ne répond plus : c'est normal.
+
+## Garder un cloudflared séparé
+
+Si tu as déjà `cloudflared` ailleurs (autre conteneur, appli du NAS), laisse `TUNNEL_TOKEN` vide et pointe ta route vers `http://IP-DU-NAS:3000`.
+
+## 6. Protéger avec Cloudflare Access (conseillé)
 
 Access demande une connexion Cloudflare (code par mail, Google…) **avant** d'arriver sur l'appli. Mais un agent IA ne sait pas faire cette connexion. Il faut donc laisser passer les chemins des agents, qui restent protégés par leurs jetons :
 
@@ -48,7 +97,7 @@ Résultat :
 
 **Variante plus stricte** : au lieu du *Bypass*, utilise des **jetons de service** Access (*Accès → Authentification de service*) avec la politique *Service Auth*. L'agent doit alors envoyer en plus les en-têtes `CF-Access-Client-Id` et `CF-Access-Client-Secret`. Ça marche avec les clients qui acceptent des en-têtes perso (Claude Code, Claude Desktop via `mcp-remote`, Open WebUI, scripts), mais pas avec le connecteur web de claude.ai ni celui de ChatGPT.
 
-## 3. Réglages Cloudflare à vérifier
+## 7. Réglages Cloudflare à vérifier
 
 | Réglage | Valeur conseillée | Pourquoi |
 |---|---|---|
@@ -59,10 +108,10 @@ Résultat :
 | Délai de réponse | 100 s (fixe) | Les requêtes de l'appli durent moins d'une seconde |
 | Bot Fight Mode | Désactivé, ou exclure `/mcp` et `/api/v1` | Sinon les agents peuvent être bloqués |
 
-## 4. Autres reverse proxys
+## 8. Autres reverse proxys
 
 Même principe avec Nginx Proxy Manager, Traefik ou Caddy : transmets `X-Forwarded-Proto` et `X-Forwarded-For`. Par défaut l'appli fait confiance aux proxys du réseau local. Si ton proxy est ailleurs, règle `TRUST_PROXY` (voir [configuration.md](configuration.md)).
 
 ## Ce qui n'a pas été testé en vrai
 
-Les tests automatiques simulent le proxy (en-têtes `X-Forwarded-*`), mais le tunnel et Access eux-mêmes n'ont pas pu être testés sur un vrai compte Cloudflare. Si quelque chose coince, ouvre une issue avec les logs du conteneur.
+Les tests automatiques simulent le proxy (en-têtes `X-Forwarded-*`) et vérifient que le tunnel intégré démarre avec un jeton, reste caché à l'appli et éteint sans jeton. Mais le tunnel et Access n'ont pas pu être testés avec un vrai compte Cloudflare. Si quelque chose coince, ouvre une issue avec les logs du conteneur.

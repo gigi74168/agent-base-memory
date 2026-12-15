@@ -28,7 +28,7 @@
 - **Pensé pour le téléphone** : barre du bas, tiroir de fichiers au doigt, zones tactiles de 44 px, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **6 thèmes** : Obsidian (noir et violet), Paul (orange), Basique, OLED, GitHub et Galet.
 - **Docker léger multi-architecture** (amd64 + arm64) : NAS UGREEN, ZimaOS, Raspberry Pi, serveur, PC.
-- **Compatible Cloudflare Tunnel et Access**.
+- **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans `.env` et l'appli est en ligne en HTTPS, sans ouvrir de port. Compatible Cloudflare Access.
 
 ## Captures
 
