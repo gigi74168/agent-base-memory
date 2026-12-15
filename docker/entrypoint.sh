@@ -1,11 +1,36 @@
 #!/bin/sh
 # Lance l'appli avec l'utilisateur du NAS (PUID/PGID) pour que les fichiers du dossier de données t'appartiennent.
+# Si TUNNEL_TOKEN (ou TUNNEL_TOKEN_FILE) est fourni, lance aussi le tunnel Cloudflare intégré.
 set -eu
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
 DATA="${DATA_DIR:-/data}"
 UMASK_VALUE="${UMASK:-002}"
 umask "$UMASK_VALUE"
+
+AS_USER=""
+if [ "$(id -u)" = "0" ]; then
+  AS_USER="su-exec $PUID:$PGID"
+fi
+
+# Tunnel Cloudflare : rien ne se passe sans jeton. Le jeton reste dans l'environnement,
+# il n'apparaît ni dans la ligne de commande ni dans les journaux.
+start_tunnel() {
+  echo "[tunnel] démarrage de Cloudflare Tunnel (le site doit pointer vers http://127.0.0.1:${PORT:-3000})"
+  while true; do
+    # shellcheck disable=SC2086
+    $AS_USER cloudflared tunnel --no-autoupdate run || true
+    echo "[tunnel] cloudflared s'est arrêté, nouvel essai dans 10 secondes"
+    sleep 10
+  done
+}
+if [ -n "${TUNNEL_TOKEN:-}" ] || [ -n "${TUNNEL_TOKEN_FILE:-}" ]; then
+  if [ "${1:-}" = "node" ]; then
+    start_tunnel &
+  fi
+fi
+# l'appli n'a pas besoin du jeton : on le retire de son environnement
+unset TUNNEL_TOKEN TUNNEL_TOKEN_FILE 2>/dev/null || true
 
 mkdir -p "$DATA"
 if [ "$(id -u)" = "0" ]; then
