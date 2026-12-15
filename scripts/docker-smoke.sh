@@ -13,7 +13,7 @@ docker run -d --name "$NAME" -p 3456:3000 -e PUID=1234 -e PGID=1234 -e SETUP_TOK
   --read-only --tmpfs /tmp --security-opt no-new-privileges -v "$DATA:/data" "$IMAGE" >/dev/null
 i=0; until curl -fs http://127.0.0.1:3456/healthz >/dev/null; do i=$((i+1)); [ $i -gt 30 ] && { echo "pas de réponse"; exit 1; }; sleep 1; done
 SETUP_TOKEN=ci-setup node scripts/docker-smoke.mjs http://127.0.0.1:3456
-owner="$(stat -c '%u:%g' "$DATA/agents/smoke.md" 2>/dev/null || stat -c '%u:%g' "$DATA/agents")"
+owner="$(docker exec "$NAME" stat -c '%u:%g' /data/agents/smoke.md)"
 [ "$owner" = "1234:1234" ] || { echo "propriétaire inattendu : $owner"; exit 1; }
 docker exec "$NAME" git -C /data log --oneline | head -5
 [ "$(docker exec "$NAME" git -C /data log --oneline | wc -l)" -ge 1 ] || { echo "pas d'historique git"; exit 1; }
