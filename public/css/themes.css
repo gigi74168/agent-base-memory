@@ -1,0 +1,194 @@
+/* Thèmes : chaque thème ne change que des variables. Pour en créer un, copie un bloc et change les couleurs. */
+@font-face {
+  font-family: 'SN Pro';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('/fonts/sn-pro-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'SN Pro';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('/fonts/sn-pro-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  --font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --radius-s: 8px;
+  --radius: 12px;
+  --radius-l: 18px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
+  --dur: .22s;
+  --dur-l: .38s;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .25), 0 2px 6px rgba(0, 0, 0, .18);
+}
+
+/* Obsidian (par défaut) : noir et violet */
+:root, [data-theme="obsidian"] {
+  color-scheme: dark;
+  --bg: #121016;
+  --bg-2: #18151e;
+  --bg-3: #211d29;
+  --surface: #1c1923;
+  --hover: rgba(167, 139, 250, .09);
+  --border: #2c2736;
+  --text: #e8e4f0;
+  --text-2: #a9a1b8;
+  --text-3: #6f6880;
+  --accent: #a78bfa;
+  --accent-2: #8b5cf6;
+  --accent-text: #160f24;
+  --accent-soft: rgba(167, 139, 250, .16);
+  --link: #c4b5fd;
+  --danger: #f87171;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --code-bg: #1f1b27;
+  --graph-node: #8f86a3;
+  --graph-link: rgba(167, 139, 250, .22);
+  --graph-missing: #4b4558;
+  --selection: rgba(167, 139, 250, .3);
+}
+
+/* Paul : orange, SN Pro, arrondis façon Apple */
+[data-theme="paul"] {
+  color-scheme: dark;
+  --radius-s: 10px;
+  --radius: 14px;
+  --radius-l: 22px;
+  --bg: #141414;
+  --bg-2: #1b1b1d;
+  --bg-3: #252528;
+  --surface: #1f1f22;
+  --hover: rgba(255, 149, 0, .09);
+  --border: #2e2e32;
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --text-3: #6e6e73;
+  --accent: #ff9500;
+  --accent-2: #ff7a00;
+  --accent-text: #1f1200;
+  --accent-soft: rgba(255, 149, 0, .16);
+  --link: #ffb340;
+  --code-bg: #232326;
+  --graph-node: #9a9aa0;
+  --graph-link: rgba(255, 149, 0, .25);
+  --graph-missing: #48484c;
+  --selection: rgba(255, 149, 0, .3);
+}
+
+/* Basique : clair et neutre */
+[data-theme="basique"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-2: #f6f6f7;
+  --bg-3: #ececee;
+  --surface: #ffffff;
+  --hover: rgba(0, 0, 0, .05);
+  --border: #e3e3e6;
+  --text: #1d1d1f;
+  --text-2: #5c5c63;
+  --text-3: #9a9aa2;
+  --accent: #3b6ef5;
+  --accent-2: #2556d8;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(59, 110, 245, .12);
+  --link: #2556d8;
+  --danger: #dc2626;
+  --ok: #16a34a;
+  --warn: #b45309;
+  --code-bg: #f3f3f5;
+  --graph-node: #8a8a93;
+  --graph-link: rgba(59, 110, 245, .25);
+  --graph-missing: #cfcfd5;
+  --selection: rgba(59, 110, 245, .22);
+  --shadow: 0 10px 30px rgba(0, 0, 0, .10), 0 2px 6px rgba(0, 0, 0, .06);
+}
+
+/* OLED : noir pur, économise la batterie */
+[data-theme="oled"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-2: #000000;
+  --bg-3: #0d0d0d;
+  --surface: #0a0a0a;
+  --hover: rgba(255, 255, 255, .06);
+  --border: #1c1c1c;
+  --text: #f2f2f2;
+  --text-2: #9b9b9b;
+  --text-3: #5e5e5e;
+  --accent: #e5e5e5;
+  --accent-2: #ffffff;
+  --accent-text: #000000;
+  --accent-soft: rgba(255, 255, 255, .1);
+  --link: #d0d0d0;
+  --code-bg: #0d0d0d;
+  --graph-node: #8a8a8a;
+  --graph-link: rgba(255, 255, 255, .16);
+  --graph-missing: #333333;
+  --selection: rgba(255, 255, 255, .22);
+}
+
+/* GitHub : palette sombre de GitHub et coloration du code */
+[data-theme="github"] {
+  color-scheme: dark;
+  --radius-s: 6px;
+  --radius: 8px;
+  --radius-l: 12px;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  --bg: #0d1117;
+  --bg-2: #010409;
+  --bg-3: #161b22;
+  --surface: #161b22;
+  --hover: rgba(177, 186, 196, .12);
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-2: #8d96a0;
+  --text-3: #6e7681;
+  --accent: #2f81f7;
+  --accent-2: #1f6feb;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(56, 139, 253, .15);
+  --link: #4493f8;
+  --danger: #f85149;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --code-bg: #161b22;
+  --graph-node: #8d96a0;
+  --graph-link: rgba(47, 129, 247, .28);
+  --graph-missing: #30363d;
+  --selection: rgba(56, 139, 253, .3);
+}
+
+/* Galet : thème original, pierre chaude et vert de lichen, en clin d'œil au logo */
+[data-theme="galet"] {
+  color-scheme: dark;
+  --radius-s: 10px;
+  --radius: 16px;
+  --radius-l: 24px;
+  --bg: #1b1d1b;
+  --bg-2: #212421;
+  --bg-3: #2b2f2b;
+  --surface: #252825;
+  --hover: rgba(163, 196, 152, .09);
+  --border: #343934;
+  --text: #ecebe4;
+  --text-2: #b0ada1;
+  --text-3: #77766d;
+  --accent: #a3c498;
+  --accent-2: #86ad79;
+  --accent-text: #172014;
+  --accent-soft: rgba(163, 196, 152, .16);
+  --link: #c2d9b8;
+  --code-bg: #262a26;
+  --graph-node: #a8a59a;
+  --graph-link: rgba(163, 196, 152, .25);
+  --graph-missing: #464a45;
+  --selection: rgba(163, 196, 152, .28);
+}

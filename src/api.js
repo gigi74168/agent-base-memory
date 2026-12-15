@@ -105,7 +105,7 @@ export function apiRouter({ store, auth, config }) {
       let data, filename, mimeType;
       if (Buffer.isBuffer(req.body)) {
         data = req.body;
-        filename = req.query.filename || req.get('X-Filename') || 'image';
+        filename = req.query.filename || safeDecode(req.get('X-Filename')) || 'image';
         mimeType = req.get('Content-Type');
       } else if (req.body?.data_base64) {
         data = Buffer.from(String(req.body.data_base64).replace(/^data:[^;]+;base64,/, ''), 'base64');
@@ -123,4 +123,9 @@ export function apiRouter({ store, auth, config }) {
 
   r.use((_req, _res, next) => next(new HttpError(404, 'not_found', 'Route API inconnue. Voir /api/v1/openapi.json')));
   return r;
+}
+
+function safeDecode(v) {
+  if (!v) return null;
+  try { return decodeURIComponent(v); } catch { return v; }
 }
