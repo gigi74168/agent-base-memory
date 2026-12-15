@@ -73,6 +73,8 @@ curl -s https://memoire.ton-domaine.fr/mcp \
 
 ## 4. Les outils
 
+Les présentations (`.slides.md`) sont des notes : un agent les écrit avec `write_note`, une diapo par bloc séparé par une ligne `---` (voir [editeurs.md](editeurs.md)).
+
 | Outil | Droit | Ce qu'il fait |
 |---|---|---|
 | `search_notes` | lecture | Recherche plein texte (titre, chemin, tags, contenu), avec extraits. |
@@ -81,11 +83,15 @@ curl -s https://memoire.ton-domaine.fr/mcp \
 | `get_backlinks` | lecture | Qui pointe vers cette note, avec la ligne du lien. |
 | `get_graph` | lecture | Le graphe des notes, ou le voisinage d'une note (`center`, `depth` 1 à 5). |
 | `list_tags` | lecture | Tous les tags et leur nombre. |
+| `list_files` | lecture | Fichiers qui ne sont pas des notes : documents, tableurs, code, Word/Excel/PowerPoint, PDF, images. |
+| `read_file` | lecture | Contenu et version d'un document `.html`, d'un tableur `.csv`, d'un fichier de code ou d'un `.txt`. |
 | `write_note` | écriture | Crée ou remplace une note. Passe `expected_version` pour ne pas écraser le travail d'un autre agent. |
 | `append_to_note` | écriture | Ajoute à la fin (option `heading` pour ajouter sous un titre). Parfait pour un journal partagé. |
 | `move_note` | écriture | Déplace ou renomme, et met à jour les `[[liens]]`. |
 | `delete_note` | écriture | Supprime (récupérable dans l'historique git). |
 | `upload_image` | écriture | Envoie une image en base64 (png, jpg, gif, webp, avif, svg) et renvoie le Markdown à coller dans la note. |
+| `write_file` | écriture | Crée ou remplace un document, un tableur (formules acceptées), un fichier de code ou un `.txt`, avec `expected_version` pour ne rien écraser. |
+| `upload_file` | écriture | Dépose un fichier en base64 (docx, xlsx, pptx, pdf…). Ne remplace jamais : ajoute « (2) » au nom. |
 
 ## 5. Plusieurs agents en même temps
 

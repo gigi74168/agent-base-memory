@@ -26,6 +26,7 @@
 - **Pour les agents IA** : une **API REST** avec un jeton par agent et un **serveur MCP** (Claude, ChatGPT, Open WebUI…). Chaque changement est signé dans l'**historique git** avec le nom de l'agent.
 - **Sécurisé** : mot de passe + **code à 6 chiffres (2FA)**, cookies sécurisés, protection CSRF, limite d'essais, jetons révocables.
 - **Pensé pour le téléphone** : barre du bas, tiroir de fichiers au doigt, zones tactiles de 44 px, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
+- **Éditeurs intégrés** (v0.2, activés par défaut) : document façon traitement de texte, **tableur** avec formules en français, **présentations** avec mode plein écran, **éditeur de code** coloré. Les fichiers **Word, Excel et PowerPoint** s'affichent en aperçu et se transforment en copie modifiable en un clic. Voir [docs/editeurs.md](docs/editeurs.md).
 - **6 thèmes** : Obsidian (noir et violet), Paul (orange), Basique, OLED, GitHub et Galet.
 - **Docker léger multi-architecture** (amd64 + arm64) : NAS UGREEN, ZimaOS, Raspberry Pi, serveur, PC.
 - **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans `.env` et l'appli est en ligne en HTTPS, sans ouvrir de port. Compatible Cloudflare Access.
@@ -37,14 +38,22 @@
 | ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur en thème Paul](docs/screenshots/ordi-editeur-paul.png) |
 | **Accueil (Galet)** | **Réglages (Basique)** |
 | ![Accueil en thème Galet](docs/screenshots/ordi-accueil-galet.png) | ![Réglages en thème Basique](docs/screenshots/ordi-reglages-basique.png) |
-| **Note (GitHub)** | |
-| ![Note en thème GitHub](docs/screenshots/ordi-note-github.png) | |
+| **Note (GitHub)** | **Éditeur de code (GitHub)** |
+| ![Note en thème GitHub](docs/screenshots/ordi-note-github.png) | ![Éditeur de code en thème GitHub](docs/screenshots/ordi-code-github.png) |
+
+Les éditeurs intégrés (v0.2) :
+
+| Tableur (Paul) | Document (Basique) |
+|---|---|
+| ![Tableur avec formules en thème Paul](docs/screenshots/ordi-tableur-paul.png) | ![Document en thème Basique](docs/screenshots/ordi-document-basique.png) |
+| **Présentation (Obsidian)** | |
+| ![Éditeur de présentation en thème Obsidian](docs/screenshots/ordi-presentation-obsidian.png) | |
 
 Sur téléphone :
 
-| Note (OLED) | Fichiers (Paul) | Carte (Obsidian) | Éditeur (GitHub) |
-|---|---|---|---|
-| ![](docs/screenshots/mobile-note-oled.png) | ![](docs/screenshots/mobile-fichiers-paul.png) | ![](docs/screenshots/mobile-graphe-obsidian.png) | ![](docs/screenshots/mobile-editeur-github.png) |
+| Note (OLED) | Fichiers (Paul) | Carte (Obsidian) | Éditeur (GitHub) | Tableur (Paul) |
+|---|---|---|---|---|
+| ![](docs/screenshots/mobile-note-oled.png) | ![](docs/screenshots/mobile-fichiers-paul.png) | ![](docs/screenshots/mobile-graphe-obsidian.png) | ![](docs/screenshots/mobile-editeur-github.png) | ![](docs/screenshots/mobile-tableur-paul.png) |
 
 ## Installation rapide
 
@@ -101,12 +110,14 @@ donnees/
 | `G` | Carte des notes |
 | `B` | Afficher ou masquer le panneau de gauche |
 | `[[` dans l'éditeur | Proposer une note à lier |
+| `Ctrl/Cmd + S` | Enregistrer tout de suite (sinon c'est automatique) |
+| Flèches, `Espace`, `Échap` | Avancer, reculer, quitter une présentation |
 
 ## Versions
 
 Chaque version a son tag git, sa page de version GitHub, son image Docker (`ghcr.io/gigi74168/agent-base-memory:0.1.0`, `:0.1`, `:latest`) et sa ligne dans le [CHANGELOG](CHANGELOG.md). L'image `:edge` suit la branche `main`.
 
-Prévu pour la suite : les éditeurs intégrés (texte, tableur, présentations, code) en v0.2. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
+La version 0.2.0-beta ajoute les éditeurs intégrés : c'est une pré-version (image `:0.2.0-beta`), `:latest` reste sur la dernière version stable. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
 
 ## Licence
 

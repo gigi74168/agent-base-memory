@@ -423,7 +423,7 @@ function renderNoteShell() {
   const parts = c.path.split('/');
   parts.forEach((part, i) => {
     if (i) crumbs.append(ico('chevron-right', 'ic-s'));
-    crumbs.append(i === parts.length - 1 ? h('b', { text: stripMd(part) }) : h('span', { text: part }));
+    crumbs.append(i === parts.length - 1 ? h('b', { text: displayName(part) }) : h('span', { text: part }));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const modeBtn = iconBtn(c.mode === 'edit' ? 'eye' : 'pen', c.mode === 'edit' ? 'Lecture (Ctrl+E)' : 'Modifier (Ctrl+E)', () => toggleMode(), { id: 'mode-btn' });
@@ -833,7 +833,7 @@ async function openFile(path) {
   const parts = path.split('/');
   parts.forEach((part, i) => {
     if (i) crumbs.append(ico('chevron-right', 'ic-s'));
-    crumbs.append(i === parts.length - 1 ? h('b', {}, ico(KINDS[kind]?.icon || 'archive', 'ic-s'), ` ${part}`) : h('span', { text: part }));
+    crumbs.append(i === parts.length - 1 ? h('b', {}, ico(KINDS[kind]?.icon || 'archive', 'ic-s'), h('span', { text: part })) : h('span', { text: part }));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const extra = h('span', { class: 'topbar-extra' });

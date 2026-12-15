@@ -2,6 +2,26 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.2.0-beta] - 2026-12-15
+
+Pré-version : les éditeurs intégrés, activés par défaut. Détails et limites dans [docs/editeurs.md](docs/editeurs.md).
+
+### Éditeurs
+- Document (`.html`) façon traitement de texte : titres, gras, italique, barré, couleur, listes, alignement, liens, images, tableaux ; mode code HTML.
+- Tableur (`.csv`, `.tsv`) : formules en français (`SOMME`, `MOYENNE`, `SI`, `ARRONDI`…, noms anglais acceptés), copier-coller avec Excel, annuler/rétablir, lignes et colonnes, somme automatique, tri, somme et moyenne de la sélection.
+- Présentations (`.slides.md`) : diapos Markdown séparées par `---`, modèles, deux colonnes, miniatures déplaçables, mode plein écran au clavier, au clic ou au doigt.
+- Éditeur de code (CodeMirror 6) : coloration pour JavaScript, TypeScript, Python, HTML, CSS, JSON, YAML, SQL, Markdown, shell, Dockerfile, TOML.
+- Aperçu des fichiers Word, Excel et PowerPoint dans le navigateur, et bouton « Modifier une copie » (document, tableur ou présentation). L'original n'est jamais modifié.
+
+### Fichiers
+- Menu « Nouveau » (note, document, tableur, présentation, code, dossier) et import de fichiers.
+- Les fichiers apparaissent dans l'arbre avec une icône par type, dans la palette `Ctrl+K` et sur l'accueil.
+- Enregistrement automatique avec détection des modifications faites en même temps par un agent.
+- API : routes `/api/v1/files` (lister, lire, écrire, envoyer, déplacer, supprimer, historique). MCP : outils `list_files`, `read_file`, `write_file`, `upload_file`.
+
+### Tests
+- Tests navigateur des éditeurs sur ordinateur, iPhone et Android ; tests du moteur de formules.
+
 ## [0.1.0] - 2026-12-15
 
 Première version : le cœur de la base de connaissances.
@@ -24,7 +44,7 @@ Première version : le cœur de la base de connaissances.
 
 ### Agents IA
 - API REST documentée (OpenAPI) avec un jeton par agent, lecture ou écriture.
-- Serveur MCP (Streamable HTTP) avec 11 outils, adresse avec en-tête ou avec jeton.
+- Serveur MCP (Streamable HTTP) avec 11 outils (15 depuis la 0.2), adresse avec en-tête ou avec jeton.
 - Envoi d'images par l'API et le MCP (base64).
 - Écritures sans conflit grâce aux versions de note.
 
