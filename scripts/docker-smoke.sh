@@ -15,8 +15,8 @@ i=0; until curl -fs http://127.0.0.1:3456/healthz >/dev/null; do i=$((i+1)); [ $
 SETUP_TOKEN=ci-setup node scripts/docker-smoke.mjs http://127.0.0.1:3456
 owner="$(docker exec "$NAME" stat -c '%u:%g' /data/agents/smoke.md)"
 [ "$owner" = "1234:1234" ] || { echo "propriétaire inattendu : $owner"; exit 1; }
-docker exec "$NAME" git -C /data log --oneline | head -5
-[ "$(docker exec "$NAME" git -C /data log --oneline | wc -l)" -ge 1 ] || { echo "pas d'historique git"; exit 1; }
+docker exec -u 1234:1234 "$NAME" git -C /data log --oneline | head -5
+[ "$(docker exec -u 1234:1234 "$NAME" git -C /data log --oneline | wc -l)" -ge 1 ] || { echo "pas d'historique git"; exit 1; }
 docker exec "$NAME" abm list-tokens >/dev/null
 s=0; until [ "$(docker inspect -f '{{.State.Health.Status}}' "$NAME")" = healthy ]; do s=$((s+1)); [ $s -gt 60 ] && { echo "healthcheck KO"; exit 1; }; sleep 1; done
 echo "Image OK : PUID/PGID, système en lecture seule, API, MCP, images, git, healthcheck"
