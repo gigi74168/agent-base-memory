@@ -31,7 +31,8 @@ docker run -d --name "$NAME-tunnel" -e PUID=1234 -e PGID=1234 -e TUNNEL_TOKEN="$
   --read-only --tmpfs /tmp --security-opt no-new-privileges -v "$(mktemp -d):/data" "$IMAGE" >/dev/null
 t=0; until docker logs "$NAME-tunnel" 2>&1 | grep -q "\[tunnel\] démarrage"; do t=$((t+1)); [ $t -gt 20 ] && { echo "le tunnel ne démarre pas"; exit 1; }; sleep 1; done
 t=0; until docker exec "$NAME-tunnel" wget -q -O /dev/null http://127.0.0.1:3000/healthz; do t=$((t+1)); [ $t -gt 30 ] && { echo "appli KO avec tunnel"; exit 1; }; sleep 1; done
-NODE_PID="$(docker exec "$NAME-tunnel" pgrep -f 'node src/server.js' | head -1)"
+NODE_PID="$(docker exec "$NAME-tunnel" pgrep -x node | head -1)"
+[ -n "$NODE_PID" ] || { echo "processus node introuvable"; exit 1; }
 if docker exec "$NAME-tunnel" cat "/proc/$NODE_PID/environ" | tr '\0' '\n' | grep -q TUNNEL_TOKEN; then echo "le jeton est visible par l'appli"; exit 1; fi
 if docker exec "$NAME-tunnel" ps -o args | grep -q "$FAUX_JETON"; then echo "le jeton est dans la ligne de commande"; exit 1; fi
 if docker logs "$NAME-tunnel" 2>&1 | grep -q "$FAUX_JETON"; then echo "le jeton est dans les journaux"; exit 1; fi
