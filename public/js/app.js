@@ -1,51 +1,15 @@
 // Agent Base Memory : interface web (sans framework).
-import { api, ApiError, enc, notes as notesApi } from './api.js';
+import { api, ApiError, enc, notes as notesApi, files as filesApi } from './api.js';
+import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 
 // ---------- petits outils ----------
-const $ = (sel, root = document) => root.querySelector(sel);
-const ICONS = '/vendor/papicons.svg';
-function ico(name, cls = '') {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('class', `ic ${cls}`.trim());
-  s.setAttribute('aria-hidden', 'true');
-  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  u.setAttribute('href', `${ICONS}#i-${name}`);
-  s.append(u);
-  return s;
-}
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'text') el.textContent = v;
-    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
-    else if (v === true) el.setAttribute(k, '');
-    else el.setAttribute(k, v);
-  }
-  for (const c of kids.flat(Infinity)) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
-  return el;
-}
-const iconBtn = (name, title, onclick, extra = {}) => h('button', { class: 'icon-btn', title, 'aria-label': title, type: 'button', onclick, ...extra }, ico(name));
-const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-const isMobile = () => matchMedia('(max-width: 760px)').matches;
-const fmtDate = (iso) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob } from './ui.js';
+import { popover } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
-const LS = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* rien */ } },
-};
-
-export function toast(text, { err = false, ms = 2600 } = {}) {
-  const t = h('div', { class: `toast${err ? ' err' : ''}`, text });
-  $('#toasts').append(t);
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 260); }, ms);
-}
+const isSlides = (p) => /\.slides\.md$/i.test(p);
+const displayName = (p) => p.split('/').pop().replace(/\.slides\.md$/i, '').replace(/\.md$/i, '');
+export { toast };
 
 // ---------- thèmes ----------
 export const THEMES = [
@@ -67,7 +31,8 @@ const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValu
 
 // ---------- état ----------
 const state = {
-  notes: [], images: [], folders: [], tags: [], revision: null,
+  notes: [], images: [], files: [], folders: [], tags: [], revision: null,
+  file: null, // fichier ouvert : { path, kind, view }
   resolve: () => null,
   current: null, // { path, data, content, version, dirty, mode }
   route: null,
@@ -77,14 +42,15 @@ const state = {
 };
 
 async function loadIndex() {
-  const [n, imgs, folders, tags] = await Promise.all([
+  const [n, imgs, fls, folders, tags] = await Promise.all([
     notesApi.list(),
     api('GET', '/api/v1/images').then((r) => r.images),
+    filesApi.list().catch(() => []),
     api('GET', '/api/v1/folders').then((r) => r.folders),
     api('GET', '/api/v1/tags').then((r) => r.tags),
   ]);
-  state.notes = n; state.images = imgs; state.folders = folders; state.tags = tags;
-  state.resolve = makeResolver(n.map((x) => x.path), imgs.map((x) => x.path));
+  state.notes = n; state.images = imgs; state.files = fls; state.folders = folders; state.tags = tags;
+  state.resolve = makeResolver(n.map((x) => x.path), [...new Set([...imgs.map((x) => x.path), ...fls.map((x) => x.path)])]);
   renderTree();
 }
 
@@ -95,13 +61,17 @@ function go(url, { replace = false } = {}) {
 }
 window.addEventListener('popstate', () => route());
 const noteUrl = (p) => `/note/${enc(p)}`;
+const fileUrl = (p) => `/file/${enc(p)}`;
+const openPath = (p) => go(/\.md$/i.test(p) ? noteUrl(p) : fileUrl(p));
 
 async function route() {
   closeDrawers();
   const p = decodeURIComponent(location.pathname);
   if (state.current?.dirty) await saveNow();
+  if (state.file) { const f = state.file; state.file = null; await f.view?.destroy(); }
   if (p.startsWith('/note/')) return openNote(p.slice(6));
   state.current = null;
+  if (p.startsWith('/file/')) return openFile(p.slice(6));
   if (p === '/graph') return showGraph();
   if (p === '/search') return showSearch(new URLSearchParams(location.search));
   if (p === '/settings') return showSettings();
@@ -225,8 +195,8 @@ async function startApp() {
   if (['/login', '/setup'].includes(location.pathname)) history.replaceState({}, '', '/');
   const left = h('aside', { class: 'sidebar left', 'aria-label': 'Fichiers' },
     h('div', { class: 'side-head' }, h('h2', { text: 'Fichiers' }),
-      iconBtn('plus', 'Nouvelle note', () => newNoteModal()),
-      iconBtn('folder', 'Nouveau dossier', () => newFolderModal()),
+      iconBtn('plus', 'Nouveau…', (e) => newMenu(e.currentTarget)),
+      iconBtn('upload', 'Importer des fichiers', () => importFiles()),
       iconBtn('cross', 'Fermer', () => closeDrawers(), { class: 'icon-btn only-mobile' })),
     h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })));
   const right = h('aside', { class: 'sidebar right', 'aria-label': 'Liens' },
@@ -238,14 +208,14 @@ async function startApp() {
     iconBtn('sidebar', 'Afficher/masquer les fichiers (Ctrl+B)', () => toggleLeft()),
     iconBtn('search', 'Rechercher (Ctrl+K)', () => palette()),
     iconBtn('compass', 'Vue graphe (Ctrl+G)', () => go('/graph'), { 'data-nav': 'graph' }),
-    iconBtn('plus', 'Nouvelle note (Ctrl+N)', () => newNoteModal()),
+    iconBtn('plus', 'Nouveau… (Ctrl+N : note)', (e) => newMenu(e.currentTarget)),
     h('div', { class: 'spacer' }),
     iconBtn('palette', 'Changer de thème', () => cycleTheme()),
     iconBtn('gears', 'Réglages', () => go('/settings'), { 'data-nav': 'settings' }));
   const nav = h('nav', { class: 'bottom-nav', 'aria-label': 'Navigation' },
     navBtn('folder', 'Fichiers', () => openLeft(), 'files'),
     navBtn('search', 'Chercher', () => go('/search'), 'search'),
-    h('button', { class: 'new', type: 'button', 'aria-label': 'Nouvelle note', onclick: () => newNoteModal() }, h('span', { class: 'bubble' }, ico('plus')), 'Nouvelle'),
+    h('button', { class: 'new', type: 'button', 'aria-label': 'Nouveau', onclick: (e) => newMenu(e.currentTarget) }, h('span', { class: 'bubble' }, ico('plus')), 'Nouvelle'),
     navBtn('compass', 'Graphe', () => go('/graph'), 'graph'),
     navBtn('gears', 'Réglages', () => go('/settings'), 'settings'));
   const scrim = h('div', { class: 'scrim', onclick: () => closeDrawers() });
@@ -312,6 +282,7 @@ async function pollStatus() {
   if (st.revision === state.revision) return;
   state.revision = st.revision;
   await loadIndex().catch(() => {});
+  if (state.file?.view) { state.file.view.refresh?.().catch?.(() => {}); return; }
   const c = state.current;
   if (c && !c.dirty && !c.saving) {
     try {
@@ -342,16 +313,17 @@ function buildTree() {
   };
   for (const f of state.folders) dirOf(f);
   for (const n of state.notes) dirOf(n.folder).notes.push(n);
+  for (const f of state.files) dirOf(f.folder).notes.push({ ...f, isFile: true });
   return root;
 }
 function renderTree() {
   if (!els.tree) return;
-  const activePath = state.current?.path;
+  const activePath = state.current?.path || state.file?.path;
   const make = (node) => {
     const items = [];
     const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     for (const d of dirs) {
-      if (d.name === 'attachments' && !d.notes.length && !d.dirs.size) continue;
+      if (d.name === 'attachments' && !d.dirs.size && d.notes.every((x) => x.kind === 'image')) continue;
       const open = state.openFolders.has(d.path);
       const kids = h('div', { class: `tree-children${open ? '' : ' closed'}` }, h('ul', { class: 'tree', role: 'group' }, make(d)));
       const btn = h('button', { class: `tree-item${open ? ' open' : ''}`, type: 'button', role: 'treeitem', 'aria-expanded': String(open), title: d.path },
@@ -367,8 +339,9 @@ function renderTree() {
       items.push(h('li', {}, btn, kids));
     }
     for (const n of node.notes.sort((a, b) => a.name.localeCompare(b.name, 'fr'))) {
-      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, title: n.path, onclick: () => go(noteUrl(n.path)) },
-        ico('paper', 'ic-s'), h('span', { text: n.name }));
+      const k = n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note');
+      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-kind': k, title: n.path, onclick: () => openPath(n.path) },
+        ico(KINDS[k]?.icon || 'paper', 'ic-s'), h('span', { text: n.isFile ? n.name : displayName(n.path) }));
       items.push(h('li', {}, b));
     }
     return items;
@@ -400,21 +373,25 @@ function setView(...nodes) {
 function showHome() {
   state.route = 'home'; setNav('home'); document.title = 'Agent Base Memory';
   renderRightPanel();
-  const recent = [...state.notes].sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 8);
+  const recent = [...state.notes, ...state.files.filter((f) => f.kind !== 'image').map((f) => ({ ...f, title: f.name, isFile: true }))].sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 8);
   const body = h('div', { class: 'doc stagger' },
     h('div', { class: 'home-hero' }, h('img', { src: '/img/logo.svg', alt: '' }), h('h1', { text: 'Ta mémoire' }), h('p', { text: 'Les notes que toi et tes agents partagez.' })),
     h('div', { class: 'stats' },
       h('div', { class: 'stat' }, h('b', { text: state.notes.length }), h('span', { text: 'notes' })),
+      h('div', { class: 'stat' }, h('b', { text: state.files.filter((f) => f.kind !== 'image').length }), h('span', { text: 'fichiers' })),
       h('div', { class: 'stat' }, h('b', { text: state.images.length }), h('span', { text: 'images' })),
       h('div', { class: 'stat' }, h('b', { text: state.tags.length }), h('span', { text: 'tags' }))),
     h('div', { class: 'search-box', style: { marginBottom: '22px' } }, ico('search'),
       h('input', { class: 'input', placeholder: 'Rechercher dans les notes…', type: 'search', onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) go(`/search?q=${encodeURIComponent(e.target.value.trim())}`); } })),
     recent.length ? h('h3', { text: 'Modifiées récemment' }) : h('div', { class: 'empty' }, 'Commence par créer une note, ou demande à un agent d\'en écrire une.'),
-    h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', onclick: () => go(noteUrl(n.path)) },
-      h('b', { text: n.title }), h('div', { class: 'path', text: `${n.folder || 'racine'} · ${fmtDate(n.mtime)}` })))),
+    h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', onclick: () => openPath(n.path) },
+      h('b', {}, ico(KINDS[n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note')]?.icon || 'paper', 'ic-s'), ` ${n.title}`), h('div', { class: 'path', text: `${n.folder || 'racine'} · ${fmtDate(n.mtime)}` })))),
     state.tags.length ? h('h3', { text: 'Tags' }) : null,
     state.tags.length ? h('div', { class: 'chips', style: { padding: 0 } }, state.tags.slice(0, 40).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag} · ${t.count}`))) : null,
-    h('div', { style: { marginTop: '28px' } }, h('button', { class: 'btn primary', onclick: () => newNoteModal() }, ico('plus'), 'Nouvelle note')));
+    h('div', { class: 'new-row' },
+      h('button', { class: 'btn primary', onclick: () => newNoteModal() }, ico('plus'), 'Nouvelle note'),
+      ...['document', 'sheet', 'slides', 'code'].map((k) => h('button', { class: 'btn', onclick: () => newFileModal(k) }, ico(KINDS[k].icon, 'ic-s'), KINDS[k].label)),
+      h('button', { class: 'btn ghost', onclick: () => importFiles() }, ico('upload', 'ic-s'), 'Importer')));
   setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: 'Accueil' }))), h('div', { class: 'view' }, body));
 }
 
@@ -446,7 +423,7 @@ function renderNoteShell() {
   const parts = c.path.split('/');
   parts.forEach((part, i) => {
     if (i) crumbs.append(ico('chevron-right', 'ic-s'));
-    crumbs.append(i === parts.length - 1 ? h('b', { text: stripMd(part) }) : h('span', { text: part }));
+    crumbs.append(i === parts.length - 1 ? h('b', { text: displayName(part) }) : h('span', { text: part }));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const modeBtn = iconBtn(c.mode === 'edit' ? 'eye' : 'pen', c.mode === 'edit' ? 'Lecture (Ctrl+E)' : 'Modifier (Ctrl+E)', () => toggleMode(), { id: 'mode-btn' });
@@ -482,13 +459,14 @@ function renderedDoc(text, path) {
     if (a.dataset.tag) return go(`/search?tag=${encodeURIComponent(a.dataset.tag)}`);
     if (a.dataset.create) return createNote(a.dataset.create);
     const t = a.dataset.target;
-    if (/\.md$/i.test(t)) go(noteUrl(t)); else window.open(`/files/${enc(t)}`, '_blank', 'noopener');
+    if (/\.md$/i.test(t)) go(noteUrl(t)); else if (/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(t)) window.open(`/files/${enc(t)}`, '_blank', 'noopener'); else go(fileUrl(t));
   });
   return doc;
 }
 
 function renderNoteBody() {
   const c = state.current; const view = $('#note-view'); if (!c || !view) return;
+  if (isSlides(c.path)) return renderSlidesBody(c, view);
   if (c.mode === 'read') {
     const doc = renderedDoc(c.content, c.path);
     doc.addEventListener('change', (e) => {
@@ -729,10 +707,7 @@ function noteMenu(anchor) {
 function menuItem(icon, label, onclick, danger = false) {
   return h('button', { class: 'palette-item', type: 'button', onclick, style: danger ? { color: 'var(--danger)' } : null }, ico(icon, 'ic-s'), h('span', { text: label }));
 }
-function downloadText(name, text) {
-  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), download: name });
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
+function downloadText(name, text) { downloadBlob(name, new Blob([text], { type: 'text/markdown' })); }
 
 // ---------- fenêtres ----------
 function modal(title, build, { cls = '' } = {}) {
@@ -767,7 +742,10 @@ function formModal(title, fields, submitLabel, onSubmit, { danger = false } = {}
   });
 }
 
-function currentFolder() { return state.current?.data?.folder || ''; }
+function currentFolder() {
+  if (state.file) return state.file.path.includes('/') ? state.file.path.slice(0, state.file.path.lastIndexOf('/')) : '';
+  return state.current?.data?.folder || '';
+}
 function newNoteModal(folder = null) {
   formModal('Nouvelle note', [
     { name: 'title', label: 'Titre', placeholder: 'Ma nouvelle note' },
@@ -811,18 +789,190 @@ function deleteNoteModal(path) {
       } }, ico('trash'), 'Supprimer')),
   ]);
 }
-async function historyModal(path) {
+async function historyModal(path, load = notesApi.history) {
   let hist = [];
-  try { hist = await notesApi.history(path); } catch (e) { return toast(e.message, { err: true }); }
+  try { hist = await load(path); } catch (e) { return toast(e.message, { err: true }); }
   modal('Historique', () => h('div', { class: 'palette-list' },
     hist.length ? hist.map((x) => h('div', { class: 'palette-item' }, ico('clock', 'ic-s'), h('span', { text: x.message || 'modification' }), h('small', { text: `${x.author || '?'} · ${fmtDate(x.date)}` })))
       : h('div', { class: 'empty', text: 'Pas d\'historique (Git désactivé ou note jamais modifiée).' })));
+}
+
+
+// ---------- présentations (.slides.md) ----------
+async function renderSlidesBody(c, view) {
+  const mod = await import('./editors/slides.js');
+  if (state.current !== c) return;
+  view.ondblclick = null;
+  if (c.mode === 'read') {
+    const { slides } = mod.splitSlides(c.content);
+    const grid = h('div', { class: 'slides-read' }, slides.map((md, i) => h('button', { class: 'slide-card', type: 'button', 'aria-label': `Présenter à partir de la diapo ${i + 1}`, onclick: () => mod.present(slides, i, { path: c.path, resolve: state.resolve }) },
+      mod.renderSlide(md, { path: c.path, resolve: state.resolve, cls: 'mini' }), h('span', { class: 'slide-n', text: i + 1 }))));
+    view.replaceChildren(h('div', { class: 'doc wide' },
+      h('div', { class: 'slides-read-head' }, h('h1', { text: displayName(c.path) }), h('span', { class: 'muted', text: `${slides.length} diapo${slides.length > 1 ? 's' : ''}` }),
+        h('span', { class: 'grow' }),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => mod.present(slides, 0, { path: c.path, resolve: state.resolve }) }, ico('multiples-screens', 'ic-s'), 'Présenter')),
+      grid));
+    view.ondblclick = (e) => { if (!e.target.closest('button') && !isMobile()) toggleMode(); };
+    return;
+  }
+  const mount = h('div', { class: 'slides-mount' });
+  view.replaceChildren(mount);
+  c.slidesEditor = mod.slidesEditor(mount, { path: c.path, content: c.content, resolve: state.resolve, onChange: (text) => { c.content = text; markDirty(); scheduleSave(); } });
+}
+
+// ---------- fichiers : documents, tableurs, code, Office ----------
+async function openFile(path) {
+  state.route = 'file'; setNav('');
+  const meta = state.files.find((f) => f.path === path);
+  const kind = meta?.kind || kindOf(path);
+  if (kind === 'note' || kind === 'slides') return go(noteUrl(path), { replace: true });
+  const entry = { path, kind, view: null };
+  state.file = entry;
+  document.title = `${path.split('/').pop()} · Mémoire`;
+  const crumbs = h('div', { class: 'crumbs' });
+  const parts = path.split('/');
+  parts.forEach((part, i) => {
+    if (i) crumbs.append(ico('chevron-right', 'ic-s'));
+    crumbs.append(i === parts.length - 1 ? h('b', {}, ico(KINDS[kind]?.icon || 'archive', 'ic-s'), h('span', { text: part })) : h('span', { text: part }));
+  });
+  const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
+  const extra = h('span', { class: 'topbar-extra' });
+  const more = iconBtn('dots-horizontal', 'Plus d\'actions', () => fileMenu(path, kind));
+  const mount = h('div', { class: `file-view kind-${kind}` });
+  setView(topbar(crumbs, saveState, extra, iconBtn('info', 'Infos du fichier', () => toggleRight()), more), h('div', { class: 'view file-scroll', id: 'file-view' }, mount));
+  markActiveInTree(path);
+  renderRightPanel();
+  const { openFileView } = await import('./editors/index.js');
+  try {
+    const v = await openFileView(mount, {
+      path, kind, size: meta?.size,
+      setState: (text, cls) => setSaveState(text, cls),
+      prompt: (title, fields, submitLabel, onSubmit) => formModal(title, fields, submitLabel, onSubmit),
+      onCopy: async (name, content) => {
+        try {
+          const target = joinPath(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '', name);
+          const r = isSlides(target) ? await notesApi.create(target, content) : await filesApi.upload(target, new Blob([content], { type: 'text/plain;charset=utf-8' }));
+          await loadIndex();
+          openPath(r.path);
+          toast('Copie modifiable créée');
+        } catch (e) { toast(e.message, { err: true }); }
+      },
+    });
+    if (state.file !== entry) { await v.destroy(); return; }
+    entry.view = v;
+    if (v.toolbar?.length) extra.replaceChildren(...v.toolbar);
+    if (TEXT_KINDS.has(kind)) setSaveState('Enregistré', '');
+  } catch (e) {
+    if (e.status === 404) {
+      mount.replaceChildren(h('div', { class: 'doc' }, h('h1', { text: 'Fichier introuvable' }), h('p', { text: `« ${path} » n'existe pas (ou plus).` })));
+      return;
+    }
+    if (!handleAuthError(e)) mount.replaceChildren(h('div', { class: 'doc' }, h('h1', { text: 'Ouverture impossible' }), h('p', { text: e.message })));
+  }
+}
+
+function fileMenu(path, kind) {
+  modal(path.split('/').pop(), (close) => [
+    h('div', { class: 'palette-list' },
+      menuItem('pen', 'Renommer ou déplacer', () => { close(); moveFileModal(path); }),
+      menuItem('copy', 'Copier le lien [[…]]', () => { navigator.clipboard?.writeText(`[[${path.split('/').pop()}]]`); toast('Lien copié'); close(); }),
+      TEXT_KINDS.has(kind) ? menuItem('clock', 'Historique des versions', () => { close(); historyModal(path, filesApi.history); }) : null,
+      h('a', { class: 'palette-item', href: `/files/${enc(path)}`, download: path.split('/').pop(), onclick: () => close() }, ico('download', 'ic-s'), h('span', { text: 'Télécharger' })),
+      menuItem('trash', 'Supprimer', () => { close(); deleteFileModal(path); }, true)),
+  ]);
+}
+function moveFileModal(path) {
+  formModal('Renommer ou déplacer', [{ name: 'to', label: 'Nouveau chemin (avec l\'extension)', value: path }], 'Valider', async ({ to }) => {
+    if (!to) throw new Error('Indique un chemin.');
+    await state.file?.view?.saver?.flush();
+    const r = await filesApi.move(path, to);
+    await loadIndex();
+    go(fileUrl(r.to || to), { replace: true });
+    toast('Fichier déplacé');
+  });
+}
+function deleteFileModal(path) {
+  modal('Supprimer ce fichier ?', (close) => [
+    h('p', { text: `« ${path} » sera supprimé. Si l'historique Git est activé, tu peux encore le récupérer depuis le dossier.` }),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Annuler'),
+      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+        try {
+          if (state.file?.path === path) { state.file.view?.saver?.schedule.cancel(); if (state.file.view?.saver) state.file.view.saver.dirty = false; }
+          await filesApi.remove(path); await loadIndex(); close(); go('/'); toast('Fichier supprimé');
+        } catch (e) { toast(e.message, { err: true }); }
+      } }, ico('trash'), 'Supprimer')),
+  ]);
+}
+
+// menu « Nouveau »
+function newMenu(anchor) {
+  popover(anchor, [
+    { label: 'Note', icon: 'paper', hint: 'Ctrl+N', run: () => newNoteModal() },
+    { label: 'Document', icon: KINDS.document.icon, hint: '.html', run: () => newFileModal('document') },
+    { label: 'Tableur', icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet') },
+    { label: 'Présentation', icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides') },
+    { label: 'Code ou texte', icon: KINDS.code.icon, hint: '.js, .py, .txt…', run: () => newFileModal('code') },
+    '-',
+    { label: 'Dossier', icon: 'folder', run: () => newFolderModal() },
+    { label: 'Importer des fichiers', icon: 'upload', hint: 'Word, Excel…', run: () => importFiles() },
+  ]);
+}
+function newFileModal(kind) {
+  const isCode = kind === 'code';
+  formModal(`Nouveau : ${KINDS[kind].label.toLowerCase()}`, [
+    { name: 'title', label: isCode ? 'Nom du fichier (avec l\'extension)' : 'Titre', placeholder: isCode ? 'script.py' : `Mon ${kind === 'sheet' ? 'tableau' : kind === 'slides' ? 'diaporama' : 'document'}` },
+    { name: 'folder', label: 'Dossier (vide = racine)', value: currentFolder(), list: 'dl-folders', placeholder: 'projets/idées' },
+  ], 'Créer', async ({ title, folder }) => {
+    if (!title) throw new Error('Donne un nom.');
+    if (/[\\/]/.test(title)) throw new Error('Le nom ne doit pas contenir de / (utilise le champ Dossier).');
+    const { newDocumentHtml } = await import('./editors/doc.js');
+    const { newSlidesMd } = await import('./editors/slides.js');
+    let name = title, content = '';
+    if (kind === 'document') { name = `${title}.html`; content = newDocumentHtml(title); }
+    else if (kind === 'sheet') { name = `${title}.csv`; content = '﻿Colonne A;Colonne B;Colonne C\n'; }
+    else if (kind === 'slides') { name = `${title}.slides.md`; content = newSlidesMd(title); }
+    else if (!/\.[a-z0-9]{1,8}$/i.test(title) && !/^(dockerfile|makefile)$/i.test(title)) name = `${title}.txt`;
+    const target = joinPath(folder, name);
+    if (kind === 'slides') {
+      const r = await notesApi.create(target, content);
+      await loadIndex(); LS.set('abm-mode', 'edit'); go(noteUrl(r.path));
+    } else {
+      const r = await filesApi.upload(target, new Blob([content], { type: 'text/plain;charset=utf-8' }));
+      await loadIndex(); go(fileUrl(r.path));
+    }
+    toast('Créé');
+  });
+}
+function importFiles(folder = null) {
+  const input = h('input', { type: 'file', multiple: true, class: 'hidden' });
+  input.addEventListener('change', async () => {
+    const list = [...input.files];
+    input.remove();
+    if (!list.length) return;
+    const dest = folder ?? currentFolder();
+    let last = null, ok = 0;
+    toast(`Import de ${list.length} fichier${list.length > 1 ? 's' : ''}…`, { ms: 1500 });
+    for (const f of list) {
+      try {
+        const target = joinPath(dest, f.name);
+        if (/\.md$/i.test(f.name)) last = (await notesApi.create(target, await f.text())).path;
+        else last = (await filesApi.upload(target, f)).path;
+        ok++;
+      } catch (e) { toast(`${f.name} : ${e.message}`, { err: true, ms: 5000 }); }
+    }
+    await loadIndex();
+    if (ok) { toast(`${ok} fichier${ok > 1 ? 's' : ''} importé${ok > 1 ? 's' : ''}`); if (last) openPath(last); }
+  });
+  document.body.append(input);
+  input.click();
 }
 
 // ---------- palette rapide (Ctrl+K) ----------
 function palette() {
   const commands = [
     { label: 'Nouvelle note', icon: 'plus', run: () => newNoteModal() },
+    ...['document', 'sheet', 'slides', 'code'].map((k) => ({ label: `Nouveau : ${KINDS[k].label.toLowerCase()}`, icon: KINDS[k].icon, run: () => newFileModal(k) })),
+    { label: 'Importer des fichiers', icon: 'upload', run: () => importFiles() },
     { label: 'Vue graphe', icon: 'compass', run: () => go('/graph') },
     { label: 'Recherche plein texte', icon: 'search', run: () => go('/search') },
     { label: 'Réglages', icon: 'gears', run: () => go('/settings') },
@@ -837,9 +987,11 @@ function palette() {
       const q = norm(input.value.trim());
       const noteItems = state.notes.filter((n) => !q || norm(n.title).includes(q) || norm(n.path).includes(q))
         .sort((a, b) => (q ? (norm(a.title).startsWith(q) ? 0 : 1) - (norm(b.title).startsWith(q) ? 0 : 1) : b.mtime.localeCompare(a.mtime)))
-        .slice(0, 30).map((n) => ({ label: n.title, hint: n.folder, icon: 'paper', run: () => go(noteUrl(n.path)) }));
+        .slice(0, 30).map((n) => ({ label: n.title, hint: n.folder, icon: isSlides(n.path) ? 'multiples-screens' : 'paper', run: () => go(noteUrl(n.path)) }));
+      const fileItems = state.files.filter((f) => f.kind !== 'image' && (!q || norm(f.name).includes(q) || norm(f.path).includes(q))).slice(0, q ? 20 : 6)
+        .map((f) => ({ label: f.name, hint: f.folder, icon: KINDS[f.kind]?.icon || 'archive', run: () => go(fileUrl(f.path)) }));
       const cmd = commands.filter((c) => !q || norm(c.label).includes(q));
-      items = [...noteItems, ...cmd];
+      items = [...noteItems, ...fileItems, ...cmd];
       if (q && !state.notes.some((n) => norm(n.title) === q)) items.push({ label: `Créer « ${input.value.trim()} »`, icon: 'plus', run: () => createNote(input.value.trim()).catch((e) => toast(e.message, { err: true })) });
       if (q.length > 2) items.push({ label: `Chercher « ${input.value.trim()} » dans le texte`, icon: 'search', run: () => go(`/search?q=${encodeURIComponent(input.value.trim())}`) });
       sel = Math.min(sel, Math.max(0, items.length - 1));
@@ -913,6 +1065,20 @@ async function renderRightPanel() {
   if (LS.get('abm-right-closed', false)) els.app.classList.add('right-closed');
   const c = state.current;
   if (state.miniGraph) { state.miniGraph._destructor?.(); state.miniGraph = null; }
+  if (state.file) {
+    const f = state.files.find((x) => x.path === state.file.path);
+    const back = state.notes.length ? await notesApi.backlinks(state.file.path).catch(() => []) : [];
+    els.right.replaceChildren(
+      h('div', { class: 'panel-section' }, h('h3', { text: 'Fichier' }),
+        h('dl', { class: 'file-info' },
+          h('dt', { text: 'Type' }), h('dd', { text: KINDS[state.file.kind]?.label || 'Fichier' }),
+          f ? [h('dt', { text: 'Taille' }), h('dd', { text: fmtSize(f.size) }), h('dt', { text: 'Modifié' }), h('dd', { text: fmtDate(f.mtime) })] : null,
+          h('dt', { text: 'Dossier' }), h('dd', { text: f?.folder || 'racine' }))),
+      h('div', { class: 'panel-section' }, h('h3', { text: `Rétroliens · ${back.length}` }),
+        back.length ? back.map((b) => h('button', { class: 'link-card', type: 'button', onclick: () => go(noteUrl(b.path)) }, h('span', { text: b.title }), b.context ? h('small', { text: b.context }) : null))
+          : h('div', { class: 'empty', text: 'Aucune note ne pointe ici.' })));
+    return;
+  }
   if (!c) {
     els.right.replaceChildren(h('div', { class: 'panel-section' }, h('h3', { text: 'Tags' }),
       state.tags.length ? h('div', { class: 'chips' }, state.tags.slice(0, 50).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag}`))) : h('div', { class: 'empty', text: 'Aucun tag.' })));
@@ -1154,13 +1320,14 @@ async function logout() {
 document.addEventListener('keydown', (e) => {
   if (!els.app || !document.body.contains(els.app)) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (!mod) return;
+  if (!mod || e.defaultPrevented) return;
   const k = e.key.toLowerCase();
   if (k === 'k' || k === 'o' || k === 'p') { e.preventDefault(); palette(); }
   else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newNoteModal(); }
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }
+  else if (k === 's' && state.file?.view?.saver) { e.preventDefault(); state.file.view.saver.save(); }
   else if (k === 'g') { e.preventDefault(); go('/graph'); }
-  else if (k === 'b' && !document.activeElement?.classList.contains('editor')) { e.preventDefault(); toggleLeft(); }
+  else if (k === 'b' && !document.activeElement?.classList.contains('editor') && !document.activeElement?.closest?.('.file-editor, .slides-editor')) { e.preventDefault(); toggleLeft(); }
   else if (k === 's') e.preventDefault();
 });
 

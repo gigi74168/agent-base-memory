@@ -36,8 +36,15 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `GET /folders` | Dossiers. |
 | `GET /images` | Images du dossier des données. |
 | `POST /images?note={chemin}` | Envoie une image (voir plus bas). |
+| `GET /files?kind=&folder=` | Fichiers qui ne sont pas des notes : documents, tableurs, code, Office, images. `kind` : `document`, `sheet`, `code`, `text`, `docx`, `xlsx`, `pptx`, `pdf`, `image`… |
+| `GET /files/{chemin}` | Contenu d'un fichier texte (`.html`, `.csv`, `.txt`, code) avec sa version. 5 Mo au plus. |
+| `PUT /files/{chemin}` | Crée ou remplace un fichier texte : `{ "content", "expected_version" }` ou texte brut avec `If-Match`. |
+| `POST /files?path={chemin}` | Envoie un fichier en corps brut (ou JSON `{ "path", "data_base64" }`). Ne remplace jamais un fichier existant, sauf avec `&overwrite=true` : sinon le nom reçoit « (2) ». |
+| `POST /files/{chemin}/move` | Déplace ou renomme : `{ "to": "dossier/nom.ext" }`. |
+| `DELETE /files/{chemin}` | Supprime. |
+| `GET /files/{chemin}/history` | Historique git du fichier. |
 
-Les fichiers (images…) se lisent à `/files/{chemin}` avec la session ou le jeton.
+Les fichiers bruts (images, PDF, Office…) se lisent à `/files/{chemin}` avec la session ou le jeton. Les présentations `.slides.md` sont des notes : elles passent par `/notes`. Détails des éditeurs : [editeurs.md](editeurs.md).
 
 ## Conflits entre agents
 

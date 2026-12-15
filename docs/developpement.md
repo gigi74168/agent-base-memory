@@ -26,6 +26,7 @@ scripts/    icônes, test de fumée de l'image Docker
 | `npm run test:e2e` | L'interface dans 3 navigateurs : ordi (1440×900), iPhone 14 (WebKit), Pixel 7 (Chromium). Navigation, édition, `[[` auto-complétion, cases à cocher, envoi d'image, recherche, carte, thèmes, jetons, conflit, barre du bas, tiroir, taille des zones tactiles (44 px). |
 | `npm run test:e2e:docker` | Pareil, dans l'image officielle Playwright (si les navigateurs ne s'installent pas sur ta machine). |
 | `npm run screenshots` | Refait les captures du README (`docs/screenshots`). |
+| `npm run demo` | Refait la vidéo du README avec son curseur (`docs/demo/demo.gif`). Il faut ffmpeg. |
 | `scripts/docker-smoke.sh <image>` | Lance l'image comme sur un NAS (root + PUID/PGID, lecture seule) et vérifie API, MCP, images, git, healthcheck. |
 
 Les tests navigateur tournent **à chaque push et chaque pull request** (GitHub Actions, workflow *Tests*). L'image Docker est construite et testée à chaque fois aussi (workflow *Image Docker*).

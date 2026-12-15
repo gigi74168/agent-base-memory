@@ -7,7 +7,7 @@ export function openapi(serverUrl) {
     openapi: '3.1.0',
     info: {
       title: 'Agent Base Memory API',
-      version: '0.1.0',
+      version: '0.2.0-beta',
       description: 'Base de connaissances Markdown partagée entre agents IA. Authentification : en-tête `Authorization: Bearer abm_...` (jeton créé dans Réglages > Jetons d\'agents).',
     },
     servers: [{ url: `${serverUrl}/api/v1` }],
@@ -59,6 +59,17 @@ export function openapi(serverUrl) {
         get: { operationId: 'listImages', summary: 'Images du coffre', responses: { 200: { description: 'OK' } } },
         post: { operationId: 'uploadImage', summary: 'Envoyer une image (renvoie le Markdown à insérer)', parameters: [{ name: 'note', in: 'query', schema: { type: 'string' }, description: 'Note qui contiendra l\'image (pour un lien relatif)' }, { name: 'filename', in: 'query', schema: { type: 'string' } }], requestBody: { required: true, content: { 'image/*': { schema: { type: 'string', format: 'binary' } }, 'application/json': { schema: { type: 'object', required: ['data_base64'], properties: { filename: { type: 'string' }, data_base64: { type: 'string' }, note_path: { type: 'string' } } } } } }, responses: { 201: { description: 'Créée', content: { 'application/json': { schema: { $ref: '#/components/schemas/Image' } } } }, 400: err } },
       },
+      '/files': {
+        get: { operationId: 'listFiles', summary: 'Fichiers qui ne sont pas des notes (documents, tableurs, code, Office, PDF, images)', parameters: [{ name: 'kind', in: 'query', schema: { type: 'string' } }, { name: 'folder', in: 'query', schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } },
+        post: { operationId: 'uploadFile', summary: 'Envoyer un fichier (ne remplace jamais sauf overwrite=true)', parameters: [{ name: 'path', in: 'query', schema: { type: 'string' } }, { name: 'overwrite', in: 'query', schema: { type: 'boolean' } }], requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } }, 'application/json': { schema: { type: 'object', required: ['path', 'data_base64'], properties: { path: { type: 'string' }, data_base64: { type: 'string' }, overwrite: { type: 'boolean' } } } } } }, responses: { 201: { description: 'Créé' }, 400: err } },
+      },
+      '/files/{path}': {
+        get: { operationId: 'readFile', summary: 'Lire un fichier texte (document, tableur, code, txt)', parameters: [pathParam], responses: { 200: { description: 'OK' }, 404: err } },
+        put: { operationId: 'writeFile', summary: 'Créer ou remplacer un fichier texte', parameters: [pathParam, { name: 'If-Match', in: 'header', schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['content'], properties: { content: { type: 'string' }, expected_version: { type: 'string' } } } }, 'text/plain': { schema: { type: 'string' } } } }, responses: { 200: { description: 'Modifié' }, 201: { description: 'Créé' }, 409: err } },
+        delete: { operationId: 'deleteFile', summary: 'Supprimer un fichier (reste dans l\'historique Git)', parameters: [pathParam], responses: { 200: { description: 'Supprimé' }, 404: err } },
+      },
+      '/files/{path}/move': { post: { operationId: 'moveFile', summary: 'Déplacer ou renommer un fichier', parameters: [pathParam], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['to'], properties: { to: { type: 'string' } } } } } }, responses: { 200: { description: 'OK' }, 409: err } } },
+      '/files/{path}/history': { get: { operationId: 'getFileHistory', summary: 'Historique Git du fichier', parameters: [pathParam], responses: { 200: { description: 'OK' } } } },
       '/status': { get: { operationId: 'status', summary: 'État et statistiques', responses: { 200: { description: 'OK' } } } },
     },
   };

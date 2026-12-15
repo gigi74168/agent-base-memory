@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { analyzeNote } from './markdown.js';
 import {
   NOTE_EXT, IMAGE_TYPES, MIME_TO_EXT, cleanRelPath, notePath, resolveInside, baseName, dirName, slugifyFilename,
+  fileKind, TEXT_KINDS, OFFICE_TYPES, textMime,
 } from './paths.js';
 import { badRequest, notFound, conflict } from './errors.js';
 
@@ -22,11 +23,12 @@ function relPosix(from, to) {
 }
 
 export class NoteStore {
-  constructor(root, { git = null, attachmentsDir = 'attachments', maxImageBytes = 10 * 1024 * 1024, log = console } = {}) {
+  constructor(root, { git = null, attachmentsDir = 'attachments', maxImageBytes = 10 * 1024 * 1024, maxFileBytes = 25 * 1024 * 1024, log = console } = {}) {
     this.root = path.resolve(root);
     this.git = git;
     this.attachmentsDir = attachmentsDir;
     this.maxImageBytes = maxImageBytes;
+    this.maxFileBytes = maxFileBytes;
     this.log = log;
     this.notes = new Map(); // chemin -> métadonnées
     this.files = new Map(); // chemin -> { size, mtimeMs } pour les fichiers non .md (images…)
@@ -531,7 +533,8 @@ export class NoteStore {
     const abs = resolveInside(this.root, rel);
     const st = await fs.stat(abs).catch(() => null);
     if (!st || !st.isFile()) throw notFound('Fichier introuvable', 'file_not_found');
-    const type = IMAGE_TYPES[ext] || (ext === NOTE_EXT ? 'text/markdown; charset=utf-8' : 'application/octet-stream');
+    const kind = fileKind(rel);
+    const type = IMAGE_TYPES[ext] || OFFICE_TYPES[ext] || (ext === NOTE_EXT ? 'text/markdown; charset=utf-8' : TEXT_KINDS.has(kind) ? textMime(kind, ext) : 'application/octet-stream');
     return { abs, type, size: st.size, mtime: st.mtime };
   }
 
@@ -542,9 +545,125 @@ export class NoteStore {
       .sort((a, b) => a.path.localeCompare(b.path));
   }
 
+  // ---------- fichiers : documents, tableurs, code, fichiers Office ----------
+
+  fileMeta(p, st) {
+    return {
+      path: p, name: p.split('/').pop(), folder: dirName(p), kind: fileKind(p),
+      size: st.size, mtime: new Date(st.mtimeMs ?? st.mtime ?? Date.now()).toISOString(),
+    };
+  }
+
+  async listFiles({ kind = null, folder = null } = {}) {
+    await this.ensureFresh();
+    return [...this.files].map(([p, f]) => this.fileMeta(p, f))
+      .filter((f) => (!kind || f.kind === kind) && (folder == null || f.folder === folder || f.folder.startsWith(`${folder}/`)))
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  textPath(input) {
+    const p = cleanRelPath(input);
+    const kind = fileKind(p);
+    if (kind === 'note' || kind === 'slides') throw badRequest('Les notes .md passent par /api/v1/notes', 'use_notes_api');
+    if (!TEXT_KINDS.has(kind)) throw badRequest('Ce type de fichier ne se modifie pas comme du texte (txt, html, csv, code)', 'not_text');
+    return { p, kind };
+  }
+
+  async readText(input) {
+    const { p, kind } = this.textPath(input);
+    const abs = resolveInside(this.root, p);
+    const st = await fs.stat(abs).catch(() => null);
+    if (!st?.isFile()) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
+    if (st.size > 5 * 1024 * 1024) throw badRequest('Fichier trop gros pour être ouvert ici (5 Mo max)', 'too_large');
+    const content = await fs.readFile(abs, 'utf8');
+    return { ...this.fileMeta(p, st), version: versionOf(content), content };
+  }
+
+  async writeText(input, content, { mode = 'upsert', expectedVersion = null, author = 'web' } = {}) {
+    if (typeof content !== 'string') throw badRequest('Contenu manquant (texte attendu)');
+    if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw badRequest('Fichier trop gros (5 Mo max)', 'too_large');
+    const { p } = this.textPath(input);
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, p);
+      const existing = await fs.readFile(abs, 'utf8').catch(() => null);
+      if (mode === 'create' && existing != null) throw conflict(`Le fichier existe déjà : ${p}`, { currentVersion: versionOf(existing) });
+      if (expectedVersion && existing != null && versionOf(existing) !== expectedVersion) {
+        throw conflict('Le fichier a été modifié entre-temps. Relis-le puis réessaie.', { currentVersion: versionOf(existing) });
+      }
+      if (expectedVersion && existing == null) throw conflict('Le fichier n\'existe plus.', { currentVersion: null });
+      if (existing !== content) {
+        await this.atomicWrite(abs, content);
+        await this.afterWrite(`${existing == null ? 'Crée' : 'Modifie'} ${p}`, author);
+      }
+      const st = await fs.stat(abs);
+      return { ...this.fileMeta(p, st), version: versionOf(content), created: existing == null, changed: existing !== content };
+    });
+  }
+
+  // Dépose un fichier tel quel (docx, xlsx, pptx, pdf, csv…). Ne remplace jamais sans overwrite.
+  async saveFile({ path: input, data, author = 'web', overwrite = false }) {
+    if (!Buffer.isBuffer(data) || !data.length) throw badRequest('Fichier vide');
+    if (data.length > this.maxFileBytes) throw badRequest(`Fichier trop lourd (max ${Math.round(this.maxFileBytes / 1048576)} Mo)`, 'too_large');
+    let p = cleanRelPath(input);
+    const kind = fileKind(p);
+    if (['docx', 'xlsx', 'pptx', 'office'].includes(kind) && /\.(docx|xlsx|pptx|odt|ods|odp)$/i.test(p) && !(data[0] === 0x50 && data[1] === 0x4b)) {
+      throw badRequest('Ce fichier n\'est pas un document Office valide', 'unsupported_type');
+    }
+    if (kind === 'pdf' && data.slice(0, 5).toString('latin1') !== '%PDF-') throw badRequest('Ce fichier n\'est pas un PDF valide', 'unsupported_type');
+    return this.withLock(async () => {
+      let abs = resolveInside(this.root, p);
+      if (!overwrite) {
+        const ext = path.posix.extname(p);
+        const stem = p.slice(0, p.length - ext.length);
+        for (let i = 2; await fs.stat(abs).then(() => true, () => false); i++) {
+          p = `${stem} (${i})${ext}`;
+          abs = resolveInside(this.root, p);
+        }
+      }
+      await this.atomicWrite(abs, data);
+      await this.afterWrite(`Ajoute ${p}`, author);
+      const st = await fs.stat(abs);
+      return { ...this.fileMeta(p, st), url: `/files/${p.split('/').map(encodeURIComponent).join('/')}` };
+    });
+  }
+
+  async removeFile(input, { author = 'web' } = {}) {
+    const p = cleanRelPath(input);
+    if (fileKind(p) === 'note' || fileKind(p) === 'slides') return this.remove(p, { author });
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, p);
+      const st = await fs.stat(abs).catch(() => null);
+      if (!st?.isFile()) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
+      await fs.rm(abs, { force: true });
+      await this.afterWrite(`Supprime ${p}`, author);
+      return { path: p, deleted: true };
+    });
+  }
+
+  async moveFile(fromInput, toInput, { author = 'web' } = {}) {
+    const from = cleanRelPath(fromInput);
+    if (fileKind(from) === 'note' || fileKind(from) === 'slides') return this.move(from, toInput, { author });
+    const to = cleanRelPath(toInput);
+    if (from === to) return { from, to };
+    return this.withLock(async () => {
+      const absFrom = resolveInside(this.root, from);
+      const absTo = resolveInside(this.root, to);
+      if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Fichier introuvable : ${from}`, 'file_not_found');
+      if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Un fichier existe déjà à ${to}`);
+      await fs.mkdir(path.dirname(absTo), { recursive: true });
+      await fs.rename(absFrom, absTo);
+      await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+      return { from, to };
+    });
+  }
+
   async history(input, limit = 20) {
-    const p = await this.findPath(input);
-    if (!p) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
+    let p = await this.findPath(input);
+    if (!p) {
+      const rel = cleanRelPath(input);
+      if (!this.files.has(rel)) throw notFound(`Fichier introuvable : ${input}`, 'note_not_found');
+      p = rel;
+    }
     return this.git ? this.git.history(p, limit) : [];
   }
 

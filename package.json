@@ -1,6 +1,6 @@
 {
   "name": "agent-base-memory",
-  "version": "0.1.0",
+  "version": "0.2.0-beta",
   "description": "Base de connaissances Markdown auto-hébergée, avec carte des notes, API REST et serveur MCP pour agents IA.",
   "type": "module",
   "private": true,
@@ -16,9 +16,11 @@
     "test:e2e": "playwright test",
     "test:e2e:docker": "docker run --rm --network host -v \"$PWD\":/work -w /work mcr.microsoft.com/playwright:v1.66.0-noble npx playwright test",
     "screenshots": "SCREENSHOTS=1 playwright test e2e/screenshots.spec.js",
+    "demo": "DEMO=1 playwright test e2e/demo.spec.js --project=ordinateur && sh scripts/demo-gif.sh",
     "icons": "node scripts/build-icons.mjs",
     "icons:png": "node scripts/build-png-icons.mjs",
-    "check": "npm test && npm run test:e2e"
+    "check": "npm test && npm run test:e2e",
+    "build:editors": "node scripts/build-editors.mjs"
   },
   "dependencies": {
     "@fontsource-variable/sn-pro": "^5.3.1",
@@ -32,7 +34,28 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/lang-xml": "^6.1.0",
+    "@codemirror/lang-yaml": "^6.1.4",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@getpapillon/papicons": "^0.2.5",
-    "@playwright/test": "^1.66.0"
+    "@lezer/highlight": "^1.2.5",
+    "@playwright/test": "^1.66.0",
+    "codemirror": "^6.0.2",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1"
   }
 }

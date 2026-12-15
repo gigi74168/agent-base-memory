@@ -1,5 +1,6 @@
 // Captures pour le README (lancées seulement avec SCREENSHOTS=1).
 import { test } from '@playwright/test';
+import { seedEditors } from './demo-content.mjs';
 
 test.skip(!process.env.SCREENSHOTS, 'captures du README : SCREENSHOTS=1');
 const out = (n) => `docs/screenshots/${n}.png`;
@@ -45,4 +46,29 @@ test('captures téléphone', async ({ page }, info) => {
   await theme(page, 'github', { 'abm-mode': 'edit' });
   await page.goto('/note/perso/Id%C3%A9es%20en%20vrac.md'); await settle(page);
   await page.screenshot({ path: out('mobile-editeur-github'), animations: 'disabled' });
+});
+
+// Éditeurs (0.2) : fichiers d'exemple créés par l'API, puis captures.
+test('captures éditeurs', async ({ page, request }, info) => {
+  test.skip(info.project.name === 'android');
+  await seedEditors(request);
+  if (info.project.name === 'iphone') {
+    await theme(page, 'paul');
+    await page.goto(`/file/${encodeURI('documents/Budget.csv')}`); await settle(page);
+    await page.screenshot({ path: out('mobile-tableur-paul'), animations: 'disabled' });
+    return;
+  }
+  await theme(page, 'paul', { 'abm-open': ['documents', 'projets'] });
+  await page.goto(`/file/${encodeURI('documents/Budget.csv')}`); await settle(page);
+  await page.locator('td[data-r="5"][data-c="4"]').click(); await settle(page);
+  await page.screenshot({ path: out('ordi-tableur-paul'), animations: 'disabled' });
+  await theme(page, 'basique', { 'abm-open': ['documents'] });
+  await page.goto(`/file/${encodeURI('documents/Compte rendu.html')}`); await settle(page);
+  await page.screenshot({ path: out('ordi-document-basique'), animations: 'disabled' });
+  await theme(page, 'obsidian', { 'abm-open': ['projets'], 'abm-mode': 'edit' });
+  await page.goto(`/note/${encodeURI('projets/Oral de stage.slides.md')}`); await settle(page);
+  await page.screenshot({ path: out('ordi-presentation-obsidian'), animations: 'disabled' });
+  await theme(page, 'github', { 'abm-open': ['projets'] });
+  await page.goto(`/file/${encodeURI('projets/sauvegarde.py')}`); await settle(page);
+  await page.screenshot({ path: out('ordi-code-github'), animations: 'disabled' });
 });

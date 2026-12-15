@@ -64,3 +64,45 @@ export function slugifyFilename(name) {
     .replace(/^[-.]+|-+$/g, '')
     .slice(0, 80) || 'image';
 }
+
+// ---------- types de fichiers (éditeurs intégrés) ----------
+const CODE_EXT = ['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'json', 'yaml', 'yml', 'toml', 'ini', 'conf', 'cfg', 'env',
+  'sh', 'bash', 'zsh', 'ps1', 'bat', 'css', 'scss', 'xml', 'sql', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs',
+  'php', 'rb', 'lua', 'swift', 'dart', 'r', 'vue', 'svelte', 'log', 'properties', 'dockerfile', 'tf', 'nix', 'gitignore'];
+export const KIND_BY_EXT = {
+  md: 'note', txt: 'text', html: 'document', htm: 'document', csv: 'sheet', tsv: 'sheet',
+  docx: 'docx', xlsx: 'xlsx', pptx: 'pptx', pdf: 'pdf', odt: 'office', ods: 'office', odp: 'office', doc: 'office', xls: 'office', ppt: 'office',
+  ...Object.fromEntries(CODE_EXT.map((e) => [e, 'code'])),
+  ...Object.fromEntries(Object.keys(IMAGE_TYPES).map((e) => [e.slice(1), 'image'])),
+};
+// Fichiers sans extension reconnus par leur nom
+const KIND_BY_NAME = { dockerfile: 'code', makefile: 'code', 'docker-compose.yml': 'code' };
+
+export function fileKind(p) {
+  const name = p.split('/').pop().toLowerCase();
+  if (name.endsWith('.slides.md')) return 'slides';
+  if (KIND_BY_NAME[name]) return KIND_BY_NAME[name];
+  const i = name.lastIndexOf('.');
+  return i === -1 ? 'other' : (KIND_BY_EXT[name.slice(i + 1)] || 'other');
+}
+
+// Types modifiables comme du texte par l'API « fichiers » (les notes .md passent par l'API « notes »).
+export const TEXT_KINDS = new Set(['text', 'document', 'sheet', 'code']);
+export const OFFICE_TYPES = {
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.odt': 'application/vnd.oasis.opendocument.text',
+  '.ods': 'application/vnd.oasis.opendocument.spreadsheet',
+  '.odp': 'application/vnd.oasis.opendocument.presentation',
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.xls': 'application/vnd.ms-excel',
+  '.ppt': 'application/vnd.ms-powerpoint',
+};
+export function textMime(kind, ext) {
+  if (kind === 'document') return 'text/html; charset=utf-8';
+  if (kind === 'sheet') return ext === '.tsv' ? 'text/tab-separated-values; charset=utf-8' : 'text/csv; charset=utf-8';
+  if (ext === '.json') return 'application/json; charset=utf-8';
+  return 'text/plain; charset=utf-8';
+}

@@ -35,3 +35,18 @@ export const notes = {
   backlinks: (p) => api('GET', `/api/v1/notes/${enc(p)}/backlinks`).then((r) => r.backlinks),
   history: (p) => api('GET', `/api/v1/notes/${enc(p)}/history`).then((r) => r.history),
 };
+export const files = {
+  list: (kind) => api('GET', `/api/v1/files${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`).then((r) => r.files),
+  get: (p) => api('GET', `/api/v1/files/${enc(p)}`),
+  put: (p, content, expected) => api('PUT', `/api/v1/files/${enc(p)}`, { body: { content, expected_version: expected || undefined } }),
+  upload: (p, blob, { overwrite = false } = {}) => api('POST', `/api/v1/files?path=${encodeURIComponent(p)}${overwrite ? '&overwrite=true' : ''}`,
+    { body: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } }),
+  remove: (p) => api('DELETE', `/api/v1/files/${enc(p)}`),
+  move: (p, to) => api('POST', `/api/v1/files/${enc(p)}/move`, { body: { to } }),
+  history: (p) => api('GET', `/api/v1/files/${enc(p)}/history`).then((r) => r.history),
+  raw: async (p) => {
+    const r = await fetch(`/files/${enc(p)}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new ApiError(r.status, { message: `Fichier illisible (${r.status})` });
+    return r.arrayBuffer();
+  },
+};
