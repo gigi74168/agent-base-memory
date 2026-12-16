@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import http from 'node:http';
 import { startServer } from './helpers.js';
 
 test('dossiers : créer, lister, refuser de supprimer un dossier plein, supprimer un dossier vide', async () => {
@@ -48,5 +49,23 @@ test('dossiers : un jeton en lecture seule ne peut ni créer ni supprimer', asyn
     await s.req('POST', '/api/v1/folders', { body: { path: 'Vide' } });
     assert.equal((await s.req('DELETE', '/api/v1/folders/Vide', { token: tok })).status, 403);
     assert.equal((await s.req('GET', '/api/v1/folders', { token: tok })).status, 200);
+  } finally { await s.close(); }
+});
+
+test('interface : chaque fichier est revérifié, une mise à jour s\'affiche tout de suite', async () => {
+  const s = await startServer();
+  try {
+    for (const url of ['/', '/js/app.js', '/js/editors/pdf.js', '/css/app.css', '/vendor/editors.js', '/vendor/marked.umd.js']) {
+      const res = await fetch(s.base + url);
+      assert.equal(res.status, 200, url);
+      assert.equal(res.headers.get('cache-control'), 'no-cache', url);
+      const etag = res.headers.get('etag');
+      if (url !== '/') {
+        assert.ok(etag, `${url} sans ETag`);
+        // http.get comme un navigateur : fetch() de Node ajoute « no-cache » à la requête
+        const again = await new Promise((ok, ko) => http.get(s.base + url, { headers: { 'If-None-Match': etag } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', ko));
+        assert.equal(again, 304, `${url} devrait répondre 304 quand rien n'a changé`);
+      }
+    }
   } finally { await s.close(); }
 });

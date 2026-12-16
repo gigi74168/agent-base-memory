@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.5.1] - 2026-12-16
+
+### Corrections
+- Après une mise à jour, le navigateur (et Cloudflare) pouvaient garder l'ancienne interface jusqu'à une heure. Chaque fichier de l'interface est maintenant revérifié à l'ouverture : la nouvelle version s'affiche tout de suite, et rien n'est retéléchargé quand rien n'a changé.
+
 ## [0.5.0] - 2026-12-16
 
 ### Fichiers
