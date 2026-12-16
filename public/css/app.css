@@ -306,3 +306,14 @@ a { color: var(--link); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
+
+/* ---------- page de validation d'un client MCP (OAuth) ---------- */
+.oauth-card h1 { overflow-wrap: anywhere; }
+.oauth-card select.input { appearance: none; cursor: pointer; }
+.oauth-dest { margin: 0 0 18px; font-size: 13px; color: var(--text-3); overflow-wrap: anywhere; }
+.oauth-dest b { color: var(--text-2); font-weight: 600; }
+.oauth-actions { display: flex; gap: 10px; }
+.oauth-actions .btn { flex: 1; justify-content: center; }
+.mcp-easy small { display: block; margin-top: 6px; color: var(--text-3); font-size: 12.5px; }
+.oauth-card select.input { padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23999'%3E%3Cpath d='M19.56 10.196a1.5 1.5 0 0 0-2.12-2.12l-5.304 5.303-5.303-5.304a1.5 1.5 0 0 0-2.121 2.121l6.363 6.365a1.5 1.5 0 0 0 2.122 0z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 18px; }
+.mcp-easy { margin-bottom: 18px; }

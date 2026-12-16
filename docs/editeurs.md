@@ -1,4 +1,4 @@
-# Éditeurs intégrés (v0.2.0-beta)
+# Éditeurs intégrés (depuis la v0.2)
 
 Tous les éditeurs sont activés par défaut, sans réglage. Ils tournent entièrement dans ton navigateur : aucun fichier n'est envoyé ailleurs. Comme pour les notes, chaque changement est enregistré tout seul, signé dans l'historique git, et un avertissement s'affiche si un agent a modifié le même fichier pendant que tu travaillais.
 

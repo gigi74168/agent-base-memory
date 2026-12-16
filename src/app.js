@@ -8,6 +8,7 @@ import { AuthStore, SESSION_COOKIE } from './auth.js';
 import { GitHistory } from './git.js';
 import { apiRouter, requireScope } from './api.js';
 import { mcpHandler } from './mcp.js';
+import { oauthRouter, baseUrl } from './oauth.js';
 import { HttpError } from './errors.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -60,15 +61,17 @@ export async function createApp(config, { log = console } = {}) {
       req.principal = auth.verifyToken(h.replace(/^Bearer\s+/i, '').trim());
       req.authVia = 'bearer';
     } else {
-      const s = auth.verifySession(parseCookies(req.get('Cookie'))[SESSION_COOKIE]);
-      if (s) { req.principal = s; req.authVia = 'cookie'; }
+      const raw = parseCookies(req.get('Cookie'))[SESSION_COOKIE];
+      const s = auth.verifySession(raw);
+      if (s) { req.principal = s; req.authVia = 'cookie'; req.cookieSession = raw; }
     }
     next();
   });
 
   // Anti-CSRF : une requête qui modifie quelque chose avec le cookie doit porter l'en-tête X-ABM (impossible à forger depuis un autre site).
+  // Les routes /oauth/ ont leur propre protection (jeton signé dans le formulaire de validation, PKCE).
   app.use((req, _res, next) => {
-    if (req.authVia === 'cookie' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('X-ABM') !== '1') {
+    if (req.authVia === 'cookie' && !req.path.startsWith('/oauth/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('X-ABM') !== '1') {
       return next(new HttpError(403, 'csrf', 'Requête refusée (protection CSRF).'));
     }
     next();
@@ -113,13 +116,18 @@ export async function createApp(config, { log = console } = {}) {
   // ---------- API REST ----------
   app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config }));
 
+  // ---------- connexion MCP par OAuth (page de validation) ----------
+  app.use(oauthRouter({ auth, config }));
+
   // ---------- MCP ----------
   const mcp = mcpHandler(store);
   const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });
   app.all('/mcp', mcpJson, (req, res, next) => {
     if (!req.principal || req.principal.kind !== 'token') {
-      res.set('WWW-Authenticate', 'Bearer realm="agent-base-memory"');
-      return next(new HttpError(401, 'unauthorized', 'Jeton d\'agent requis : Authorization: Bearer abm_...'));
+      // resource_metadata : le client MCP découvre tout seul la page de connexion (OAuth).
+      res.set('WWW-Authenticate', `Bearer realm="agent-base-memory", resource_metadata="${baseUrl(req, config)}/.well-known/oauth-protected-resource/mcp"`);
+      res.set('Access-Control-Expose-Headers', 'WWW-Authenticate');
+      return next(new HttpError(401, 'unauthorized', 'Connexion requise : colle juste l\'adresse /mcp dans ton client (connexion par la page de validation), ou utilise un jeton Authorization: Bearer abm_...'));
     }
     mcp(req, res);
   });

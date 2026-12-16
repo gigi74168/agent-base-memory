@@ -14,6 +14,7 @@
 - Un jeton par agent, **lecture** ou **écriture**, révocable à tout moment. Seule son empreinte SHA-256 est stockée.
 - Les jetons ne peuvent pas gérer les autres jetons ni le compte.
 - Chaque écriture est signée dans git avec le nom du jeton.
+- Connexion d'un client MCP par la page de validation (OAuth 2.1) : rien ne se passe sans ta connexion (mot de passe + 2FA) **et** ton clic sur **Autoriser**. PKCE obligatoire, code à usage unique valable 5 minutes, adresses de retour vérifiées (https, `localhost` ou appli), formulaire signé contre le CSRF, jeton révocable dans les réglages comme les autres.
 
 **Contenu**
 - Le Markdown est affiché après nettoyage (DOMPurify) : pas de script, pas d'`<iframe>`, pas de formulaire. Le SVG est autorisé mais nettoyé.

@@ -32,7 +32,7 @@ Rien à construire ni à copier sur la machine : Docker télécharge l'image `gh
 |---|---|
 | `latest` | La dernière version stable (créée à chaque version GitHub sans « -beta »). |
 | `edge` | La dernière version de la branche `main`, mise à jour à chaque fusion. Contient les nouveautés en test. |
-| `0.2.0-beta`, `0.1.0`… | Une version précise, qui ne bouge plus. |
+| `0.2.1`, `0.1.0`… | Une version précise, qui ne bouge plus. |
 
 > `latest` n'existe qu'à partir de la première version GitHub (v0.1.0). En attendant, mets `edge`.
 

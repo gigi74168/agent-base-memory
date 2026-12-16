@@ -75,6 +75,7 @@ export class AuthStore {
     this.data = raw ? JSON.parse(raw) : { version: 1, user: null, tokens: [], sessionSecret: null, sessionEpoch: 1 };
     if (!this.data.sessionSecret) { this.data.sessionSecret = crypto.randomBytes(32).toString('base64'); await this.save(); }
     this.data.tokens ||= [];
+    this.data.oauthClients ||= [];
     if (!this.isConfigured() && !this.setupToken) this.setupToken = crypto.randomBytes(9).toString('base64url');
     this.diskMtime = await this.readMtime();
     return this;
@@ -94,6 +95,7 @@ export class AuthStore {
     try {
       const d = JSON.parse(raw);
       d.tokens ||= [];
+      d.oauthClients ||= [];
       if (!d.sessionSecret) return false;
       this.data = d;
       this.diskMtime = m;
@@ -218,7 +220,7 @@ export class AuthStore {
   // ---------- jetons d'agents ----------
 
   listTokens() {
-    return this.data.tokens.map(({ hash, ...t }) => t);
+    return this.data.tokens.map(({ hash, oauth, ...t }) => (oauth ? { ...t, via: 'oauth' } : t));
   }
 
   async createToken({ name, scope = 'write' }) {
@@ -250,6 +252,50 @@ export class AuthStore {
     if (!t.lastUsedAt || now - Date.parse(t.lastUsedAt) > 60000) { t.lastUsedAt = new Date(now).toISOString(); this.save().catch(() => {}); }
     return { kind: 'token', id: t.id, name: t.name, scope: t.scope };
   }
+
+  // ---------- connexion MCP par OAuth (page de validation) ----------
+
+  // Inscription automatique d'un client MCP (RFC 7591). On garde au plus 100 clients.
+  async registerClient({ clientName, redirectUris }) {
+    const c = { client_id: 'abmc_' + crypto.randomBytes(12).toString('base64url'), client_name: clientName, redirect_uris: redirectUris, created_at: new Date().toISOString() };
+    this.data.oauthClients.push(c);
+    if (this.data.oauthClients.length > 100) {
+      const used = new Set(this.data.tokens.filter((t) => t.oauth).map((t) => t.oauth.clientId));
+      const i = this.data.oauthClients.findIndex((x) => !used.has(x.client_id));
+      this.data.oauthClients.splice(i >= 0 ? i : 0, 1);
+    }
+    await this.save();
+    return c;
+  }
+
+  getClient(id) { return this.data.oauthClients.find((c) => c.client_id === id) || null; }
+
+  // Crée (ou renouvelle) le jeton d'agent d'un client OAuth : il apparaît dans Réglages > Agents IA.
+  async issueOAuthToken({ clientId, scope }) {
+    const client = this.getClient(clientId);
+    if (!client) throw new HttpError(400, 'invalid_client', 'Client inconnu.');
+    const access = TOKEN_PREFIX + crypto.randomBytes(24).toString('base64url');
+    const refresh = 'abmr_' + crypto.randomBytes(32).toString('base64url');
+    let t = this.data.tokens.find((x) => x.oauth?.clientId === clientId);
+    if (!t) {
+      t = { id: crypto.randomBytes(6).toString('hex'), name: String(client.client_name || 'Client MCP').slice(0, 60), createdAt: new Date().toISOString(), lastUsedAt: null };
+      this.data.tokens.push(t);
+    }
+    Object.assign(t, { scope, prefix: access.slice(0, 10), hash: sha256(access), oauth: { clientId, refreshHash: sha256(refresh) } });
+    await this.save();
+    return { access, refresh, scope };
+  }
+
+  async refreshOAuthToken({ clientId, refreshToken }) {
+    if (typeof refreshToken !== 'string') return null;
+    const h = sha256(refreshToken);
+    const t = this.data.tokens.find((x) => x.oauth && x.oauth.refreshHash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.oauth.refreshHash), Buffer.from(h)));
+    if (!t || (clientId && t.oauth.clientId !== clientId)) return null;
+    return this.issueOAuthToken({ clientId: t.oauth.clientId, scope: t.scope });
+  }
+
+  // Signature courte liée à la session, pour le formulaire de validation (anti-CSRF).
+  sign(value) { return crypto.createHmac('sha256', this.data.sessionSecret).update(String(value)).digest('base64url'); }
 
   // Réinitialisation de secours (commande en ligne, pas d'accès web).
   async resetAccount() {

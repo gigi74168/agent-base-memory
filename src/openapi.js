@@ -7,7 +7,7 @@ export function openapi(serverUrl) {
     openapi: '3.1.0',
     info: {
       title: 'Agent Base Memory API',
-      version: '0.2.0-beta',
+      version: '0.2.1',
       description: 'Base de connaissances Markdown partagée entre agents IA. Authentification : en-tête `Authorization: Bearer abm_...` (jeton créé dans Réglages > Jetons d\'agents).',
     },
     servers: [{ url: `${serverUrl}/api/v1` }],

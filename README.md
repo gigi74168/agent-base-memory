@@ -25,7 +25,7 @@
 - **Des notes en vrais fichiers `.md`.** Toute la base vit dans un seul dossier de ta machine, avec de vrais sous-dossiers. Tu peux l'ouvrir, la sauvegarder ou la modifier directement : l'appli voit les changements.
 - **Des liens entre notes** avec `[[Nom de la note]]`, les rétroliens (« qui parle de cette note ? »), les `#tags` et une **carte des notes** interactive.
 - **Des images dans les notes** : `![](image.png)` ou `![[image.png|300]]`, collées, glissées ou envoyées par un agent. Le **SVG** s'affiche aussi, en fichier ou directement dans la note (nettoyé pour la sécurité).
-- **Pour les agents IA** : une **API REST** avec un jeton par agent et un **serveur MCP** (Claude, ChatGPT, Open WebUI…). Chaque changement est signé dans l'**historique git** avec le nom de l'agent.
+- **Pour les agents IA** : une **API REST** avec un jeton par agent et un **serveur MCP** (Claude, ChatGPT, Open WebUI…). Pour brancher Claude, tu colles juste `https://ton-domaine/mcp` : une page de validation s'ouvre, tu cliques **Autoriser**, c'est branché. Chaque changement est signé dans l'**historique git** avec le nom de l'agent.
 - **Sécurisé** : mot de passe + **code à 6 chiffres (2FA)**, cookies sécurisés, protection CSRF, limite d'essais, jetons révocables.
 - **Pensé pour le téléphone** : barre du bas, tiroir de fichiers au doigt, zones tactiles de 44 px, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **Éditeurs intégrés** (v0.2, activés par défaut) : document façon traitement de texte, **tableur** avec formules en français, **présentations** avec mode plein écran, **éditeur de code** coloré. Les fichiers **Word, Excel et PowerPoint** s'affichent en aperçu et se transforment en copie modifiable en un clic. Voir [docs/editeurs.md](docs/editeurs.md).
@@ -125,7 +125,7 @@ donnees/
 
 Chaque version a son tag git, sa page de version GitHub, son image Docker (`ghcr.io/gigi74168/agent-base-memory:0.1.0`, `:0.1`, `:latest`) et sa ligne dans le [CHANGELOG](CHANGELOG.md). L'image `:edge` suit la branche `main`.
 
-La version 0.2.0-beta ajoute les éditeurs intégrés : c'est une pré-version (image `:0.2.0-beta`), `:latest` reste sur la dernière version stable. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
+La version 0.2.1 est la première version stable avec les éditeurs intégrés (arrivés en pré-version 0.2.0-beta) et la connexion MCP par page de validation. Elle devient `:latest` une fois publiée. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
 
 ## Licence
 
