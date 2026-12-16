@@ -88,7 +88,7 @@ Si tu as déjà `cloudflared` ailleurs (autre conteneur, appli du NAS), laisse `
 Access demande une connexion Cloudflare (code par mail, Google…) **avant** d'arriver sur l'appli. Mais un agent IA ne sait pas faire cette connexion. Il faut donc laisser passer les chemins des agents, qui restent protégés par leurs jetons :
 
 1. **Zero Trust → Accès → Applications → Ajouter → Auto-hébergée**, domaine `memoire.ton-domaine.fr`, politique **Autoriser** ton adresse mail.
-2. Ajoute une **deuxième application** sur le même domaine avec les chemins `mcp`, `mcp/*` et `api/v1/*`, et une politique d'action **Contourner (Bypass)** pour *Tout le monde*.
+2. Ajoute une **deuxième application** sur le même domaine avec les chemins `mcp`, `mcp/*`, `api/v1/*`, `oauth/register`, `oauth/token` et `.well-known/*`, et une politique d'action **Contourner (Bypass)** pour *Tout le monde*.
 
 Résultat :
 
@@ -97,6 +97,8 @@ Résultat :
 | `/`, `/note/…`, `/api/auth/…`, `/files/…` | Toi, après Access **et** mot de passe + 2FA |
 | `/mcp`, `/mcp/<jeton>` | Les agents avec un jeton valide |
 | `/api/v1/…` | Les agents avec un jeton valide |
+| `/oauth/register`, `/oauth/token`, `/.well-known/…` | Les clients MCP qui se connectent par la page de validation : ils n'obtiennent un jeton qu'après ton clic sur **Autoriser** |
+| `/oauth/authorize` (la page de validation) | Toi, après Access **et** mot de passe + 2FA |
 
 **Variante plus stricte** : au lieu du *Bypass*, utilise des **jetons de service** Access (*Accès → Authentification de service*) avec la politique *Service Auth*. L'agent doit alors envoyer en plus les en-têtes `CF-Access-Client-Id` et `CF-Access-Client-Secret`. Ça marche avec les clients qui acceptent des en-têtes perso (Claude Code, Claude Desktop via `mcp-remote`, Open WebUI, scripts), mais pas avec le connecteur web de claude.ai ni celui de ChatGPT.
 

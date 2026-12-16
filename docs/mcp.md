@@ -2,25 +2,54 @@
 
 Le serveur MCP permet à un agent (Claude, ChatGPT, Open WebUI, Cursor, tes scripts…) de **chercher, lire, écrire et lier** des notes, et d'**envoyer des images**. Il utilise le transport **Streamable HTTP** sans session (une requête = une réponse JSON), donc il passe partout, y compris derrière Cloudflare.
 
-## 1. Créer un jeton
+## 1. Le plus simple : coller l'adresse, puis valider (comme Home Assistant)
 
-**Réglages → Jetons pour les agents → Nouveau jeton**. Donne-lui le nom de l'agent (il apparaîtra dans l'historique de chaque note qu'il modifie) et un droit :
+Dans ton client MCP, ajoute un serveur avec **juste l'adresse** `https://memoire.ton-domaine.fr/mcp`, sans jeton.
+
+1. Le client ouvre une page de l'appli dans ton navigateur.
+2. Si tu n'es pas connecté, l'appli demande ton mot de passe et ton code à 6 chiffres, puis revient sur la page.
+3. La page affiche **« Autoriser Claude ? »** (ou le nom du client), l'accès (*lire et écrire* ou *lire seulement*) et l'adresse où le client reprendra la main.
+4. Tu cliques **Autoriser** : le client reçoit son jeton tout seul. Rien à copier.
+
+| Page de validation (ordinateur) | Page de validation (téléphone) |
+|---|---|
+| ![Page de validation sur ordinateur](screenshots/ordi-validation-mcp.png) | ![Page de validation sur téléphone](screenshots/mobile-validation-mcp.png) |
+
+Le client apparaît ensuite dans **Réglages → Agents IA** avec le badge **connecté**. Tu le coupes comme n'importe quel jeton (corbeille) : il perd l'accès tout de suite, et il devra repasser par la page de validation.
+
+**Claude (claude.ai, appli de bureau, appli mobile)** : *Paramètres → Connecteurs → Ajouter un connecteur personnalisé*, nom au choix, adresse `https://memoire.ton-domaine.fr/mcp`. Laisse les réglages avancés (OAuth Client ID) vides, puis clique **Se connecter**.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http agent-base-memory https://memoire.ton-domaine.fr/mcp
+```
+
+Puis, dans Claude Code, tape `/mcp`, choisis `agent-base-memory` et **Authenticate** : ton navigateur s'ouvre sur la page de validation.
+
+**Cursor, VS Code, ChatGPT (mode développeur), MCP Inspector** : même principe, adresse `…/mcp` sans en-tête, authentification **OAuth** si le client demande.
+
+Comment ça marche, pour les curieux : c'est la méthode officielle du protocole MCP (OAuth 2.1). Le client trouve tout seul la page de validation grâce à l'adresse `/.well-known/oauth-protected-resource/mcp`, s'inscrit automatiquement, et l'échange est protégé par PKCE. Les adresses utilisées sont `/oauth/register`, `/oauth/authorize` et `/oauth/token`.
+
+**Derrière Cloudflare** : ça marche tel quel avec le tunnel. Mets `PUBLIC_URL=https://memoire.ton-domaine.fr` pour que les adresses annoncées soient toujours les bonnes. Si tu as ajouté **Cloudflare Access**, laisse passer `/mcp`, `/oauth/register`, `/oauth/token` et `/.well-known/` (la page `/oauth/authorize` peut rester derrière Access : c'est toi qui l'ouvres). Voir [cloudflare.md](cloudflare.md#6-protéger-avec-cloudflare-access-conseillé).
+
+## 2. Avec un jeton (pour les scripts et les clients sans OAuth)
+
+**Réglages → Agents IA → Créer**. Donne-lui le nom de l'agent (il apparaîtra dans l'historique de chaque note qu'il modifie) et un droit :
 
 - **Lecture** : chercher et lire seulement.
 - **Écriture** : tout, sauf gérer les jetons.
 
 Le jeton (`abm_…`) n'est affiché **qu'une fois**. L'écran te donne directement les adresses et les blocs à copier ci-dessous. Un jeton par agent : si l'un fuit, tu le révoques sans toucher aux autres.
 
-## 2. Deux adresses possibles
-
 | Adresse | Quand l'utiliser |
 |---|---|
-| `https://memoire.ton-domaine.fr/mcp` + en-tête `Authorization: Bearer abm_…` | Dès que le client permet d'ajouter un en-tête. **À préférer.** |
-| `https://memoire.ton-domaine.fr/mcp/abm_…` | Clients qui n'acceptent qu'une adresse (connecteurs web de claude.ai ou ChatGPT). Traite cette adresse comme un mot de passe. |
+| `https://memoire.ton-domaine.fr/mcp` + en-tête `Authorization: Bearer abm_…` | Dès que le client permet d'ajouter un en-tête. |
+| `https://memoire.ton-domaine.fr/mcp/abm_…` | Vieux clients qui n'acceptent qu'une adresse, sans OAuth. Traite cette adresse comme un mot de passe. |
 
 L'adresse avec jeton peut être coupée avec `MCP_TOKEN_IN_URL=false`.
 
-## 3. Exemples par client
+## 3. Exemples avec un jeton
 
 **Claude Code**
 
@@ -55,10 +84,6 @@ Si ton client ne connaît que les serveurs en ligne de commande, passe par `mcp-
   }
 }
 ```
-
-**claude.ai (connecteur personnalisé)** : *Paramètres → Connecteurs → Ajouter un connecteur personnalisé*, adresse `https://memoire.ton-domaine.fr/mcp/abm_...`. Le serveur doit être joignable depuis Internet (voir [cloudflare.md](cloudflare.md)).
-
-**ChatGPT (mode développeur, connecteurs)** : même adresse avec jeton, authentification « aucune ».
 
 **Open WebUI** : *Réglages admin → Outils → Ajouter une connexion*, type **MCP (Streamable HTTP)**, adresse `…/mcp`, authentification *Bearer* avec le jeton.
 

@@ -2,7 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié] (sortira en 0.2.1)
+## [0.2.1] - 2026-12-16
+
+Reprend tout ce qu'apporte la 0.2.0-beta (éditeurs intégrés), avec en plus :
+
+### Agents IA
+- Connexion MCP en collant juste l'adresse `https://ton-domaine/mcp`, comme Home Assistant : une page de validation s'ouvre (mot de passe + code à 6 chiffres si besoin), tu cliques **Autoriser**, le client reçoit son jeton tout seul. Méthode officielle du protocole MCP (OAuth 2.1, inscription automatique, PKCE). Marche derrière Cloudflare.
+- Les clients connectés de cette façon apparaissent dans Réglages, Agents IA, avec le badge « connecté », et se coupent d'un clic. Les jetons manuels marchent toujours.
+- Réglages : l'adresse MCP à copier est affichée en haut de la section Agents IA.
 
 ### Installation
 - Fichiers compose prêts à coller qui téléchargent l'image toute prête : `compose/ugreen.yml` (NAS UGREEN), `compose/zimaos.yml` (ZimaOS, CasaOS) et `docker-compose.yml` (Portainer, Dockge, ligne de commande), avec le choix de la version (`latest`, `edge` ou un numéro).

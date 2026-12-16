@@ -184,6 +184,9 @@ function renderLogin() {
     btn.disabled = true;
     try {
       await api('POST', '/api/auth/login', { body: { username: userIn.value.trim(), password: passIn.value, code: code.value.trim() } });
+      // Connexion demandée par un client MCP (OAuth) : on retourne sur sa page de validation.
+      const next = new URLSearchParams(location.search).get('next');
+      if (next && /^\/oauth\/authorize\?/.test(next)) { location.replace(next); return; }
       await startApp();
     } catch (ex) { showErr(err, ex); code.value = ''; } finally { btn.disabled = false; }
   });
@@ -1255,6 +1258,7 @@ async function showSettings() {
     try { list = (await api('GET', '/api/v1/tokens')).tokens; } catch (e) { return handleAuthError(e); }
     tokensBox.replaceChildren(...(list.length ? list.map((t) => h('div', { class: 'token-row' },
       ico('bolt'), h('div', { class: 'meta' }, h('b', { text: t.name }), h('small', { text: `${t.prefix || 'abm_'}… · créé ${fmtDate(t.createdAt)}${t.lastUsedAt ? ` · utilisé ${fmtDate(t.lastUsedAt)}` : ''}` })),
+      t.via === 'oauth' ? h('span', { class: 'badge', text: 'connecté', title: 'Ajouté par la page de validation (OAuth)' }) : null,
       h('span', { class: 'badge', text: t.scope === 'read' ? 'lecture' : 'écriture' }),
       iconBtn('trash', `Révoquer ${t.name}`, () => modal('Révoquer ce jeton ?', (close) => [
         h('p', { text: `L'agent « ${t.name} » n'aura plus accès.` }),
@@ -1300,6 +1304,10 @@ async function showSettings() {
       h('h2', { text: 'Thème' }), themes,
       h('h2', { text: 'Agents IA (jetons API et MCP)' }),
       h('p', { class: 'empty', style: { padding: 0 }, text: 'Chaque agent a son propre jeton : tu vois qui a écrit quoi dans l\'historique, et tu peux en couper un sans toucher aux autres.' }),
+      h('div', { class: 'snippet mcp-easy' },
+        h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: 'Le plus simple : colle cette adresse dans ton client MCP' }), iconBtn('copy', 'Copier l\'adresse MCP', () => { navigator.clipboard?.writeText(`${origin}/mcp`).then(() => toast('Copié')); })),
+        h('pre', { text: `${origin}/mcp` }),
+        h('small', { text: 'Une page de validation s\'ouvre, tu te connectes et tu cliques Autoriser : pas de jeton à copier. Sinon, crée un jeton ci-dessous.' })),
       createForm, secretBox, tokensBox,
       h('p', {}, h('a', { href: '/api/v1/openapi.json', target: '_blank', rel: 'noopener' }, 'Documentation OpenAPI de l\'API')),
       h('h2', { text: 'Sécurité' }), pwForm,
