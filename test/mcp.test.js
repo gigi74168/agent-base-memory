@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { readFileSync } from 'node:fs';
 import { startServer } from './helpers.js';
 
 async function connect(url, headers = {}) {
@@ -18,6 +19,11 @@ test('MCP : un agent écrit, cherche, lit, relie et ajoute une image', async () 
     const c = await connect(`${s.base}/mcp`, { Authorization: `Bearer ${token}` });
     const tools = (await c.listTools()).tools.map((t) => t.name).sort();
     assert.deepEqual(tools, ['append_to_note', 'delete_note', 'get_backlinks', 'get_graph', 'list_files', 'list_notes', 'list_tags', 'move_note', 'read_file', 'read_note', 'search_notes', 'upload_file', 'upload_image', 'write_file', 'write_note']);
+    assert.match(c.getInstructions(), /agents\/Règles\.md/);
+    // le skill pour agents ne cite que des outils qui existent, et les cite tous
+    const skill = readFileSync(new URL('../skills/agent-base-memory/SKILL.md', import.meta.url), 'utf8');
+    const cited = [...new Set([...skill.matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]).filter((n) => /^(search|list|read|get|write|append|move|delete|upload)_/.test(n)))].sort();
+    assert.deepEqual(cited, tools);
     let r = await c.callTool({ name: 'write_note', arguments: { path: 'Paul/Préférences.md', content: '# Préférences\nRéponses courtes. Voir [[Projets]] #perso' } });
     assert.ok(!r.isError, r.content?.[0]?.text);
     await c.callTool({ name: 'write_note', arguments: { path: 'Projets.md', content: '# Projets\n- agent-base-memory' } });

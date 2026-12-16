@@ -124,6 +124,22 @@ Les présentations (`.slides.md`) sont des notes : un agent les écrit avec `wri
 - `append_to_note` n'a jamais de conflit.
 - Chaque modification est enregistrée dans git avec le **nom du jeton** comme auteur : tu vois qui a écrit quoi dans *Historique* sur chaque note.
 
-## 6. Conseil pour tes agents
+## 6. Apprendre à tes agents à s'en servir (skill)
 
-Tu peux mettre une note `agents/Règles.md` qui explique comment ranger les notes, et dire à l'agent de la lire au début (« lis d'abord la note agents/Règles »).
+Le serveur MCP donne déjà un court mode d'emploi à chaque agent qui se connecte. Pour aller plus loin, le dossier [`skills/agent-base-memory`](../skills/agent-base-memory/SKILL.md) contient un **skill** : une fiche que l'agent charge tout seul quand tu lui parles de « ta mémoire » ou de « tes notes ». Il y apprend à chercher avant d'écrire, à compléter une note sans écraser celle d'un autre agent, à bien relier et taguer, à tenir son journal et à ranger images, documents et tableurs.
+
+**Dans l'appli Claude (web, ordinateur, téléphone)**
+1. Télécharge le dossier `skills/agent-base-memory` et compresse-le en `.zip` (le zip doit contenir le dossier `agent-base-memory` avec `SKILL.md` dedans).
+2. Dans Claude : **Paramètres**, **Capacités**, section **Skills**, **Importer un skill**, choisis le zip.
+3. Active-le. Il marche avec le connecteur MCP de la partie 1.
+
+**Dans Claude Code**
+
+```bash
+mkdir -p ~/.claude/skills
+cp -r skills/agent-base-memory ~/.claude/skills/
+```
+
+**Avec un autre agent (ChatGPT, Open WebUI…)** : colle le contenu de `SKILL.md` dans ses instructions personnalisées.
+
+Tu peux aussi mettre une note `agents/Règles.md` dans ta base avec tes propres règles de rangement : le skill et le serveur disent à l'agent de la lire en premier, et elle passe avant le skill.

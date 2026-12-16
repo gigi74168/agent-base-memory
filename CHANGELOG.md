@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Agents IA
+- Nouveau skill `skills/agent-base-memory` : une fiche que Claude (appli ou Claude Code) charge tout seul pour savoir utiliser la base (chercher avant d'écrire, éviter les conflits, liens et tags, journal de l'agent, images et fichiers). Mode d'emploi dans [docs/mcp.md](docs/mcp.md#6-apprendre-à-tes-agents-à-sen-servir-skill).
+- Le serveur MCP donne un mode d'emploi plus complet aux agents : lire `agents/Règles.md`, que faire en cas de conflit, tenir son journal, pas de secrets dans les notes.
+
 ## [0.2.1] - 2026-12-16
 
 Reprend tout ce qu'apporte la 0.2.0-beta (éditeurs intégrés), avec en plus :
