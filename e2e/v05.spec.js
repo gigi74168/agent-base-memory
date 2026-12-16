@@ -33,7 +33,7 @@ test('mise à jour : bandeau, fenêtre avec la commande, « Plus tard » retenu'
   await expect(page.locator('.update-banner')).toContainText('0.7.0');
   // Réglages : version installée et bouton pour vérifier
   status = fake({ latest: '0.5.0', updateAvailable: false });
-  await page.goto('/settings');
+  await page.goto('/settings/apropos');
   await expect(page.locator('.version-line')).toContainText('Version 0.5.0 · à jour');
   await page.getByRole('button', { name: 'Chercher une mise à jour' }).click();
   await expect(page.locator('.version-line')).toContainText('à jour');
@@ -49,7 +49,7 @@ test('mise à jour : rien quand on est à jour, et la vraie API répond', async 
   await expect(page.getByRole('heading', { name: 'Ta mémoire' })).toBeVisible();
   await page.waitForTimeout(300);
   await expect(page.locator('.update-banner')).toHaveCount(0);
-  await page.goto('/settings');
+  await page.goto('/settings/apropos');
   await expect(page.locator('.version-line')).toContainText('désactivée');
   await expect(page.getByRole('button', { name: 'Chercher une mise à jour' })).toBeHidden();
 });

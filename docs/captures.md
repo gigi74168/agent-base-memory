@@ -31,7 +31,7 @@ Le conteneur `agent-base-memory-rendu` démarre à côté de l'appli.
 
 ### Vérifier
 
-Dans l'appli, **Réglages → Agents IA** indique si les captures sont actives. Par l'API : `GET /api/v1/render` répond `{ "enabled": true }`.
+Dans l'appli, **Réglages → Agents IA → Captures d'écran** indique si elles sont actives ; le bouton **Tester** vérifie que le navigateur de rendu répond (badge **prêtes**, ou **ne répond pas** si le conteneur `rendu` est arrêté). Par l'API : `GET /api/v1/render` répond `{ "enabled": true }`, et `GET /api/v1/render?check=1` ajoute `"reachable": true` ou `false`.
 
 ## Ce que l'agent peut demander
 

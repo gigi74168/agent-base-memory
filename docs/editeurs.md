@@ -2,6 +2,8 @@
 
 Tous les éditeurs sont activés par défaut, sans réglage. Ils tournent entièrement dans ton navigateur : aucun fichier n'est envoyé ailleurs. Comme pour les notes, chaque changement est enregistré tout seul, signé dans l'historique git, et un avertissement s'affiche si un agent a modifié le même fichier pendant que tu travaillais.
 
+Pour les notes, **Réglages → Éditeur** choisit l'ouverture en lecture ou en modification, l'éditeur visuel ou le Markdown brut, et l'aperçu côte à côte (retenu sur chaque appareil).
+
 Pour créer un fichier : bouton **+** (barre de gauche, panneau Fichiers ou barre du bas sur téléphone), puis choisis le type. Pour ajouter des fichiers existants : **Importer des fichiers**.
 
 | Type | Extension | Éditeur |

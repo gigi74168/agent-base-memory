@@ -79,7 +79,7 @@ async function route() {
   if (p === '/browse' || p.startsWith('/browse/')) return showExplorer(p.slice(8));
   if (p === '/graph') return showGraph();
   if (p === '/search') return showSearch(new URLSearchParams(location.search));
-  if (p === '/settings') return showSettings();
+  if (p === '/settings' || p.startsWith('/settings/')) return showSettings(p.slice(10));
   return showHome();
 }
 
@@ -1800,92 +1800,173 @@ function themeGrid() {
   }));
   return themes;
 }
-async function showSettings() {
-  state.route = 'settings'; setNav('settings'); document.title = T('Réglages · Mémoire');
+// Réglages rangés en rubriques : menu à gauche sur ordinateur, liste façon téléphone sur mobile.
+const SETTINGS = [
+  { id: 'apparence', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème et langue') },
+  { id: 'editeur', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes') },
+  { id: 'memoire', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base') },
+  { id: 'internet', icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare') },
+  { id: 'agents', icon: 'sparkles', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran') },
+  { id: 'securite', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés') },
+  { id: 'apropos', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide') },
+];
+async function showSettings(sub = '') {
+  state.route = 'settings'; setNav('settings');
   renderRightPanel();
-  const themes = themeGrid();
-  const tokensBox = h('div', {});
-  const secretBox = h('div', {});
-  const tplPicker = templatePicker('agent');
-  const structureBox = h('div', {},
-    h('p', { class: 'empty', style: { padding: 0 }, text: T('Ajoute les dossiers et notes de départ d\'une structure. Rien n\'est remplacé ni supprimé.') }),
-    tplPicker.el,
-    h('button', { class: 'btn', type: 'button', onclick: async (e) => {
-      const b = e.currentTarget;
-      b.disabled = true;
-      try { await applyTemplate(tplPicker.value()); await loadIndex(); renderTree(); } catch (ex) { toast(T(ex.message), { err: true }); } finally { b.disabled = false; }
-    } }, ico('folder'), T('Ajouter cette structure')));
+  const found = SETTINGS.find((x) => x.id === sub);
+  if (sub && !found) return go('/settings', { replace: true });
+  // téléphone sans rubrique : la liste des rubriques ; ordinateur : la première rubrique
+  const listOnly = !found && isMobile();
+  const sec = found || SETTINGS[0];
+  document.title = `${listOnly ? T('Réglages') : sec.title()} · ${T('Mémoire')}`;
+  const nav = h('nav', { class: `settings-nav${listOnly ? ' as-list' : ''}`, 'aria-label': T('Rubriques des réglages') },
+    SETTINGS.map((x) => h('a', {
+      href: `/settings/${x.id}`, class: `settings-link${!listOnly && x.id === sec.id ? ' on' : ''}`, 'data-section': x.id,
+      'aria-current': !listOnly && x.id === sec.id ? 'page' : null,
+      onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(`/settings/${x.id}`); },
+    }, h('span', { class: 'settings-ico' }, ico(x.icon)), h('span', { class: 'settings-txt' }, h('b', { text: x.title() }), h('small', { text: x.desc() })),
+    ico('chevron-right', 'ic-s settings-chev'))));
+  const crumbs = h('div', { class: 'crumbs' });
+  if (listOnly) crumbs.append(h('b', { text: T('Réglages') }));
+  else crumbs.append(h('a', { href: '/settings', class: 'crumb-dir', onclick: (e) => { e.preventDefault(); go('/settings'); } }, T('Réglages')), ico('chevron-right', 'ic-s'), h('b', { text: sec.title() }));
+  const back = !listOnly ? iconBtn('arrow-left', T('Tous les réglages'), () => go('/settings'), { class: 'icon-btn only-mobile settings-back' }) : null;
+  const body = listOnly ? null : h('section', { class: 'doc settings', 'data-settings': sec.id, 'aria-labelledby': 'settings-title' },
+    h('h1', { id: 'settings-title', text: sec.title() }),
+    h('p', { class: 'settings-desc', text: sec.desc() }),
+    ...settingsSection(sec.id));
+  setView(topbar(back, crumbs), h('div', { class: 'view' }, h('div', { class: `settings-layout${listOnly ? ' list-only' : ''}` }, nav, body)));
+}
+function settingsSection(id) {
   const origin = location.origin;
-  const loadTokens = async () => {
-    let list = [];
-    try { list = (await api('GET', '/api/v1/tokens')).tokens; } catch (e) { return handleAuthError(e); }
-    tokensBox.replaceChildren(...(list.length ? list.map((t) => h('div', { class: 'token-row' },
-      ico('bolt'), h('div', { class: 'meta' }, h('b', { text: t.name }), h('small', { text: `${t.prefix || 'abm_'}… · ${T('créé le {date}', { date: fmtDate(t.createdAt) })}${t.lastUsedAt ? ` · ${T('utilisé le {date}', { date: fmtDate(t.lastUsedAt) })}` : ''}` })),
-      t.via === 'oauth' ? h('span', { class: 'badge', text: T('connecté'), title: T('Ajouté par la page de validation (OAuth)') }) : null,
-      h('span', { class: 'badge', text: t.scope === 'read' ? T('lecture') : T('écriture') }),
-      iconBtn('trash', T('Révoquer {name}', { name: t.name }), () => modal(T('Révoquer ce jeton ?'), (close) => [
-        h('p', { text: T('L\'agent « {name} » n\'aura plus accès.', { name: t.name }) }),
-        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-          h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => { await api('DELETE', `/api/v1/tokens/${encodeURIComponent(t.id)}`); close(); loadTokens(); toast(T('Jeton révoqué')); } }, T('Révoquer'))),
-      ])))) : [h('div', { class: 'empty', text: T('Aucun jeton. Crée-en un par agent (Claude, ChatGPT, Open WebUI…).') })]));
+  const note = (text) => h('p', { class: 'empty', style: { padding: 0 }, text });
+  // un choix parmi plusieurs, en pastilles (même style que la langue)
+  const choice = (label, key, def, opts, after = () => {}) => {
+    const cur = () => LS.get(key, def);
+    const chips = opts.map((o) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-value': String(o.value), onclick: () => { LS.set(key, o.value); sync(); after(o.value); toast(T('Réglage enregistré')); } }, o.label));
+    const sync = () => chips.forEach((c, i) => { const on = opts[i].value === cur(); c.classList.toggle('on', on); c.setAttribute('aria-checked', String(on)); });
+    sync();
+    return h('div', { class: 'field' }, h('label', { text: label }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': label }, chips));
   };
-  const showSecret = (t) => {
-    const copy = (txt) => () => { navigator.clipboard?.writeText(txt).then(() => toast(T('Copié'))); };
-    const mcpUrl = `${origin}/mcp`;
-    const snippetJson = JSON.stringify({ mcpServers: { 'agent-base-memory': { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${t.token}` } } } }, null, 2);
-    const snip = (title, text) => h('div', { class: 'snippet' }, h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: title }), iconBtn('copy', T('Copier'), copy(text))), h('pre', { text }));
-    secretBox.replaceChildren(h('div', { class: 'secret-box' },
-      h('b', { text: T('Jeton « {name} » créé. Copie-le maintenant : il ne sera plus affiché.', { name: t.name }) }),
-      h('code', { text: t.token }),
-      h('button', { class: 'btn primary', onclick: copy(t.token) }, ico('copy'), T('Copier le jeton')),
-      h('div', { style: { height: '12px' } }),
-      snip(T('Adresse MCP (avec en-tête Authorization: Bearer)'), mcpUrl),
-      snip(T('Adresse MCP avec le jeton dedans (claude.ai, clients sans en-têtes)'), `${origin}/mcp/${t.token}`),
-      snip(T('Config JSON (Claude Code, Cursor…)'), snippetJson),
-      snip(T('Test rapide de l\'API'), `curl -H "Authorization: Bearer ${t.token}" ${origin}/api/v1/notes`)));
-  };
-  const nameIn = h('input', { class: 'input', placeholder: T('Nom de l\'agent (ex : claude)'), 'aria-label': T('Nom du jeton'), maxlength: '60' });
-  const scopeSel = h('select', { class: 'input', 'aria-label': T('Droits'), style: { maxWidth: '170px' } }, h('option', { value: 'write' }, T('Lecture + écriture')), h('option', { value: 'read' }, T('Lecture seule')));
-  const createForm = h('form', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' } }, h('div', { style: { flex: '1 1 200px' } }, nameIn), scopeSel, h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), T('Créer')));
-  createForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try { const t = await api('POST', '/api/v1/tokens', { body: { name: nameIn.value.trim(), scope: scopeSel.value } }); nameIn.value = ''; showSecret(t); loadTokens(); } catch (ex) { toast(T(ex.message), { err: true }); }
-  });
-  const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: h('input', { class: 'input', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', id: 'pw-code' }) };
-  const pwErr = errBox();
-  const pwForm = h('form', { style: { maxWidth: '420px' } }, pwErr,
-    h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), passwordField(pw.cur)),
-    h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), passwordField(pw.nw)),
-    h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pw.code),
-    h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
-  pwForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try { await api('POST', '/api/auth/password', { body: { currentPassword: pw.cur.value, newPassword: pw.nw.value, code: pw.code.value.trim() } }); toast(T('Mot de passe changé')); pwForm.reset(); pwErr.classList.add('hidden'); } catch (ex) { showErr(pwErr, ex); }
-  });
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Réglages') }))),
-    h('div', { class: 'view' }, h('div', { class: 'doc settings' },
-      h('h2', { text: T('Thème') }), themes,
-      h('h2', { text: T('Langue') }), langPicker(),
-      h('h2', { text: T('Structure de la mémoire') }), structureBox,
-      h('h2', { text: T('Accès depuis Internet (Cloudflare)') }), remotePanel(),
-      h('h2', { text: T('Agents IA (jetons API et MCP)') }),
-      h('p', { class: 'empty', style: { padding: 0 }, text: T('Chaque agent a son propre jeton : tu vois qui a écrit quoi dans l\'historique, et tu peux en couper un sans toucher aux autres.') }),
+  if (id === 'apparence') return [h('h2', { text: T('Thème') }), themeGrid(), h('h2', { text: T('Langue') }), langPicker()];
+  if (id === 'editeur') return [
+    choice(T('Quand j\'ouvre une note'), 'abm-mode', 'read', [{ value: 'read', label: T('Lecture') }, { value: 'edit', label: T('Modification') }]),
+    choice(T('Éditeur de notes'), 'abm-editor', 'visual', [{ value: 'visual', label: T('Visuel (titres, tableaux…)') }, { value: 'markdown', label: T('Markdown brut') }]),
+    choice(T('Aperçu à côté du Markdown brut (ordinateur)'), 'abm-split', false, [{ value: false, label: T('Non') }, { value: true, label: T('Oui') }]),
+    note(T('Ces choix sont retenus sur cet appareil. Tu peux toujours changer d\'éditeur depuis la barre d\'outils d\'une note.')),
+  ];
+  if (id === 'memoire') {
+    const stats = h('div', { class: 'settings-stats', 'aria-live': 'polite' });
+    api('GET', '/api/v1/status').then((st) => stats.replaceChildren(...[[st.notes, T('notes')], [st.files, T('fichiers')], [st.links, T('liens')]].map(([n, l]) => h('div', {}, h('b', { text: String(n ?? 0) }), h('small', { text: l }))))).catch(() => {});
+    const tplPicker = templatePicker('agent');
+    return [stats,
+      h('h2', { text: T('Structure de la mémoire') }),
+      note(T('Ajoute les dossiers et notes de départ d\'une structure. Rien n\'est remplacé ni supprimé.')),
+      tplPicker.el,
+      h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        try { await applyTemplate(tplPicker.value()); await loadIndex(); renderTree(); } catch (ex) { toast(T(ex.message), { err: true }); } finally { b.disabled = false; }
+      } }, ico('folder'), T('Ajouter cette structure')),
+      note(T('Tes notes sont de simples fichiers .md dans ton dossier de données : tu peux les sauvegarder ou les ouvrir avec n\'importe quel éditeur.'))];
+  }
+  if (id === 'internet') return [h('h2', { text: T('Accès depuis Internet (Cloudflare)') }), remotePanel()];
+  if (id === 'agents') {
+    const tokensBox = h('div', {});
+    const secretBox = h('div', {});
+    const loadTokens = async () => {
+      let list = [];
+      try { list = (await api('GET', '/api/v1/tokens')).tokens; } catch (e) { return handleAuthError(e); }
+      tokensBox.replaceChildren(...(list.length ? list.map((t) => h('div', { class: 'token-row' },
+        ico('bolt'), h('div', { class: 'meta' }, h('b', { text: t.name }), h('small', { text: `${t.prefix || 'abm_'}… · ${T('créé le {date}', { date: fmtDate(t.createdAt) })}${t.lastUsedAt ? ` · ${T('utilisé le {date}', { date: fmtDate(t.lastUsedAt) })}` : ''}` })),
+        t.via === 'oauth' ? h('span', { class: 'badge', text: T('connecté'), title: T('Ajouté par la page de validation (OAuth)') }) : null,
+        h('span', { class: 'badge', text: t.scope === 'read' ? T('lecture') : T('écriture') }),
+        iconBtn('trash', T('Révoquer {name}', { name: t.name }), () => modal(T('Révoquer ce jeton ?'), (close) => [
+          h('p', { text: T('L\'agent « {name} » n\'aura plus accès.', { name: t.name }) }),
+          h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+            h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => { await api('DELETE', `/api/v1/tokens/${encodeURIComponent(t.id)}`); close(); loadTokens(); toast(T('Jeton révoqué')); } }, T('Révoquer'))),
+        ])))) : [h('div', { class: 'empty', text: T('Aucun jeton. Crée-en un par agent (Claude, ChatGPT, Open WebUI…).') })]));
+    };
+    const showSecret = (t) => {
+      const copy = (txt) => () => { navigator.clipboard?.writeText(txt).then(() => toast(T('Copié'))); };
+      const mcpUrl = `${origin}/mcp`;
+      const snippetJson = JSON.stringify({ mcpServers: { 'agent-base-memory': { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${t.token}` } } } }, null, 2);
+      const snip = (title, text) => h('div', { class: 'snippet' }, h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: title }), iconBtn('copy', T('Copier'), copy(text))), h('pre', { text }));
+      secretBox.replaceChildren(h('div', { class: 'secret-box' },
+        h('b', { text: T('Jeton « {name} » créé. Copie-le maintenant : il ne sera plus affiché.', { name: t.name }) }),
+        h('code', { text: t.token }),
+        h('button', { class: 'btn primary', onclick: copy(t.token) }, ico('copy'), T('Copier le jeton')),
+        h('div', { style: { height: '12px' } }),
+        snip(T('Adresse MCP (avec en-tête Authorization: Bearer)'), mcpUrl),
+        snip(T('Adresse MCP avec le jeton dedans (claude.ai, clients sans en-têtes)'), `${origin}/mcp/${t.token}`),
+        snip(T('Config JSON (Claude Code, Cursor…)'), snippetJson),
+        snip(T('Test rapide de l\'API'), `curl -H "Authorization: Bearer ${t.token}" ${origin}/api/v1/notes`)));
+    };
+    const nameIn = h('input', { class: 'input', placeholder: T('Nom de l\'agent (ex : claude)'), 'aria-label': T('Nom du jeton'), maxlength: '60' });
+    const scopeSel = h('select', { class: 'input', 'aria-label': T('Droits'), style: { maxWidth: '170px' } }, h('option', { value: 'write' }, T('Lecture + écriture')), h('option', { value: 'read' }, T('Lecture seule')));
+    const createForm = h('form', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' } }, h('div', { style: { flex: '1 1 200px' } }, nameIn), scopeSel, h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), T('Créer')));
+    createForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { const t = await api('POST', '/api/v1/tokens', { body: { name: nameIn.value.trim(), scope: scopeSel.value } }); nameIn.value = ''; showSecret(t); loadTokens(); } catch (ex) { toast(T(ex.message), { err: true }); }
+    });
+    loadTokens();
+    return [
+      h('h2', { text: T('Connexion MCP') }),
+      note(T('Chaque agent a son propre jeton : tu vois qui a écrit quoi dans l\'historique, et tu peux en couper un sans toucher aux autres.')),
       h('div', { class: 'snippet mcp-easy' },
         h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: T('Le plus simple : colle cette adresse dans ton client MCP') }), iconBtn('copy', T('Copier l\'adresse MCP'), () => { navigator.clipboard?.writeText(`${origin}/mcp`).then(() => toast(T('Copié'))); })),
         h('pre', { text: `${origin}/mcp` }),
         h('small', { text: T('Une page de validation s\'ouvre, tu te connectes et tu cliques Autoriser : pas de jeton à copier. Sinon, crée un jeton ci-dessous.') })),
+      h('h2', { text: T('Jetons API') }),
       createForm, secretBox, tokensBox,
       h('p', {}, h('a', { href: '/api/v1/openapi.json', target: '_blank', rel: 'noopener' }, T('Documentation OpenAPI de l\'API'))),
-      h('h2', { text: T('Sécurité') }), pwForm,
-      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '18px' } },
+      h('h2', { text: T('Captures d\'écran') }), renderPanel(),
+    ];
+  }
+  if (id === 'securite') {
+    const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: h('input', { class: 'input', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', id: 'pw-code' }) };
+    const pwErr = errBox();
+    const pwForm = h('form', { style: { maxWidth: '420px' } }, pwErr,
+      h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), passwordField(pw.cur)),
+      h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), passwordField(pw.nw)),
+      h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pw.code),
+      h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
+    pwForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await api('POST', '/api/auth/password', { body: { currentPassword: pw.cur.value, newPassword: pw.nw.value, code: pw.code.value.trim() } }); toast(T('Mot de passe changé')); pwForm.reset(); pwErr.classList.add('hidden'); } catch (ex) { showErr(pwErr, ex); }
+    });
+    return [h('h2', { text: T('Mot de passe') }), pwForm,
+      h('h2', { text: T('Appareils connectés') }),
+      note(T('« Déconnecter tous les appareils » ferme aussi la session de cet appareil.')),
+      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: logout }, ico('logout'), T('Se déconnecter')),
-        h('button', { class: 'btn danger', onclick: async () => { await api('POST', '/api/auth/logout-all'); location.href = '/'; } }, T('Déconnecter tous les appareils'))),
-      h('h2', { text: T('Aide') }),
+        h('button', { class: 'btn danger', onclick: async () => { await api('POST', '/api/auth/logout-all'); location.href = '/'; } }, T('Déconnecter tous les appareils')))];
+  }
+  return [
+    h('h2', { text: T('Version') }), versionBox(),
+    h('h2', { text: T('Aide') }),
+    h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
       h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
-      h('h2', { text: T('À propos') }),
-      versionBox(),
-      h('p', { class: 'empty', style: { padding: 0 } }, T('Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.')))));
-  loadTokens();
+      h('a', { class: 'btn', href: 'https://github.com/gigi74168/agent-base-memory#readme', target: '_blank', rel: 'noopener' }, ico('books'), T('Documentation'))),
+    h('h2', { text: T('À propos') }),
+    note(T('Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.')),
+  ];
+}
+// État des captures d'écran des agents (service « rendu » facultatif) avec un bouton pour tester.
+function renderPanel() {
+  const line = h('p', { class: 'render-line', 'aria-live': 'polite' });
+  const help = h('div', {});
+  const btn = h('button', { class: 'btn', type: 'button' }, ico('camera'), T('Tester'));
+  const show = (r) => {
+    const ok = r.enabled && r.reachable !== false;
+    line.replaceChildren(h('span', { class: `badge ${ok && r.reachable ? 'ok' : (r.enabled && r.reachable === false) ? 'err' : ''}`, text: !r.enabled ? T('désactivées') : r.reachable === false ? T('ne répond pas') : r.reachable ? T('prêtes') : T('activées') }), ' ',
+      h('span', { text: !r.enabled ? T('Les agents ne peuvent pas encore faire de captures de tes notes et diapos.') : r.reachable === false ? T('Le navigateur de rendu ne répond pas : vérifie que le conteneur « rendu » tourne.') : T('Les agents peuvent faire des captures de tes notes et diapos (outil screenshot du MCP).') }));
+    help.replaceChildren(...(r.enabled ? [] : [h('div', { class: 'snippet' }, h('b', { style: { fontSize: '13.5px' }, text: T('Pour les activer, dans le fichier .env puis docker compose up -d :') }), h('pre', { text: 'COMPOSE_PROFILES=captures\nRENDER_URL=http://rendu:9222' }))]));
+  };
+  const load = (check) => api('GET', `/api/v1/render${check ? '?check=1' : ''}`).then(show).catch(() => show({ enabled: false }));
+  btn.addEventListener('click', async () => { btn.disabled = true; try { await load(true); } finally { btn.disabled = false; } });
+  load(false);
+  return h('div', { class: 'render-box' }, line, help, h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, btn,
+    h('a', { class: 'btn ghost', href: 'https://github.com/gigi74168/agent-base-memory/blob/main/docs/captures.md', target: '_blank', rel: 'noopener' }, ico('external-link'), T('Guide des captures'))));
 }
 function versionBox() {
   const line = h('p', { class: 'version-line' });

@@ -23,7 +23,7 @@ L'appli est faite pour ça :
 
 ### Le plus simple : dans l'appli (v0.3)
 
-Colle le jeton à la dernière étape du premier lancement, ou plus tard dans **Réglages → Accès depuis Internet (Cloudflare)**, puis **Enregistrer**. La commande entière (`cloudflared service install eyJ…`) marche aussi : l'appli garde seulement le jeton.
+Colle le jeton à la dernière étape du premier lancement, ou plus tard dans **Réglages → Accès depuis Internet**, puis **Enregistrer**. La commande entière (`cloudflared service install eyJ…`) marche aussi : l'appli garde seulement le jeton.
 
 - Le jeton est rangé dans le dossier des données, dans `.agent-base-memory/tunnel.token`, lisible par toi seul (droits `600`). L'appli ne le réaffiche jamais.
 - L'état s'affiche en direct : *Connexion à Cloudflare…*, puis *Connecté à Cloudflare*. Si Cloudflare refuse le jeton, l'appli le dit.

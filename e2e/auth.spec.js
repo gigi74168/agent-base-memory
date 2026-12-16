@@ -75,16 +75,18 @@ test('premier lancement : assistant, puis connexion', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Ta mémoire' })).toBeVisible();
   await expect(page.locator('.tour')).toHaveCount(0);
-  await page.goto(base + '/settings');
+  await page.goto(base + '/settings/memoire');
   await expect(page.getByRole('heading', { name: 'Structure de la mémoire' })).toBeVisible();
+  await page.goto(base + '/settings/internet');
   await expect(page.getByRole('heading', { name: 'Accès depuis Internet (Cloudflare)' })).toBeVisible();
+  await page.goto(base + '/settings/apropos');
   await page.getByRole('button', { name: 'Revoir la visite guidée' }).click();
   await expect(page.locator('.tour-bubble')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.tour')).toHaveCount(0);
 
   // déconnexion puis reconnexion (code de la période suivante : le même code ne passe pas deux fois)
-  await page.goto(base + '/settings');
+  await page.goto(base + '/settings/securite');
   await page.getByRole('button', { name: 'Se déconnecter' }).click();
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await page.getByLabel('Identifiant').fill('paul');
@@ -112,7 +114,7 @@ test('premier lancement : assistant, puis connexion', async ({ page }) => {
   expect(sess, JSON.stringify(all)).toBeTruthy();
   expect(sess.expires, 'cookie de session sans date').toBe(-1);
   // le choix est retenu sur cet appareil
-  await page.goto(base + '/settings');
+  await page.goto(base + '/settings/securite');
   await page.getByRole('button', { name: 'Se déconnecter' }).click();
   await expect(page.getByRole('checkbox', { name: 'Rester connecté' })).not.toBeChecked();
 });

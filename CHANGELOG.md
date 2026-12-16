@@ -2,6 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.5.3] - 2026-12-16
+
+### Réglages
+- **Réglages rangés en 7 rubriques** : Apparence, Éditeur, Mémoire, Accès depuis Internet, Agents IA, Sécurité, À propos. Sur ordinateur, un menu à gauche ; sur téléphone, une liste façon réglages du téléphone, puis une rubrique à la fois avec un bouton retour. Chaque rubrique a sa propre adresse (`/settings/agents`…).
+- **Nouvelle rubrique Éditeur** : choisir si une note s'ouvre en lecture ou en modification, l'éditeur visuel ou le Markdown brut, et l'aperçu côte à côte.
+- **Captures d'écran dans Agents IA** : l'état (désactivées, prêtes, ne répond pas), un bouton **Tester** et les deux lignes à ajouter au `.env` pour les activer. L'API `GET /api/v1/render?check=1` dit si le navigateur de rendu répond.
+- **Mémoire** affiche le nombre de notes, de fichiers et de liens.
+
 ## [0.5.2] - 2026-12-16
 
 ### Fichiers
