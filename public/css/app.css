@@ -178,7 +178,14 @@ a { color: var(--link); }
 .graph-view { position: absolute; inset: 52px 0 0 0; }
 .graph-tools { position: absolute; top: 64px; right: 14px; z-index: 3; display: grid; gap: 8px; width: min(260px, calc(100% - 28px)); padding: 12px; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); animation: rise var(--dur) var(--ease) both; }
 .graph-tools label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
-.graph-legend { position: absolute; left: 14px; bottom: 14px; z-index: 3; font-size: 12px; color: var(--text-3); }
+.graph-legend { position: absolute; left: 14px; bottom: 14px; z-index: 3; font-size: 12px; color: var(--text-3); pointer-events: none; }
+.graph-range { display: grid !important; grid-template-columns: auto 1fr; gap: 10px; }
+.graph-range input { width: 100%; accent-color: var(--accent); }
+.graph-pick { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); animation: rise var(--dur) var(--ease) both; }
+.graph-pick .meta { flex: 1; min-width: 0; display: grid; }
+.graph-pick .meta b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.graph-pick .meta small { color: var(--text-3); }
+body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
 
 /* recherche, accueil */
 .search-box { position: relative; }
@@ -284,7 +291,8 @@ a { color: var(--link); }
 
 @media (max-width: 760px) {
   body { font-size: 16px; }
-  .app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  /* fixé aux 4 bords : sur iPhone (appli d'écran d'accueil), 100dvh est parfois trop court à l'ouverture et le dock flottait au-dessus du bas */
+  .app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; position: fixed; inset: 0; height: auto; }
   .ribbon { display: none; }
   .sidebar.left { position: fixed; left: 0; top: 0; bottom: 0; width: min(330px, 88vw); z-index: 35; transform: translateX(-100%); transition: transform var(--dur-l) var(--ease); box-shadow: var(--shadow); opacity: 1 !important; pointer-events: auto !important; padding-top: env(safe-area-inset-top); }
   .app.left-open .sidebar.left { transform: none; }
@@ -314,6 +322,9 @@ a { color: var(--link); }
   .bottom-nav .new .bubble { width: 44px; height: 32px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); box-shadow: 0 4px 14px var(--accent-soft); }
   .graph-view { inset: 52px 0 0 0; }
   .graph-tools { top: auto; bottom: 12px; right: 12px; left: 12px; width: auto; }
+  /* sur téléphone, la légende se limite au nombre de notes pour ne pas cacher les nœuds */
+  .graph-legend > div:not(:first-child) { display: none; }
+  body:has(.graph-pick:not(.hidden)) .graph-legend { display: none; }
   .modal { top: auto; bottom: 0; left: 0; transform: none; width: 100%; border-radius: var(--radius-l) var(--radius-l) 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); animation: sheet var(--dur-l) var(--ease) both; }
   .stats { grid-template-columns: repeat(3, 1fr); }
   .hide-mobile { display: none !important; }

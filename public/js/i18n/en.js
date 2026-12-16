@@ -739,4 +739,8 @@ export default {
   "Les agents peuvent faire des captures de tes notes et diapos (outil screenshot du MCP).": "Agents can take screenshots of your notes and slides (MCP screenshot tool).",
   "Pour les activer, dans le fichier .env puis docker compose up -d :": "To turn them on, in the .env file then docker compose up -d:",
   "Guide des captures": "Screenshots guide",
+  "Note pas encore créée": "Note not created yet",
+  "{n} liens": "{n} links",
+  "Écartement des notes": "Note spacing",
+  "Écartement": "Spacing",
 };

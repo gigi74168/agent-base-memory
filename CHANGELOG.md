@@ -2,6 +2,19 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.5.4] - 2026-12-16
+
+### Carte des notes
+- **Plus compacte** : les notes sans lien ne partent plus loin du reste. Une force les ramène vers le centre, et les liens sont plus courts.
+- **Curseur « Écartement »** dans les filtres de la carte, pour serrer ou aérer les notes. Le réglage est gardé.
+- **Au doigt** : un premier toucher sur une note la met en avant avec ses voisines et affiche une fiche (nom, nombre de liens, bouton **Ouvrir**) ; un second toucher l'ouvre. Toucher le fond referme la fiche. Les notes se touchent plus facilement, et le cadrage laisse moins de marge sur téléphone. Sur téléphone, la légende se limite au nombre de notes pour ne plus cacher de nœuds.
+
+### Téléphone
+- **Dock du bas** : sur iPhone (appli ajoutée à l'écran d'accueil), il pouvait flotter au-dessus du bas de l'écran juste après l'ouverture. L'appli est maintenant fixée aux 4 bords de l'écran.
+
+### Documentation
+- Nouvelle vidéo de démo du README : éditeur visuel avec tableau, carte des notes, explorateur de fichiers et réglages en rubriques.
+
 ## [0.5.3] - 2026-12-16
 
 ### Réglages

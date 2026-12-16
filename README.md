@@ -26,7 +26,7 @@
   <a href="#in-english">In English</a>
 </p>
 
-![Démo : notes, liens et rétroliens, écriture avec aperçu, recherche, graphe, menu Nouveau, tableur, document, aperçu Word, présentation, code, jetons des agents et thèmes](docs/demo/demo.gif)
+![Démo : notes, liens et rétroliens, éditeur visuel avec tableau, recherche, graphe, explorateur de fichiers, menu Nouveau, tableur, document, aperçu Word, présentation, réglages des agents IA et thèmes](docs/demo/demo.gif)
 
 ## Pourquoi
 
@@ -62,7 +62,7 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 
 ### Tes notes
 - **De vrais fichiers `.md`** dans un seul dossier de ta machine, avec de vrais sous-dossiers. Tu peux les ouvrir, les sauvegarder ou les modifier avec n'importe quel éditeur : l'appli voit les changements.
-- **Liens `[[Nom de la note]]`**, rétroliens, `#tags` et **carte des notes** interactive.
+- **Liens `[[Nom de la note]]`**, rétroliens, `#tags` et **carte des notes** interactive : les notes sans lien restent près des autres, un curseur règle l'écartement, et au doigt un premier toucher montre la note, un second l'ouvre.
 - **Éditeur visuel** : les titres, le gras et les cases à cocher s'affichent pendant que tu écris, sans perdre le Markdown. Ou le Markdown brut, au choix.
 - **Images** collées ou glissées, SVG, pages web et modèles 3D affichés directement dans une note (`![[robot.glb]]`).
 - **Explorateur de fichiers** en grand, comme sur un ordinateur : grandes icônes ou liste, tri, sélection multiple, glisser-déposer, clic droit.

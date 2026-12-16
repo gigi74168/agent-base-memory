@@ -6,12 +6,6 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { seedEditors } from './demo-content.mjs';
 import { docx } from './office-fixtures.mjs';
 
-// ces tests écrivent dans l'éditeur Markdown brut (l'éditeur visuel a ses propres tests dans v05-outils.spec.js)
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => { if (localStorage.getItem('abm-editor') == null) localStorage.setItem('abm-editor', '"markdown"'); });
-});
-
-
 test.skip(!process.env.DEMO, 'vidéo du README : DEMO=1');
 test.use({ viewport: { width: 1280, height: 800 }, video: { mode: 'on', size: { width: 1280, height: 800 } } });
 
@@ -41,6 +35,7 @@ test('vidéo de présentation', async ({ page, request }, info) => {
   test.skip(info.project.name !== 'ordinateur');
   test.setTimeout(180_000);
   await seedEditors(request);
+  await request.put(`/api/v1/notes/${encodeURIComponent('projets')}/${encodeURIComponent("Planning de l'oral.md")}`, { headers: { 'X-ABM': '1' }, data: { content: "# Planning de l'oral\n\nCe qui reste avant le jury, avec [[Projet Grafana]].\n\n| Partie | Durée | État |\n| --- | --- | --- |\n| Contexte | 2 min | prêt |\n| Démonstration | 4 min | à répéter |\n| Conclusion | 1 min | à écrire |\n\n#oral\n" } });
   await request.post(`/api/v1/files?path=${encodeURIComponent('documents/Rapport de stage.docx')}&overwrite=true`, {
     headers: { 'X-ABM': '1', 'Content-Type': 'application/octet-stream' },
     data: docx([['Heading1', 'Rapport de stage'], [null, 'Quatre semaines chez un hébergeur : réseau, supervision et tableaux de bord.'], ['Heading2', 'Missions'], [null, 'Découpage en VLAN, mise à jour des switchs, alertes Grafana.']]),
@@ -51,6 +46,7 @@ test('vidéo de présentation', async ({ page, request }, info) => {
     localStorage.setItem('abm-mode', JSON.stringify('read'));
     localStorage.setItem('abm-split', 'true');
     localStorage.setItem('abm-right-closed', 'true');
+    localStorage.setItem('abm-editor', '"visual"');
   });
   // Le vrai plein écran du navigateur sans fenêtre déforme la vidéo : la présentation reste dans la page.
   await page.addInitScript(() => { Element.prototype.requestFullscreen = undefined; });
@@ -85,36 +81,57 @@ test('vidéo de présentation', async ({ page, request }, info) => {
   await page.goto('/');
   await page.mouse.move(x, y);
   await expect(page.getByRole('heading', { name: 'Ta mémoire' })).toBeVisible();
-  await wait(1200);
+  await wait(1100);
   await click(page.locator('.tree-item', { hasText: 'Bienvenue' }), { after: 900 });
-  await click(page.locator('article.md input[type=checkbox]').last(), { after: 700 });
-  await click(page.locator('article.md a.wikilink', { hasText: 'Projet Grafana' }), { after: 900 });
-  await click(page.getByRole('button', { name: 'Liens et rétroliens' }), { after: 1400 });
+  await click(page.locator('article.md input[type=checkbox]').last(), { after: 600 });
+  await click(page.locator('article.md a.wikilink', { hasText: 'Projet Grafana' }), { after: 800 });
+  await click(page.getByRole('button', { name: 'Liens et rétroliens' }), { after: 1300 });
   await click(page.getByRole('button', { name: 'Liens et rétroliens' }), { after: 300 });
 
-  // 2. Écrire en Markdown avec l'aperçu à côté et la suggestion de [[liens]]
-  await click(page.getByRole('button', { name: /^Modifier/ }), { after: 700 });
-  const ed = page.locator('textarea.editor');
-  await click(ed, { after: 200 });
-  await page.keyboard.press('Control+End');
-  await type('\n\n## Prochaine étape\nRelier au **réseau** : [[Rés', 40);
+  // 2. L'éditeur visuel : un tableau qui se modifie comme un tableur, puis du texte
+  await palette('planning', "Planning de l'oral");
+  await click(page.locator('#mode-btn'), { after: 900 });
+  const cell = page.locator('.cm-lv-tbl td .cm-lv-cell').nth(5);
+  await click(cell, { after: 200 });
+  await page.keyboard.press('Control+A');
+  await type('répétée', 70);
+  await page.keyboard.press('Tab');
   await wait(500);
-  await click(page.locator('.suggest .palette-item', { hasText: 'Réseau du stage' }).first(), { after: 300 });
-  await type(' #todo', 60);
-  await wait(1300);
-  await click(page.getByRole('button', { name: /^Lecture/ }), { after: 1000 });
+  await click(page.locator('.cm-lv-h1'), { after: 200 });
+  await page.keyboard.press('Control+End');
+  await type('\n## Prochaine étape\nRépéter **à voix haute** devant quelqu\'un.', 40);
+  await wait(1100);
+  await click(page.locator('#mode-btn'), { after: 900 });
 
-  // 3. Recherche plein texte et carte des notes
+  // 3. Recherche plein texte et graphe : les notes seules restent près des autres
   await palette('vlan', 'dans le texte');
-  await wait(600);
-  await click(page.getByRole('button', { name: 'Vue graphe (Ctrl+G)' }), { after: 2400 });
+  await wait(500);
+  await click(page.getByRole('button', { name: 'Vue graphe (Ctrl+G)' }), { after: 400 });
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#graph')?.__graph?.__fitted), { timeout: 20000 }).toBe(true);
+  await wait(900);
+  for (const name of ['Bienvenue', 'Projet Grafana']) {
+    const pt = await page.evaluate((t) => {
+      const el = document.querySelector('#graph'); const g = el.__graph;
+      const n = g.graphData().nodes.find((m) => m.title === t);
+      const p = g.graph2ScreenCoords(n.x, n.y); const b = el.getBoundingClientRect();
+      return { x: b.left + p.x, y: b.top + p.y };
+    }, name);
+    const steps = Math.max(10, Math.round(Math.hypot(pt.x - x, pt.y - y) / 26));
+    await page.mouse.move(pt.x, pt.y, { steps }); x = pt.x; y = pt.y;
+    await wait(1300);
+  }
 
-  // 4. Le menu Nouveau
-  await click(page.getByRole('button', { name: 'Nouveau…', exact: true }), { after: 1300 });
+  // 4. L'explorateur de fichiers : icônes, puis liste
+  await click(page.getByRole('button', { name: 'Explorateur de fichiers (Ctrl+Maj+E)' }), { after: 1000 });
+  await click(page.locator('#exp-view-btn'), { after: 1200 });
+  await click(page.locator('#exp-view-btn'), { after: 400 });
+
+  // 5. Le menu Nouveau
+  await click(page.getByRole('button', { name: 'Nouveau…', exact: true }), { after: 1100 });
   await page.keyboard.press('Escape');
   await wait(300);
 
-  // 5. Le tableur : une formule en français
+  // 6. Le tableur : une formule en français
   await palette('budget');
   await expect(page.locator('td[data-r="5"][data-c="1"]')).toHaveText(/890,5/);
   await click(page.locator('td[data-r="7"][data-c="0"]'), { after: 250 });
@@ -126,9 +143,9 @@ test('vidéo de présentation', async ({ page, request }, info) => {
   await page.locator('.cell-input').pressSequentially('=1200-B6', { delay: 80 });
   await wait(250);
   await page.keyboard.press('Enter');
-  await wait(1300);
+  await wait(1200);
 
-  // 6. Le document
+  // 7. Le document
   await palette('compte rendu');
   const para = page.locator('.doc-page p').last();
   await click(para, { dx: (await para.boundingBox()).width / 2 - 4, after: 250 });
@@ -138,34 +155,29 @@ test('vidéo de présentation', async ({ page, request }, info) => {
   await type('12 janvier', 60);
   await click(page.getByRole('button', { name: 'Gras' }), { after: 150 });
   await type('.');
-  await wait(1100);
+  await wait(1000);
 
-  // 7. Un fichier Word : aperçu, puis copie modifiable
+  // 8. Un fichier Word : aperçu, puis copie modifiable
   await palette('rapport de stage.docx');
   await expect(page.locator('.doc-preview h1')).toHaveText('Rapport de stage');
-  await wait(900);
-  await click(page.getByRole('button', { name: 'Modifier une copie' }), { after: 1500 });
+  await wait(800);
+  await click(page.getByRole('button', { name: 'Modifier une copie' }), { after: 1300 });
 
-  // 8. La présentation, en plein écran
-  await palette('oral');
-  await click(page.getByRole('button', { name: 'Présenter' }).first(), { after: 1300 });
-  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowRight'); await wait(1300); }
+  // 9. La présentation, en plein écran
+  await palette('oral', 'Oral de stage');
+  await click(page.getByRole('button', { name: 'Présenter' }).first(), { after: 1200 });
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowRight'); await wait(1200); }
   await page.keyboard.press('Escape');
-  await wait(600);
+  await wait(500);
 
-  // 9. L'éditeur de code
-  await palette('sauvegarde');
+  // 10. Les réglages, rangés en rubriques, et la connexion des agents IA
+  await click(page.getByRole('button', { name: 'Réglages' }).last(), { after: 1000 });
+  await click(page.locator('.settings-nav .settings-link[data-section="agents"]'), { after: 600 });
+  await moveTo(page.locator('.mcp-easy pre').first());
   await wait(1500);
 
-  // 10. Les jetons des agents IA (API et MCP)
-  await click(page.getByRole('button', { name: 'Réglages' }), { after: 500 });
-  const agents = page.getByRole('heading', { name: /Agents IA/ });
-  await agents.scrollIntoViewIfNeeded();
-  await moveTo(agents);
-  await wait(1700);
-
   // 11. Les thèmes
-  for (let i = 0; i < 5; i++) await click(page.getByRole('button', { name: 'Changer de thème' }), { after: 900 });
+  for (let i = 0; i < 5; i++) await click(page.getByRole('button', { name: 'Changer de thème' }), { after: 850 });
   await wait(500);
 
   const video = page.video();
