@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { HttpError } from './errors.js';
+import { ChunkedUploads } from './uploads.js';
 
 
 const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
@@ -18,6 +19,7 @@ function wrap(fn) {
 export function buildMcpServer(store, principal, { renderer = null } = {}) {
   const canWrite = principal.scope === 'write' || principal.scope === 'admin';
   const author = principal.name || 'agent';
+  const uploads = new ChunkedUploads(store);
   const server = new McpServer(
     { name: 'agent-base-memory', title: 'Agent Base Memory', version: VERSION },
     {
@@ -34,6 +36,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
         'Les PDF déposés (upload_file) s\'ouvrent dans l\'appli : lecture, recherche, et l\'utilisateur peut y dessiner, écrire et réorganiser les pages.',
         'Pages web : écris une page .html complète (avec ses scripts et styles dedans) via write_file ; l\'appli l\'affiche en direct, isolée. Mets tout dans un seul fichier : les fichiers voisins (css, images) ne sont pas chargés, les ressources https le sont.',
         'Modèles 3D (.glb, .gltf, .obj, .stl, .3mf, .ply) et autres fichiers binaires (docx, xlsx, pptx, pdf) : upload_file en base64. Pour les montrer dans une note : ![[nom-du-fichier.glb]] ou ![[page.html]].',
+        'Gros fichier (plus de ~200 Ko, trop lourd pour un seul appel) : upload_chunk, en morceaux de ~100 Ko. Le morceau 1 renvoie un upload_id à repasser avec les suivants ; le fichier est enregistré à l\'arrivée du dernier.',
         'Au début d\'une tâche, si la note agents/Règles.md existe, lis-la : ce sont les règles de rangement de l\'utilisateur.',
         'Si write_note répond version_conflict, relis la note et refais ta modification. Pour ajouter une entrée, préfère append_to_note.',
         'À la fin d\'un travail utile, ajoute une ligne datée dans agents/Journal de <ton nom>.md (append_to_note).',
@@ -208,6 +211,24 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
     const data = Buffer.from(data_base64.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, ''), 'base64');
     return json(await store.saveFile({ path, data, author }));
   }));
+
+  server.registerTool('upload_chunk', {
+    title: 'Envoyer un gros fichier en morceaux',
+    description: 'Pour un fichier trop lourd pour un seul appel (page .html, note, tableur, PDF, modèle 3D…) : découpe le contenu en morceaux d\'environ 100 Ko et envoie-les un par un, dans l\'ordre ou non. Le morceau 1 (sans upload_id) renvoie upload_id : repasse-le avec les morceaux suivants, avec le même path et le même total_parts. Quand tous les morceaux sont arrivés, le fichier est enregistré (champ "saved") : en texte, il remplace le fichier existant comme write_file/write_note ; en base64, il est ajouté sans écraser, comme upload_file. Un envoi non fini est oublié au bout d\'une heure.',
+    inputSchema: {
+      path: z.string().min(1).describe('ex : pages/liquid-glass.html, notes/Gros compte rendu.md, 3d/piece.stl'),
+      part: z.number().int().min(1).describe('Numéro du morceau, à partir de 1'),
+      total_parts: z.number().int().min(1).max(2000).describe('Nombre total de morceaux'),
+      data: z.string().describe('Le morceau : texte brut, ou base64 si encoding = base64 (découpe le base64 complet, pas le fichier)'),
+      encoding: z.enum(['text', 'base64']).optional().describe('text (par défaut) pour .html, .md, .csv, code ; base64 pour PDF, Office, 3D, images'),
+      upload_id: z.string().optional().describe('Renvoyé par le morceau 1, obligatoire pour les suivants'),
+      mode: z.enum(['upsert', 'create']).optional().describe('Texte seulement : create échoue si le fichier existe déjà'),
+      expected_version: z.string().optional().describe('Texte seulement : version lue avant, pour ne pas écraser une modification'),
+    },
+    annotations: { destructiveHint: true, openWorldHint: false },
+  }, wrap(async ({ path, part, total_parts, data, encoding = 'text', upload_id, mode = 'upsert', expected_version }) => json(
+    await uploads.part({ uploadId: upload_id, path, part, totalParts: total_parts, data, encoding, mode, expectedVersion: expected_version, author }),
+  )));
 
   return server;
 }

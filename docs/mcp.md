@@ -118,6 +118,7 @@ Les présentations (`.slides.md`) sont des notes : un agent les écrit avec `wri
 | `upload_image` | écriture | Envoie une image en base64 (png, jpg, gif, webp, avif, svg). Avec `insert_into`, la place directement dans une note, une présentation (`slide` = numéro de la diapo) ou un document `.html`, avec une légende facultative (`caption`). Sinon, renvoie le Markdown et le HTML à coller. |
 | `write_file` | écriture | Crée ou remplace un document, un tableur (formules acceptées), un fichier de code ou un `.txt`, avec `expected_version` pour ne rien écraser. |
 | `upload_file` | écriture | Dépose un fichier en base64 (docx, xlsx, pptx, pdf, modèles 3D `.glb` `.obj` `.stl`…). Ne remplace jamais : ajoute « (2) » au nom. |
+| `upload_chunk` | écriture | Envoie un gros fichier en plusieurs morceaux (texte ou base64), quand il est trop lourd pour un seul appel. Le morceau 1 renvoie `upload_id` ; le fichier est enregistré à l'arrivée du dernier. Un envoi non fini est oublié au bout d'1 h. |
 
 Une page web (`.html` complète avec ses scripts) s'écrit avec `write_file` : l'appli l'affiche en direct, isolée. Une note montre une page ou un modèle 3D avec `![[page.html]]` ou `![[robot.glb]]`.
 

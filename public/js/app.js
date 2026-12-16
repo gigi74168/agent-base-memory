@@ -548,6 +548,7 @@ async function renderLiveEditor(c, view) {
     h('span', { class: 'sep' }),
     tb('[[', T('Lien vers une note'), () => ed.wiki()),
     tb(ico('gallery', 'ic-s'), T('Ajouter une image'), () => file.click()),
+    tb(ico('grid', 'ic-s'), T('Insérer un tableau'), () => ed.table(), { 'data-act': 'table' }),
     file,
     h('span', { class: 'grow' }),
     editorSwitch('markdown'));

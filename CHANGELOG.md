@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.5.2] - 2026-12-16
+
+### Éditeurs
+- **Tableaux dans l'éditeur visuel des notes** : un tableau Markdown s'affiche en vrai tableau et se modifie case par case, comme un tableur (`Tab`, `Entrée`, ajouter ou supprimer des lignes et des colonnes, aligner). Un bouton de la barre d'outils insère un nouveau tableau. Le fichier garde un tableau Markdown aux colonnes alignées.
+- Les `\` d'échappement (comme `\~`) ne s'affichent plus dans l'éditeur visuel, sauf sur la ligne du curseur.
+
+### Agents IA
+- **Gros fichiers par le MCP** : nouvel outil `upload_chunk`. Un agent envoie une page, une note, un PDF ou un modèle 3D trop lourd pour un seul appel en plusieurs morceaux ; le fichier est enregistré à l'arrivée du dernier. Un envoi non fini est oublié au bout d'une heure.
+
 ## [0.5.1] - 2026-12-16
 
 ### Corrections
