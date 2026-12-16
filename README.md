@@ -66,6 +66,8 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 - **Éditeur visuel** : les titres, le gras et les cases à cocher s'affichent pendant que tu écris, sans perdre le Markdown. Ou le Markdown brut, au choix.
 - **Images** collées ou glissées, SVG, pages web et modèles 3D affichés directement dans une note (`![[robot.glb]]`).
 - **Explorateur de fichiers** en grand, comme sur un ordinateur : grandes icônes ou liste, tri, sélection multiple, glisser-déposer, clic droit.
+- **En direct** : ce que tu écris sur l'ordi apparaît tout de suite sur ton téléphone, et inversement. Pareil pour ce qu'écrivent tes agents.
+- **Partage par lien** d'une note, d'un fichier ou d'un dossier entier, en lecture seule ou en modification. La personne donne son nom et un code PIN à 4 chiffres que tu choisis ; le lien se bloque après 5 codes faux. Voir [docs/partage.md](docs/partage.md).
 
 ### Éditeurs intégrés
 - **Documents** façon traitement de texte et **pages web** en direct (isolées).
@@ -120,6 +122,7 @@ Sur téléphone :
 | Captures d'écran pour les agents | [captures.md](docs/captures.md) |
 | API REST | [api.md](docs/api.md) |
 | Éditeurs, explorateur, PDF, présentations | [editeurs.md](docs/editeurs.md) |
+| Partage par lien et modifications en direct | [partage.md](docs/partage.md) |
 | Toutes les options | [configuration.md](docs/configuration.md) |
 | Sécurité | [securite.md](docs/securite.md) |
 | Développement et tests | [developpement.md](docs/developpement.md) |
@@ -158,7 +161,7 @@ Sauvegarder la base = copier ce dossier. Les fichiers qui commencent par un poin
 
 ## In English
 
-**Agent Base Memory** is a self-hosted Markdown knowledge base shared between you and your AI agents. Your notes are plain `.md` files in one folder on your machine, with wikilinks, backlinks, tags and an interactive note graph. A built-in web app (English, French, Spanish, Italian, Russian) adds a visual Markdown editor, a file explorer, a spreadsheet, a document editor, Markdown slides, a PDF reader and editor, a 3D model viewer and Word/Excel/PowerPoint previews. Agents connect through an **MCP server** (OAuth sign-in for Claude, or tokens) or a **REST API**, and every change is signed in a git history. Login uses a password plus a 6-digit 2FA code. It ships as one small multi-arch Docker image (amd64, arm64) and runs on a NAS, a Raspberry Pi or any Linux server:
+**Agent Base Memory** is a self-hosted Markdown knowledge base shared between you and your AI agents. Your notes are plain `.md` files in one folder on your machine, with wikilinks, backlinks, tags and an interactive note graph. A built-in web app (English, French, Spanish, Italian, Russian) adds a visual Markdown editor, a file explorer, a spreadsheet, a document editor, Markdown slides, a PDF reader and editor, a 3D model viewer and Word/Excel/PowerPoint previews. Agents connect through an **MCP server** (OAuth sign-in for Claude, or tokens) or a **REST API**, and every change is signed in a git history. Edits show up live on your other devices, and you can share a note, a file or a folder by link, read-only or editable, protected by the visitor's name and a 4-digit PIN. Login uses a password plus a 6-digit 2FA code. It ships as one small multi-arch Docker image (amd64, arm64) and runs on a NAS, a Raspberry Pi or any Linux server:
 
 ```bash
 docker run -d --name agent-base-memory -p 3000:3000 -v "$PWD/data:/data" ghcr.io/gigi74168/agent-base-memory:latest

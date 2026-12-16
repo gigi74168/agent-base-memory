@@ -147,16 +147,35 @@ test('un agent modifie la note pendant que j\'écris : bandeau de conflit', asyn
   const created = await (await request.post('/api/v1/notes', { headers: { 'X-ABM': '1' }, data: { path: `${name}.md`, content: `# ${name}\n\nv1\n` } })).json();
   await page.goto(`/note/${encodeURIComponent(name)}.md`);
   if (!(await page.locator('textarea.editor').isVisible())) await page.getByRole('button', { name: /^Modifier/ }).click();
-  // l'agent écrit en premier
-  await request.put(`/api/v1/notes/${encodeURIComponent(name)}.md`, { headers: { 'X-ABM': '1' }, data: { content: `# ${name}\n\nversion agent\n`, expected_version: created.version } });
   const ed = page.locator('textarea.editor');
   await ed.click();
   await page.keyboard.press('Control+End');
+  // j'écris, et l'agent enregistre sa version avant mon enregistrement automatique
   await ed.pressSequentially(' ma version', { delay: 10 });
+  await request.put(`/api/v1/notes/${encodeURIComponent(name)}.md`, { headers: { 'X-ABM': '1' }, data: { content: `# ${name}\n\nversion agent\n`, expected_version: created.version } });
   await expect(page.locator('.conflict')).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: 'Garder la mienne' }).click();
   await expect(page.locator('#save-state')).toHaveText('Enregistré');
   const r = await (await request.get(`/api/v1/notes/${encodeURIComponent(name)}.md`)).json();
+  expect(r.content).toContain('ma version');
+});
+
+test('un agent modifie la note avant que j\'écrive : sa version arrive en direct, sans conflit', async ({ page, request }) => {
+  const name = `Direct ${uid()}`;
+  const created = await (await request.post('/api/v1/notes', { headers: { 'X-ABM': '1' }, data: { path: `${name}.md`, content: `# ${name}\n\nv1\n` } })).json();
+  await page.goto(`/note/${encodeURIComponent(name)}.md`);
+  if (!(await page.locator('textarea.editor').isVisible())) await page.getByRole('button', { name: /^Modifier/ }).click();
+  const ed = page.locator('textarea.editor');
+  await expect(page.locator('html[data-live="1"]')).toHaveCount(1);
+  await request.put(`/api/v1/notes/${encodeURIComponent(name)}.md`, { headers: { 'X-ABM': '1' }, data: { content: `# ${name}\n\nversion agent\n`, expected_version: created.version } });
+  await expect(ed).toHaveValue(/version agent/);
+  await ed.click();
+  await page.keyboard.press('Control+End');
+  await ed.pressSequentially(' ma version', { delay: 10 });
+  await expect(page.locator('#save-state')).toHaveText('Enregistré');
+  await expect(page.locator('.conflict')).toHaveCount(0);
+  const r = await (await request.get(`/api/v1/notes/${encodeURIComponent(name)}.md`)).json();
+  expect(r.content).toContain('version agent');
   expect(r.content).toContain('ma version');
 });
 

@@ -509,6 +509,18 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
     },
     focus: () => view.focus(),
     getContent: () => view.state.doc.toString(),
+    // Texte modifié sur un autre appareil : on ne remplace que la partie qui change, le curseur reste en place.
+    applyRemote(text) {
+      const cur = view.state.doc.toString();
+      if (cur === text) return;
+      let a = 0; const max = Math.min(cur.length, text.length);
+      while (a < max && cur[a] === text[a]) a++;
+      let b = 0;
+      while (b < max - a && cur[cur.length - 1 - b] === text[text.length - 1 - b]) b++;
+      silent = true;
+      view.dispatch({ changes: { from: a, to: cur.length - b, insert: text.slice(a, text.length - b) }, addToHistory: false });
+      silent = false;
+    },
     setContent(text) { silent = true; view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); silent = false; },
     destroy: () => view.destroy(),
   };

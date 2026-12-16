@@ -2,6 +2,17 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.6.0] - 2026-12-16
+
+### En direct
+- **Modifications en direct entre appareils** : ce que tu écris sur l'ordi apparaît tout seul sur le téléphone (et l'inverse), en lecture, dans l'éditeur visuel et dans le Markdown brut, sans faire sauter le curseur ni le défilement. La liste, la carte et l'explorateur suivent aussi. Les changements des agents IA et ceux faits dans le dossier arrivent de la même façon. Nouvelle adresse `GET /api/v1/events` (Server-Sent Events).
+
+### Partage par lien
+- **Partager…** dans le menu d'une note, d'un fichier ou d'un dossier : lien en **lecture seule** ou en **lecture et modification**, protégé par un **code PIN à 4 chiffres** que tu choisis.
+- La personne tape son nom et le code. Elle ne voit que ce que tu as partagé (un dossier : tout son contenu, sous-dossiers compris). Ses modifications arrivent chez toi en direct et sont signées à son nom dans l'historique.
+- Après **5 codes faux**, le lien se bloque. **Réglages › Partages** liste tes liens avec qui les a ouverts, et permet de les copier, changer le mode ou le code (ce qui déconnecte les personnes déjà entrées), débloquer et supprimer.
+- Nouvelle page [docs/partage.md](docs/partage.md).
+
 ## [0.5.4] - 2026-12-16
 
 ### Carte des notes
