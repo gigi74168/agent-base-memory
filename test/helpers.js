@@ -41,7 +41,7 @@ export async function startServer({ setup = true, env = {} } = {}) {
     set cookie(v) { cookie = v; },
     get secret() { return secret; },
     code: (offsetSteps = 0) => totp(secret, { time: Date.now() + offsetSteps * 30000 }),
-    async close() { await new Promise((r) => server.close(r)); ctx.close(); await fs.rm(dataDir, { recursive: true, force: true }); },
+    async close() { const closed = new Promise((r) => server.close(r)); ctx.close(); server.closeAllConnections?.(); await closed; await fs.rm(dataDir, { recursive: true, force: true }); },
   };
   if (setup) {
     const s = await req('POST', '/api/auth/setup', { body: { username: 'paul', password: 'motdepasse-solide', setupToken: 'setup-token-test' } });

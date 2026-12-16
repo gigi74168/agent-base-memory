@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import fssync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { analyzeNote } from './markdown.js';
 import {
   NOTE_EXT, IMAGE_TYPES, MIME_TO_EXT, cleanRelPath, notePath, resolveInside, baseName, dirName, slugifyFilename,
@@ -22,8 +23,12 @@ function relPosix(from, to) {
   return r || path.posix.basename(to);
 }
 
-export class NoteStore {
+// Émet « change » ({ changes: [{ path, kind, version?, deleted? }], author, revision }) à chaque modification vue :
+// par l'API, le MCP, l'appli ou directement dans le dossier de l'hôte (modification en direct sur les autres appareils).
+export class NoteStore extends EventEmitter {
   constructor(root, { git = null, attachmentsDir = 'attachments', maxImageBytes = 10 * 1024 * 1024, maxFileBytes = 25 * 1024 * 1024, log = console } = {}) {
+    super();
+    this.setMaxListeners(0);
     this.root = path.resolve(root);
     this.git = git;
     this.attachmentsDir = attachmentsDir;
@@ -49,6 +54,12 @@ export class NoteStore {
       this.watcher = fssync.watch(this.root, { recursive: true }, (_evt, file) => {
         if (file && String(file).split(path.sep).some((p) => p.startsWith('.'))) return;
         this.dirty = true;
+        // quelqu'un écoute les changements (appli ouverte) : on rescane vite pour le prévenir
+        if (this.listenerCount('change')) {
+          clearTimeout(this._watchTimer);
+          this._watchTimer = setTimeout(() => this.scan().catch(() => {}), 400);
+          this._watchTimer.unref?.();
+        }
       });
       this.watcher.on('error', () => { this.watcher = null; });
     } catch {
@@ -56,7 +67,7 @@ export class NoteStore {
     }
   }
 
-  close() { this.watcher?.close(); }
+  close() { this.watcher?.close(); clearTimeout(this._watchTimer); this.emit('closing'); }
 
   // ---------- index ----------
 
@@ -100,12 +111,23 @@ export class NoteStore {
       };
       await walk(this.root, '');
       for (const k of this.cache.keys()) if (!seenNotes.has(k)) this.cache.delete(k);
+      const changes = [];
+      if (this.lastScan) {
+        for (const [k, v] of seenNotes) if (this.notes.get(k) !== v && this.notes.get(k)?.version !== v.version) changes.push({ path: k, kind: 'note', version: v.version });
+        for (const k of this.notes.keys()) if (!seenNotes.has(k)) changes.push({ path: k, kind: 'note', deleted: true });
+        for (const [k, v] of seenFiles) { const o = this.files.get(k); if (!o || o.mtimeMs !== v.mtimeMs || o.size !== v.size) changes.push({ path: k, kind: 'file' }); }
+        for (const k of this.files.keys()) if (!seenFiles.has(k)) changes.push({ path: k, kind: 'file', deleted: true });
+      }
       const changed = seenNotes.size !== this.notes.size || [...seenNotes].some(([k, v]) => this.notes.get(k) !== v)
-        || seenFiles.size !== this.files.size;
+        || seenFiles.size !== this.files.size || changes.length > 0;
       this.notes = seenNotes;
       this.files = seenFiles;
       if (changed) { this.revision++; this._linkCache = null; }
       this.lastScan = Date.now();
+      if (changes.length) {
+        const author = this._author || null; this._author = null;
+        try { this.emit('change', { changes, author, revision: this.revision }); } catch (e) { this.log.warn?.(`change: ${e.message}`); }
+      }
     })().finally(() => { this._scanning = null; });
     return this._scanning;
   }
@@ -388,6 +410,7 @@ export class NoteStore {
 
   async afterWrite(message, author) {
     this.dirty = true;
+    this._author = author;
     await this.scan();
     if (this.git) await this.git.commitAll(message, author);
   }
@@ -533,6 +556,7 @@ export class NoteStore {
         }
       }
       await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+      this.emit('moved', { from, to });
       return { from, to, updatedLinks: updated };
     });
   }
@@ -743,6 +767,7 @@ export class NoteStore {
       await fs.mkdir(path.dirname(absTo), { recursive: true });
       await fs.rename(absFrom, absTo);
       await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+      this.emit('moved', { from, to });
       return { from, to };
     });
   }

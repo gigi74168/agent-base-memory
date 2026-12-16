@@ -4,6 +4,7 @@ import { badRequest, HttpError } from './errors.js';
 import { openapi } from './openapi.js';
 import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
+import { liveStream } from './live.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -53,6 +54,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     if (!renderer) return res.json({ enabled: false });
     res.json(/^(1|true|oui)$/i.test(String(req.query.check ?? '')) ? await renderer.check() : renderer.status());
   }));
+
+  // Modifications en direct (notes et fichiers) pour les autres appareils ouverts
+  r.get('/events', read, (req, res) => liveStream(req, res, store));
 
   r.get('/status', read, ah(async (_req, res) => res.json({ ok: true, ...(await store.stats()) })));
 

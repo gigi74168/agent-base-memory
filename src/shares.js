@@ -1,0 +1,234 @@
+// Partage par lien : un fichier ou un dossier, en lecture seule ou en lecture et modification.
+// La personne qui ouvre le lien donne son nom et le code PIN à 4 chiffres choisi par le propriétaire.
+// Le lien est bloqué après 5 PIN faux (le propriétaire le débloque dans Réglages → Partages).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { APP_DIR } from './store.js';
+import { hashPassword, verifyPassword, RateLimiter } from './auth.js';
+import { cleanRelPath, NOTE_EXT } from './paths.js';
+import { badRequest, notFound, HttpError } from './errors.js';
+
+export const SHARE_COOKIE_PREFIX = 'abm_share_';
+export const MAX_PIN_FAILS = 5;
+const SESSION_DAYS = 30;
+const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+export class ShareStore {
+  constructor(root, { store, log = console } = {}) {
+    this.file = path.join(root, APP_DIR, 'shares.json');
+    this.store = store;
+    this.log = log;
+    this.data = { version: 1, secret: null, shares: [] };
+    this.saving = Promise.resolve();
+    this.ipLimiter = new RateLimiter({ max: 20, windowMs: 15 * 60 * 1000 });
+  }
+
+  async init() {
+    await fs.mkdir(path.dirname(this.file), { recursive: true });
+    const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
+    if (raw) { try { this.data = { ...this.data, ...JSON.parse(raw) }; } catch { this.log.warn?.('shares.json illisible : partages ignorés'); } }
+    this.data.shares ||= [];
+    if (!this.data.secret) { this.data.secret = crypto.randomBytes(32).toString('base64'); await this.save(); }
+    this.store?.on?.('moved', ({ from, to }) => { this.followMove(from, to).catch(() => {}); });
+    return this;
+  }
+
+  save() {
+    const json = JSON.stringify(this.data, null, 2);
+    this.saving = this.saving.then(async () => {
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      await fs.writeFile(tmp, json, { mode: 0o600 });
+      await fs.rename(tmp, this.file);
+    });
+    return this.saving;
+  }
+
+  find(id) {
+    if (typeof id !== 'string' || !ID_RE.test(id)) return null;
+    return this.data.shares.find((s) => s.id === id) || null;
+  }
+
+  // ---------- côté propriétaire ----------
+
+  publicView(s) {
+    return {
+      id: s.id, path: s.path, type: s.type, mode: s.mode, createdAt: s.createdAt,
+      locked: !!s.locked, fails: s.fails || 0, lastUsed: s.lastUsed || null,
+      visitors: (s.visitors || []).slice(-20),
+    };
+  }
+
+  list() { return this.data.shares.map((s) => this.publicView(s)); }
+
+  async checkTarget(type, rawPath) {
+    await this.store.ensureFresh();
+    if (type === 'folder') {
+      const p = rawPath ? cleanRelPath(rawPath) : '';
+      const folders = await this.store.folders();
+      if (p && !folders.includes(p)) throw notFound(`Dossier introuvable : ${p}`, 'folder_not_found');
+      return p;
+    }
+    const p = cleanRelPath(rawPath);
+    if (!this.store.notes.has(p) && !this.store.files.has(p)) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
+    return p;
+  }
+
+  async create({ path: rawPath, type = 'file', mode = 'read', pin } = {}) {
+    if (!['file', 'folder'].includes(type)) throw badRequest('type : file ou folder');
+    if (!['read', 'edit'].includes(mode)) throw badRequest('mode : read ou edit');
+    if (!/^\d{4}$/.test(String(pin ?? ''))) throw badRequest('Le code PIN doit faire 4 chiffres.', 'bad_pin');
+    const p = await this.checkTarget(type, rawPath);
+    const s = {
+      id: crypto.randomBytes(18).toString('base64url'),
+      path: p, type, mode,
+      pinHash: await hashPassword(String(pin)),
+      gen: 1, fails: 0, locked: false,
+      createdAt: new Date().toISOString(), lastUsed: null, visitors: [],
+    };
+    this.data.shares.push(s);
+    await this.save();
+    return this.publicView(s);
+  }
+
+  async update(id, { mode, pin, unlock } = {}) {
+    const s = this.find(id);
+    if (!s) throw notFound('Partage introuvable', 'share_not_found');
+    if (mode != null) {
+      if (!['read', 'edit'].includes(mode)) throw badRequest('mode : read ou edit');
+      s.mode = mode;
+    }
+    if (pin != null) {
+      if (!/^\d{4}$/.test(String(pin))) throw badRequest('Le code PIN doit faire 4 chiffres.', 'bad_pin');
+      s.pinHash = await hashPassword(String(pin));
+      s.gen = (s.gen || 1) + 1; // les personnes déjà entrées doivent retaper le nouveau PIN
+      s.fails = 0; s.locked = false;
+    }
+    if (unlock) { s.fails = 0; s.locked = false; }
+    await this.save();
+    return this.publicView(s);
+  }
+
+  async remove(id) {
+    const i = this.data.shares.findIndex((s) => s.id === id);
+    if (i < 0) throw notFound('Partage introuvable', 'share_not_found');
+    this.data.shares.splice(i, 1);
+    await this.save();
+    return { id, deleted: true };
+  }
+
+  // Un fichier ou dossier déplacé : le partage le suit. Supprimé : le partage reste mais ne montre plus rien.
+  async followMove(from, to) {
+    let changed = false;
+    for (const s of this.data.shares) {
+      if (s.type === 'file' && s.path === from) { s.path = to; changed = true; }
+      else if (s.type === 'folder' && from && (s.path === from || s.path.startsWith(`${from}/`))) { s.path = to + s.path.slice(from.length); changed = true; }
+    }
+    if (changed) await this.save();
+  }
+
+  // ---------- côté visiteur ----------
+
+  info(id) {
+    const s = this.find(id);
+    if (!s) throw notFound('Ce lien de partage n\'existe pas ou a été supprimé.', 'share_not_found');
+    const name = s.type === 'folder' ? (s.path.split('/').pop() || 'Mémoire') : s.path.split('/').pop().replace(/\.md$/i, '');
+    return { type: s.type, mode: s.mode, name, locked: !!s.locked };
+  }
+
+  async login(id, { name, pin } = {}, ip = '') {
+    const s = this.find(id);
+    if (!s) throw notFound('Ce lien de partage n\'existe pas ou a été supprimé.', 'share_not_found');
+    if (s.locked) throw new HttpError(423, 'share_locked', 'Ce lien est bloqué après trop de codes faux. Demande à la personne qui l\'a partagé de le débloquer.');
+    const who = cleanName(name);
+    if (!who) throw badRequest('Indique ton nom.', 'name_required');
+    if (!/^\d{4}$/.test(String(pin ?? ''))) throw badRequest('Le code PIN fait 4 chiffres.', 'bad_pin');
+    this.ipLimiter.check(ip);
+    const ok = await verifyPassword(String(pin), s.pinHash);
+    if (!ok) {
+      this.ipLimiter.fail(ip);
+      s.fails = (s.fails || 0) + 1;
+      if (s.fails >= MAX_PIN_FAILS) s.locked = true;
+      await this.save();
+      if (s.locked) throw new HttpError(423, 'share_locked', 'Code faux. Ce lien est maintenant bloqué : demande à la personne qui l\'a partagé de le débloquer.');
+      throw new HttpError(401, 'bad_pin', `Code PIN faux. Encore ${MAX_PIN_FAILS - s.fails} essai(s) avant le blocage du lien.`, { left: MAX_PIN_FAILS - s.fails });
+    }
+    s.fails = 0;
+    s.lastUsed = new Date().toISOString();
+    s.visitors = [...(s.visitors || []).filter((v) => v.name !== who), { name: who, at: s.lastUsed }].slice(-50);
+    await this.save();
+    const exp = Date.now() + SESSION_DAYS * 86400000;
+    return { token: this.sign({ i: s.id, n: who, g: s.gen || 1, e: exp }), expires: new Date(exp), name: who };
+  }
+
+  sign(obj) {
+    const payload = Buffer.from(JSON.stringify(obj)).toString('base64url');
+    const sig = crypto.createHmac('sha256', this.data.secret).update(payload).digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  // Cookie du visiteur -> { share, name } ou null.
+  verify(id, token) {
+    const s = this.find(id);
+    if (!s || s.locked || typeof token !== 'string') return null;
+    const [payload, sig] = token.split('.');
+    if (!payload || !sig) return null;
+    const expected = crypto.createHmac('sha256', this.data.secret).update(payload).digest('base64url');
+    if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+    try {
+      const p = JSON.parse(Buffer.from(payload, 'base64url').toString());
+      if (p.i !== s.id || p.g !== (s.gen || 1) || p.e < Date.now()) return null;
+      return { share: s, name: p.n };
+    } catch { return null; }
+  }
+
+  // ---------- chemins vus par le visiteur (relatifs au partage, jamais le reste de la mémoire) ----------
+
+  // Chemin relatif au partage -> chemin dans la mémoire, ou erreur s'il sort du partage.
+  toVault(s, rel) {
+    if (s.type === 'file') {
+      if (rel && rel !== s.path.split('/').pop()) throw notFound('Hors du partage', 'outside_share');
+      return s.path;
+    }
+    const r = cleanRelPath(rel);
+    return s.path ? `${s.path}/${r}` : r;
+  }
+
+  // Chemin de la mémoire -> chemin relatif au partage, ou null s'il n'en fait pas partie.
+  toShare(s, vaultPath) {
+    if (s.type === 'file') return vaultPath === s.path ? s.path.split('/').pop() : null;
+    if (!s.path) return vaultPath;
+    return vaultPath.startsWith(`${s.path}/`) ? vaultPath.slice(s.path.length + 1) : null;
+  }
+
+  // Ce que contient le partage : notes et fichiers, chemins relatifs.
+  async items(s) {
+    await this.store.ensureFresh();
+    const out = [];
+    for (const [p, m] of this.store.notes) {
+      const rel = this.toShare(s, p); if (rel == null) continue;
+      out.push({ path: rel, kind: /\.slides\.md$/i.test(p) ? 'slides' : 'note', title: m.title, size: m.size, mtime: m.mtime });
+    }
+    for (const [p, f] of this.store.files) {
+      const rel = this.toShare(s, p); if (rel == null) continue;
+      const meta = this.store.fileMeta(p, f);
+      out.push({ path: rel, kind: meta.kind, title: meta.name, size: f.size, mtime: meta.mtime });
+    }
+    return out.sort((a, b) => a.path.localeCompare(b.path, 'fr'));
+  }
+
+  // Une image que montre une note du partage peut être rangée ailleurs (dossier des pièces jointes) :
+  // on la sert seulement si une note du partage la cite.
+  async citedOutside(s, vaultPath) {
+    for (const [p, m] of this.store.notes) {
+      if (this.toShare(s, p) == null) continue;
+      if ((m.rawLinks || []).some((l) => this.store.resolveLink(l.target, p) === vaultPath)) return true;
+      if (m._text && m._text.includes(vaultPath)) return true;
+    }
+    return false;
+  }
+
+  isNotePath(p) { return p.toLowerCase().endsWith(NOTE_EXT); }
+}

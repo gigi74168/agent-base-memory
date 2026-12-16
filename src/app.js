@@ -13,6 +13,8 @@ import { mcpHandler } from './mcp.js';
 import { oauthRouter, baseUrl } from './oauth.js';
 import { HttpError } from './errors.js';
 import { Tunnel } from './tunnel.js';
+import { ShareStore } from './shares.js';
+import { sharesOwnerRouter, sharePublicRouter } from './share-api.js';
 import { APP_DIR } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,6 +38,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   await git.init();
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
   const stopAuthWatch = auth.watch();
+  const shares = await new ShareStore(config.dataDir, { store, log }).init();
   const tunnel = new Tunnel({ appDir: path.join(config.dataDir, APP_DIR), ...tunnelOpts });
   await tunnel.init();
   const renderer = new Renderer({ url: config.renderUrl, appUrl: config.renderAppUrl, auth, log });
@@ -127,6 +130,10 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.use('/api/auth', authR);
 
   // ---------- API REST ----------
+  // ---------- partage par lien ----------
+  app.use('/api/v1/shares', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, sharesOwnerRouter({ shares }));
+  app.use('/api/share', sharePublicRouter({ shares, store, config }));
+
   app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
@@ -227,6 +234,11 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' }).sendFile(path.join(PUBLIC, 'index.html'));
   });
 
+  // Page du partage par lien (pas de connexion du propriétaire : nom + code PIN)
+  app.get('/s/:id', (_req, res) => {
+    res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' }).sendFile(path.join(PUBLIC, 'share.html'));
+  });
+
   // ---------- erreurs ----------
   app.use((err, req, res, _next) => {
     const status = err.status || err.statusCode || 500;
@@ -239,5 +251,5 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.status(status).json(body);
   });
 
-  return { app, store, auth, git, tunnel, updates, renderer, close: () => { clearInterval(timer); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
+  return { app, store, auth, shares, git, tunnel, updates, renderer, close: () => { clearInterval(timer); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
 }
