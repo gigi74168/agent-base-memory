@@ -246,6 +246,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
     const body = { error: err.code || (status === 400 ? 'bad_request' : 'error'), message: status >= 500 ? 'Erreur interne' : err.message };
     if (err.currentVersion !== undefined) body.currentVersion = err.currentVersion;
+    if (err.left !== undefined) body.left = err.left;
     if (err.type === 'entity.too.large') { body.error = 'too_large'; body.message = 'Requête trop volumineuse.'; }
     if (err.type === 'entity.parse.failed') { body.error = 'bad_json'; body.message = 'JSON invalide.'; }
     res.status(status).json(body);

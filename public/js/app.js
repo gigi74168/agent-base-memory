@@ -5,6 +5,7 @@ import { startTour } from './tour.js';
 import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as foldersApi } from './api.js';
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
+import { shareModal, sharesSection } from './shares-ui.js';
 
 // ---------- petits outils ----------
 import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
@@ -193,6 +194,7 @@ async function startApp() {
   state.revision = st?.revision ?? null;
   clearInterval(state.poll);
   state.poll = setInterval(pollStatus, 5000);
+  startLive();
   route();
   checkUpdate();
   clearInterval(state.updPoll);
@@ -267,13 +269,16 @@ function installSwipe(app) {
   }, { passive: true });
 }
 function handleAuthError(e) {
-  if (e instanceof ApiError && e.status === 401) { clearInterval(state.poll); renderLogin(); return true; }
+  if (e instanceof ApiError && e.status === 401) { clearInterval(state.poll); state.es?.close(); state.es = null; renderLogin(); return true; }
   toast(T(e.message || 'Erreur'), { err: true });
   return false;
 }
 
-async function pollStatus() {
+async function pollStatus({ force = false } = {}) {
   if (document.hidden) return;
+  // avec le flux en direct, le sondage n'est plus qu'un filet de sécurité
+  if (!force && state.liveOn && Date.now() - (state.lastPoll || 0) < 30000) return;
+  state.lastPoll = Date.now();
   let st;
   try { st = await api('GET', '/api/v1/status'); } catch (e) { if (e.status === 401) handleAuthError(e); return; }
   if (st.revision === state.revision) return;
@@ -284,15 +289,50 @@ async function pollStatus() {
   if (c && !c.dirty && !c.saving) {
     try {
       const fresh = await notesApi.get(c.path);
-      if (fresh.version !== c.version) {
-        if (c.mode === 'edit' && document.activeElement?.classList.contains('editor')) {
-          showConflict(fresh, T('Cette note a été modifiée ailleurs (agent ou disque).'));
-        } else { c.data = fresh; c.content = fresh.content; c.version = fresh.version; renderNoteBody(); renderRightPanel(); }
-      }
+      if (fresh.version !== c.version && state.current === c && !c.dirty) applyFresh(c, fresh);
     } catch (e) { if (e.status === 404) { toast(T('La note a été supprimée ou déplacée.')); go('/'); } }
+  } else if (c?.dirty) {
+    // modifiée ici ET ailleurs : la sauvegarde montrera le choix (garder la mienne / prendre la leur)
   } else if (state.route === 'graph') loadGraphData();
   else if (state.route === 'home') showHome();
 }
+// Une note ouverte a changé sur un autre appareil (ou par un agent) : on l'affiche tout de suite.
+function applyFresh(c, fresh) {
+  c.data = fresh; c.content = fresh.content; c.version = fresh.version;
+  const view = $('#note-view');
+  if (c.mode === 'edit' && !isSlides(c.path)) {
+    if (c.live?.applyRemote && c.live.view?.dom?.isConnected) { c.live.applyRemote(fresh.content); renderRightPanel(); return liveFlash(); }
+    const ta = view?.querySelector('textarea.editor');
+    if (ta) {
+      const cur = ta.value; const text = fresh.content;
+      let a = 0; const max = Math.min(cur.length, text.length);
+      while (a < max && cur[a] === text[a]) a++;
+      let b = 0;
+      while (b < max - a && cur[cur.length - 1 - b] === text[text.length - 1 - b]) b++;
+      ta.setRangeText(text.slice(a, text.length - b), a, cur.length - b, 'preserve');
+      renderRightPanel(); return liveFlash();
+    }
+  }
+  const top = view?.scrollTop || 0;
+  renderNoteBody(); renderRightPanel();
+  if (view) view.scrollTop = top;
+  liveFlash();
+}
+function liveFlash() { setSaveState(T('Mis à jour en direct'), 'live'); }
+
+// Flux en direct : le serveur prévient dès qu'une note ou un fichier change (autre appareil, agent, disque).
+function startLive() {
+  state.es?.close();
+  state.liveOn = false;
+  if (!window.EventSource) return;
+  const es = new EventSource('/api/v1/events');
+  state.es = es;
+  es.addEventListener('hello', () => { state.liveOn = true; document.documentElement.dataset.live = '1'; });
+  es.addEventListener('change', () => liveRefresh());
+  es.onerror = () => { state.liveOn = false; delete document.documentElement.dataset.live; };
+}
+const liveRefresh = debounce(() => pollStatus({ force: true }), 120);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.es) pollStatus({ force: true }); });
 
 // ---------- arbre des fichiers ----------
 function buildTree() {
@@ -825,6 +865,7 @@ function noteMenu(anchor) {
     h('div', { class: 'palette-list' },
       menuItem('pen', T('Renommer ou déplacer'), () => { close(); moveNoteModal(c.path); }),
       menuItem('copy', T('Copier le lien [[…]]'), () => { navigator.clipboard?.writeText(`[[${stripMd(c.data.name)}]]`); toast(T('Lien copié')); close(); }),
+      menuItem('users', T('Partager…'), () => { close(); shareModal(c.path, 'file', { modal }); }),
       menuItem('clock', T('Historique des versions'), () => { close(); historyModal(c.path); }),
       menuItem('compass', T('Voir dans le graphe'), () => { close(); go(`/graph?center=${encodeURIComponent(c.path)}`); }),
       menuItem('download', T('Télécharger le .md'), () => { close(); downloadText(c.data.name, c.content); }),
@@ -1071,6 +1112,7 @@ function itemMenuItems(path) {
     { label: T('Renommer ou déplacer'), icon: 'pen', run: () => (isNote ? moveNoteModal(path) : moveFileModal(path)) },
     { label: T('Dupliquer'), icon: 'copy', run: () => duplicatePath(path) },
     { label: T('Copier le lien [[…]]'), icon: 'link', run: () => { navigator.clipboard?.writeText(`[[${isNote ? stripMd(name) : name}]]`); toast(T('Lien copié')); } },
+    { label: T('Partager…'), icon: 'users', run: () => shareModal(path, 'file', { modal }) },
     { label: T('Télécharger'), icon: 'download', run: () => downloadPath(path) },
     isNote || TEXT_KINDS.has(kind) ? { label: T('Historique des versions'), icon: 'clock', run: () => historyModal(path, isNote ? notesApi.history : filesApi.history) } : null,
     isNote ? { label: T('Voir dans le graphe'), icon: 'compass', run: () => go(`/graph?center=${encodeURIComponent(path)}`) } : null,
@@ -1090,6 +1132,7 @@ function folderMenuItems(dir) {
     { label: T('Nouvelle présentation ici'), icon: KINDS.slides.icon, run: () => newFileModal('slides', dir) },
     { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(dir) },
     '-',
+    dir ? { label: T('Partager…'), icon: 'users', run: () => shareModal(dir, 'folder', { modal }) } : null,
     { label: T('Copier le chemin du dossier'), icon: 'copy', run: () => { navigator.clipboard?.writeText(dir); toast(T('Chemin copié')); } },
     dir ? { label: T('Supprimer le dossier'), icon: 'trash', danger: true, run: () => deleteFolderModal(dir) } : null,
   ];
@@ -1844,6 +1887,7 @@ const SETTINGS = [
   { id: 'memoire', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base') },
   { id: 'internet', icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare') },
   { id: 'agents', icon: 'sparkles', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran') },
+  { id: 'partages', icon: 'users', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes') },
   { id: 'securite', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés') },
   { id: 'apropos', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide') },
 ];
@@ -1959,6 +2003,7 @@ function settingsSection(id) {
       h('h2', { text: T('Captures d\'écran') }), renderPanel(),
     ];
   }
+  if (id === 'partages') return sharesSection({ modal, handleAuthError, openPath });
   if (id === 'securite') {
     const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: h('input', { class: 'input', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', id: 'pw-code' }) };
     const pwErr = errBox();
@@ -2028,7 +2073,7 @@ function versionBox() {
 }
 async function logout() {
   await api('POST', '/api/auth/logout').catch(() => {});
-  clearInterval(state.poll);
+  clearInterval(state.poll); state.es?.close();
   location.href = '/';
 }
 

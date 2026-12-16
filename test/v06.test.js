@@ -77,7 +77,7 @@ test('partage : création, PIN faux puis bon, lecture limitée au dossier, bloca
     assert.equal((await vreq('GET', `/api/share/${id}/items`)).status, 401);
     const bad = await vreq('POST', `/api/share/${id}/login`, { name: 'Camille', pin: '0000' });
     assert.equal(bad.status, 401);
-    assert.equal(bad.json.details?.left ?? bad.json.left ?? 4, 4);
+    assert.equal(bad.json.left, 4);
     const ok = await vreq('POST', `/api/share/${id}/login`, { name: 'Camille', pin: '4821' });
     assert.equal(ok.status, 200, ok.text);
     const items = (await vreq('GET', `/api/share/${id}/items`)).json.items.map((x) => x.path);

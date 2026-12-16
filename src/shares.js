@@ -219,16 +219,5 @@ export class ShareStore {
     return out.sort((a, b) => a.path.localeCompare(b.path, 'fr'));
   }
 
-  // Une image que montre une note du partage peut être rangée ailleurs (dossier des pièces jointes) :
-  // on la sert seulement si une note du partage la cite.
-  async citedOutside(s, vaultPath) {
-    for (const [p, m] of this.store.notes) {
-      if (this.toShare(s, p) == null) continue;
-      if ((m.rawLinks || []).some((l) => this.store.resolveLink(l.target, p) === vaultPath)) return true;
-      if (m._text && m._text.includes(vaultPath)) return true;
-    }
-    return false;
-  }
-
   isNotePath(p) { return p.toLowerCase().endsWith(NOTE_EXT); }
 }

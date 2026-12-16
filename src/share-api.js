@@ -2,6 +2,7 @@
 // - /api/v1/shares : le propriétaire crée, modifie, débloque et supprime ses liens (session du propriétaire).
 // - /api/share/:id/... : la personne qui a le lien (après son nom et le code PIN) lit, et modifie si le lien le permet.
 //   Elle ne voit que le fichier ou le dossier partagé, avec des chemins relatifs : jamais le reste de la mémoire.
+import path from 'node:path';
 import express from 'express';
 import { requireScope } from './api.js';
 import { SHARE_COOKIE_PREFIX } from './shares.js';
@@ -111,15 +112,23 @@ export function sharePublicRouter({ shares, store, config }) {
     res.json({ path: shares.toShare(s, vp), version: out.version });
   }));
 
-  // Fichier brut (images, PDF, téléchargement). Une image rangée hors du partage passe si une note du partage la cite.
+  // Fichier brut (images, PDF, téléchargement).
+  // ?note=…&link=… : image écrite dans une note du partage, résolue ici (elle peut être rangée hors du partage,
+  // dans le dossier des pièces jointes) ; servie seulement si la note la cite.
   r.get('/:id/raw', need, ah(async (req, res) => {
     const s = req.visitor.share;
     const raw = typeof req.query.path === 'string' ? req.query.path : '';
     let vp;
-    if (req.query.from === 'vault') {
-      // lien d'image écrit dans la note (chemin de la mémoire)
-      vp = raw.replace(/^\/+/, '');
-      if (shares.toShare(s, vp) == null && !(await shares.citedOutside(s, vp))) throw notFound('Fichier introuvable', 'file_not_found');
+    if (typeof req.query.link === 'string') {
+      const noteVp = shares.toVault(s, typeof req.query.note === 'string' ? req.query.note : '');
+      await store.ensureFresh();
+      if (!store.notes.has(noteVp)) throw notFound('Note introuvable', 'note_not_found');
+      const link = req.query.link.replace(/^\.\//, '');
+      vp = store.resolveLink(link, noteVp) || path.posix.normalize(path.posix.join(path.posix.dirname(noteVp), link)).replace(/^(\.\.\/|\/)+/, '');
+      if (!store.files.has(vp)) throw notFound('Fichier introuvable', 'file_not_found');
+      const text = store.notes.get(noteVp)?._text || '';
+      const cited = text.includes(link) || text.includes(encodeURI(link));
+      if (shares.toShare(s, vp) == null && !cited) throw notFound('Fichier introuvable', 'file_not_found');
     } else {
       vp = shares.toVault(s, raw);
     }
