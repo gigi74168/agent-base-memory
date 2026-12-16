@@ -30,18 +30,11 @@ Rien à construire ni à copier sur la machine : Docker télécharge l'image `gh
 
 | Étiquette | Ce que c'est |
 |---|---|
-| `latest` | La dernière version stable (créée à chaque version GitHub sans « -beta »). |
-| `edge` | La dernière version de la branche `main`, mise à jour à chaque fusion. Contient les nouveautés en test. |
-| `0.2.1`, `0.1.0`… | Une version précise, qui ne bouge plus. |
+| `latest` | Conseillé. La dernière version testée : mise à jour à chaque version GitHub et à chaque fusion sur `main` (seulement si tous les tests passent). |
+| `edge` | Même chose que `latest`, gardé pour les anciens fichiers. |
+| `0.3.0`, `0.3`… | Une version précise (`0.3.0`) ou ses correctifs seulement (`0.3`), dès qu'elle est publiée sur GitHub. |
 
-> `latest` n'existe qu'à partir de la première version GitHub (v0.1.0). En attendant, mets `edge`.
-
-**Image publique ou privée.** Le dépôt est privé, mais l'image peut être publique : GitHub → ton profil → **Packages → agent-base-memory → Package settings → Change visibility → Public**. Tout le monde peut alors télécharger l'appli (jamais tes notes, qui restent sur ta machine). Si tu la laisses privée, la machine doit se connecter une fois :
-
-```bash
-# jeton GitHub « classic » avec seulement read:packages
-docker login ghcr.io -u gigi74168
-```
+**Image publique.** Aucun compte GitHub, aucun `docker login` : n'importe quelle machine peut télécharger l'appli. Tes notes, elles, ne quittent jamais ta machine.
 
 <a id="nas-ugreen-ugos-pro"></a>
 ## 2. NAS UGREEN (UGOS Pro)
@@ -140,7 +133,7 @@ docker compose pull && docker compose up -d
 
 Sur UGREEN : *Docker → Projet → agent-base-memory → Recréer* (avec « télécharger l'image »). Sur ZimaOS : *Paramètres de l'appli → Mettre à jour*.
 
-Pour rester sur une version précise, remplace `latest` par `0.1` (correctifs seulement) ou `0.1.0`.
+Pour rester sur une version précise, remplace `latest` par `0.3` (correctifs seulement) ou `0.3.0`.
 
 **Sauvegarder** : copie le dossier des données (par exemple avec Hyper Backup / la sauvegarde du NAS). Il contient tout, historique compris. Le fichier `.agent-base-memory/auth.json` contient ton compte et les jetons (hachés) : garde la sauvegarde en lieu sûr.
 
@@ -148,8 +141,8 @@ Pour rester sur une version précise, remplace `latest` par `0.1` (correctifs se
 
 | Problème | Solution |
 |---|---|
-| `denied` ou `unauthorized` au téléchargement de l'image | L'image est encore privée : rends-la publique ou fais `docker login ghcr.io` (section 1). |
-| `manifest unknown` ou `not found` | L'étiquette n'existe pas encore (par exemple `latest` avant la première version) : mets `edge`. |
+| `denied` ou `unauthorized` au téléchargement de l'image | Vérifie l'adresse exacte : `ghcr.io/gigi74168/agent-base-memory`. Si un ancien `docker login ghcr.io` traîne avec un jeton expiré, fais `docker logout ghcr.io` puis réessaie. |
+| `manifest unknown` ou `not found` | L'étiquette n'existe pas (faute de frappe, ou numéro de version pas encore publié) : remets `latest`. |
 | `permission denied` sur `/data` dans les logs | Mets le bon PUID/PGID, ou donne le dossier à ton utilisateur : `sudo chown -R 1000:1000 donnees`. |
 | Code 2FA toujours refusé | Vérifie l'heure du NAS et du téléphone (synchro automatique). |
 | Mot de passe ou téléphone perdu | `docker exec -it agent-base-memory abm reset-account` puis redémarre le conteneur : un nouveau code d'installation s'affiche. Les notes et les jetons sont gardés. |

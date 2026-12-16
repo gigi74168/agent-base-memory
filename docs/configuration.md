@@ -6,7 +6,7 @@ Tout se règle par variables d'environnement (dans `docker-compose.yml` ou `.env
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `VERSION` | `latest` | Étiquette de l'image dans `docker-compose.yml` : `latest`, `edge` ou un numéro (voir [installation](installation-nas.md#image)). |
+| `VERSION` | `latest` | Étiquette de l'image dans `docker-compose.yml` : `latest` ou un numéro comme `0.3.0` (voir [installation](installation-nas.md#image)). |
 | `PUID` / `PGID` | `1000` / `1000` | Utilisateur et groupe qui possèdent les fichiers dans le dossier des données (commande `id` sur la machine). |
 | `TZ` | `UTC` | Fuseau horaire (dates de l'historique). |
 | `UMASK` | `002` | Droits des nouveaux fichiers (`002` : ton groupe peut aussi écrire ; `022` : toi seul). |

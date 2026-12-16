@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
+### Installation
+- L'image `latest` suit maintenant `main` (après les tests) : le fichier compose de départ marche sans attendre une version GitHub.
+- Tutoriels mis à jour pour l'image publique : plus de `docker login`, dépannage `unauthorized` revu.
+
 ## [0.3.0] - 2026-12-16
 
 ### Premier lancement guidé

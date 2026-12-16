@@ -87,7 +87,7 @@ docker compose logs memory     # affiche le code d'installation
 
 Ouvre `http://IP-DE-TA-MACHINE:3000`, entre le code d'installation, choisis ton identifiant et ton mot de passe, puis scanne le QR code avec ton appli 2FA (Google Authenticator, Aegis, 2FAS, Bitwarden…).
 
-> L'étiquette `latest` arrive avec la première version GitHub. Avant, ou pour avoir les dernières nouveautés, mets `edge` à la fin de la ligne `image:`. Si l'image est privée, voir [installation sur NAS](docs/installation-nas.md#image).
+> Pas besoin de compte GitHub ni de `docker login` : l'image est publique. `latest` est la dernière version testée ; pour figer une version, remplace `latest` par un numéro comme `0.3.0` ([détails](docs/installation-nas.md#image)).
 
 Guides détaillés :
 
@@ -133,9 +133,9 @@ donnees/
 
 ## Versions
 
-Chaque version a son tag git, sa page de version GitHub, son image Docker (`ghcr.io/gigi74168/agent-base-memory:0.1.0`, `:0.1`, `:latest`) et sa ligne dans le [CHANGELOG](CHANGELOG.md). L'image `:edge` suit la branche `main`.
+Chaque version a son tag git, sa page de version GitHub, son image Docker (`ghcr.io/gigi74168/agent-base-memory:0.1.0`, `:0.1`, `:latest`) et sa ligne dans le [CHANGELOG](CHANGELOG.md). Les images `:latest` et `:edge` suivent aussi la branche `main`, une fois les tests passés.
 
-La version 0.3.0 ajoute le premier lancement guidé, les structures de mémoire, les 5 langues et le réglage du tunnel Cloudflare dans l'appli. Elle devient `:latest` une fois publiée. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
+La version 0.3.0 ajoute le premier lancement guidé, les structures de mémoire, les 5 langues et le réglage du tunnel Cloudflare dans l'appli. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
 
 ## Licence
 

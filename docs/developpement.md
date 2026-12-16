@@ -37,7 +37,9 @@ Les tests navigateur tournent **à chaque push et chaque pull request** (GitHub 
 2. Pousser sur `main`, attendre que les tests soient verts.
 3. Créer le tag `vX.Y.Z` et la version GitHub. Le workflow publie l'image `ghcr.io/gigi74168/agent-base-memory` en `X.Y.Z`, `X.Y` et `latest`, pour amd64 et arm64.
 
-L'image `edge` suit `main` à chaque push.
+Les images `latest` et `edge` suivent aussi `main` à chaque push (le workflow ne publie qu'après les tests de l'image).
+
+**Visibilité de l'image.** Rendre le dépôt public ne rend pas l'image publique : sur GitHub, le paquet garde sa propre visibilité. À faire une fois par le propriétaire : profil GitHub → **Packages → agent-base-memory → Package settings → Danger Zone → Change visibility → Public**. Test sans compte : `docker logout ghcr.io && docker pull ghcr.io/gigi74168/agent-base-memory:latest`.
 
 ## Règles du projet
 
