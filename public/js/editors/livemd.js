@@ -3,13 +3,14 @@
 // réapparaissent seulement sur la ligne où se trouve le curseur. Le fichier reste du Markdown pur.
 import { T } from '../i18n.js';
 import { loadVendor } from './common.js';
+import { parseTable, serializeTable, cellToMd, mdToCell } from './mdtable.js';
 
 const IMG_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
 
 export async function liveMarkdownEditor(mount, { content, path, resolve, notes = () => [], onChange, onImageFiles, onOpenLink, onSave, placeholder: ph }) {
   const V = await loadVendor();
-  const { EditorView, EditorState, Decoration, WidgetType, ViewPlugin, syntaxTree, keymap, history, historyKeymap, defaultKeymap, markdown, markdownLanguage, markdownKeymap, autocompletion, completionKeymap, searchKeymap, highlightSelectionMatches, drawSelection, placeholder } = V;
+  const { EditorView, EditorState, Decoration, WidgetType, ViewPlugin, syntaxTree, keymap, history, historyKeymap, defaultKeymap, markdown, markdownLanguage, markdownKeymap, autocompletion, completionKeymap, searchKeymap, highlightSelectionMatches, drawSelection, placeholder, StateField, StateEffect, ensureSyntaxTree } = V;
 
   class Bullet extends WidgetType {
     eq() { return true; }
@@ -53,6 +54,198 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
     const p = resolve?.(decodeURI(target.replace(/^\.\//, '')), path) || resolve?.(target, path);
     return p ? `/files/${enc(p)}` : null;
   };
+
+  // ---- Tableaux : modifiés comme dans un tableur, le fichier garde un tableau Markdown ----
+  const rawTable = StateEffect.define(); // début du tableau à montrer en Markdown brut (ou null)
+  let pendingFocus = null; // { from, r, c, caret } : cellule à reprendre après une réécriture
+  const tableRanges = (state) => {
+    const tree = ensureSyntaxTree?.(state, state.doc.length, 80) || syntaxTree(state);
+    const out = [];
+    tree.iterate({
+      enter: (n) => {
+        if (n.name !== 'Table') return n.name === 'Document' ? undefined : n.name !== 'FencedCode' && n.name !== 'CodeBlock' && n.name !== 'HTMLBlock' ? undefined : false;
+        if (n.node.parent?.name === 'Document') out.push([state.doc.lineAt(n.from).from, state.doc.lineAt(n.to).to]);
+        return false;
+      },
+    });
+    return out;
+  };
+  const caretIn = (el) => (document.activeElement === el ? el.selectionStart : null);
+  const placeCaret = (el, at) => {
+    el.focus({ preventScroll: false });
+    // 'all' : toute la cellule est sélectionnée, comme dans un tableur (on tape, ça remplace)
+    if (at === 'all') { try { el.select(); } catch { /* rien */ } return; }
+    const n = at == null ? el.value.length : Math.min(at, el.value.length);
+    try { el.setSelectionRange(n, n); } catch { /* rien */ }
+  };
+  const grow = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; };
+
+  class TableWidget extends WidgetType {
+    constructor(src) { super(); this.src = src; }
+    eq(o) { return o.src === this.src; }
+    ignoreEvent() { return true; }
+    toDOM(view) {
+      const model = parseTable(this.src) || { rows: [['']], aligns: ['none'] };
+      const box = document.createElement('div');
+      box.className = 'cm-lv-tablebox';
+      const scroll = document.createElement('div'); scroll.className = 'cm-lv-tablescroll';
+      const table = document.createElement('table'); table.className = 'cm-lv-tbl';
+      let last = { r: 1 < model.rows.length ? 1 : 0, c: 0 };
+      let timer = null;
+      const cells = [];
+      const colChars = model.rows[0].map((_, c) => Math.max(6, Math.min(40, Math.max(...model.rows.map((row) => Math.max(0, ...mdToCell(row[c]).split('\n').map((l) => [...l].length)))))));
+      const colWords = model.rows[0].map((_, c) => Math.min(16, Math.max(4, ...model.rows.map((row) => Math.max(0, ...mdToCell(row[c]).split(/\s+/).map((w) => [...w].length))))));
+      model.rows.forEach((row, r) => {
+        const tr = document.createElement('tr');
+        cells[r] = [];
+        row.forEach((md, c) => {
+          const td = document.createElement(r === 0 ? 'th' : 'td');
+          const ed = document.createElement('textarea');
+          ed.className = 'cm-lv-cell';
+          ed.rows = 1;
+          ed.cols = colChars[c];
+          ed.style.minWidth = `calc(${colWords[c]}ch + 22px)`; // un mot ne se coupe pas en deux
+          ed.spellcheck = true;
+          ed.value = mdToCell(md);
+          ed._md = md; ed._shown = ed.value;
+          ed.dataset.r = r; ed.dataset.c = c;
+          ed.setAttribute('aria-label', r === 0 ? T('En-tête, colonne {n}', { n: c + 1 }) : T('Ligne {r}, colonne {c}', { r, c: c + 1 }));
+          if (model.aligns[c] !== 'none') ed.style.textAlign = model.aligns[c];
+          td.append(ed); tr.append(td); cells[r][c] = ed;
+        });
+        table.append(tr);
+      });
+      // une cellule qu'on n'a pas touchée garde son Markdown exact (échappements compris)
+      const read = () => ({ rows: cells.map((row) => row.map((ed) => (ed.value === ed._shown ? ed._md : cellToMd(ed.value)))), aligns: [...model.aligns] });
+      const range = () => {
+        let pos;
+        try { pos = view.posAtDOM(box); } catch { return null; }
+        return tableRanges(view.state).find(([a, b]) => pos >= a && pos <= b) || null;
+      };
+      const commit = (m, focus = null) => {
+        clearTimeout(timer);
+        const rg = range(); if (!rg) return;
+        const text = serializeTable(m);
+        if (text === view.state.doc.sliceString(rg[0], rg[1])) { if (focus) placeCaret(cells[focus.r]?.[focus.c] || cells[0][0], focus.caret); return; }
+        pendingFocus = focus ? { from: rg[0], ...focus } : null;
+        view.dispatch({ changes: { from: rg[0], to: rg[1], insert: text }, userEvent: 'input.table' });
+      };
+      const here = (ed) => ({ r: Number(ed.dataset.r), c: Number(ed.dataset.c), caret: caretIn(ed) });
+      const move = (r, c, at = 'all') => { const ed = cells[r]?.[c]; if (ed) { placeCaret(ed, at); return true; } return false; };
+      table.addEventListener('focusin', (e) => { const ed = e.target.closest('.cm-lv-cell'); if (ed) { last = here(ed); box.classList.add('on'); } });
+      box.addEventListener('focusout', (e) => {
+        if (box.contains(e.relatedTarget)) return;
+        box.classList.remove('on');
+        commit(read());
+      });
+      table.addEventListener('input', (e) => {
+        const ed = e.target.closest('.cm-lv-cell'); if (!ed) return;
+        grow(ed);
+        clearTimeout(timer);
+        timer = setTimeout(() => { if (document.activeElement === ed) commit(read(), here(ed)); }, 900);
+      });
+      table.addEventListener('keydown', (e) => {
+        const ed = e.target.closest('.cm-lv-cell'); if (!ed) return;
+        const { r, c } = here(ed);
+        const cols = model.rows[0].length, rows = model.rows.length;
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          if (e.shiftKey) { if (!move(r, c - 1)) move(r - 1, cols - 1); return; }
+          if (move(r, c + 1) || move(r + 1, 0)) return;
+          const m = read(); m.rows.push(Array(cols).fill('')); commit(m, { r: rows, c: 0 });
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          if (move(r + 1, c)) return;
+          const m = read(); m.rows.push(Array(cols).fill('')); commit(m, { r: rows, c });
+          return;
+        }
+        if (e.key === 'Escape') { e.preventDefault(); ed.blur(); view.focus(); }
+        if (e.key === 'ArrowUp' && ed.selectionEnd === 0) { e.preventDefault(); move(r - 1, c, null); }
+        if (e.key === 'ArrowDown' && ed.selectionStart === ed.value.length) { e.preventDefault(); move(r + 1, c, null); }
+      });
+
+      const bar = document.createElement('div');
+      bar.className = 'cm-lv-tablebar';
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', T('Tableau'));
+      const btn = (label, title, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = label; b.title = title; b.setAttribute('aria-label', title);
+        b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', (e) => { e.preventDefault(); fn(); });
+        bar.append(b); return b;
+      };
+      const ALIGNS = ['none', 'left', 'center', 'right'];
+      btn(T('+ Ligne'), T('Ajouter une ligne dessous'), () => {
+        const m = read(); const at = Math.max(1, last.r + 1);
+        m.rows.splice(at, 0, Array(m.rows[0].length).fill('')); commit(m, { r: at, c: last.c });
+      });
+      btn(T('+ Colonne'), T('Ajouter une colonne à droite'), () => {
+        const m = read(); const at = last.c + 1;
+        m.rows.forEach((row, i) => row.splice(at, 0, i === 0 ? T('Colonne') : '')); m.aligns.splice(at, 0, 'none');
+        commit(m, { r: last.r, c: at });
+      });
+      btn(T('− Ligne'), T('Supprimer la ligne'), () => {
+        const m = read(); if (last.r === 0 || m.rows.length < 2) return;
+        m.rows.splice(last.r, 1); commit(m, { r: Math.min(last.r, m.rows.length - 1), c: last.c });
+      });
+      btn(T('− Colonne'), T('Supprimer la colonne'), () => {
+        const m = read(); if (m.rows[0].length < 2) return;
+        m.rows.forEach((row) => row.splice(last.c, 1)); m.aligns.splice(last.c, 1);
+        commit(m, { r: last.r, c: Math.min(last.c, m.rows[0].length - 1) });
+      });
+      btn('⇆', T('Aligner la colonne (gauche, centre, droite)'), () => {
+        const m = read(); m.aligns[last.c] = ALIGNS[(ALIGNS.indexOf(m.aligns[last.c]) + 1) % ALIGNS.length];
+        commit(m, { r: last.r, c: last.c });
+      });
+      btn('MD', T('Modifier le tableau en Markdown'), () => {
+        const rg = range(); if (!rg) return;
+        view.dispatch({ effects: rawTable.of(rg[0]), selection: { anchor: rg[0] } });
+        view.focus();
+      });
+      scroll.append(table);
+      box.append(bar, scroll);
+      requestAnimationFrame(() => cells.flat().forEach(grow));
+
+      if (pendingFocus) {
+        const want = pendingFocus;
+        requestAnimationFrame(() => {
+          let pos; try { pos = view.posAtDOM(box); } catch { return; }
+          if (pendingFocus !== want || pos !== want.from) return;
+          pendingFocus = null;
+          const ed = cells[want.r]?.[want.c] || cells[0][0];
+          placeCaret(ed, want.caret);
+        });
+      }
+      return box;
+    }
+  }
+
+  const tables = StateField.define({
+    create(state) { return { raw: null, decos: tableDecos(state, null) }; },
+    update(v, tr) {
+      let raw = v.raw == null ? null : tr.changes.mapPos(v.raw);
+      for (const e of tr.effects) if (e.is(rawTable)) raw = e.value;
+      if (raw != null) {
+        const head = tr.state.selection.main.head;
+        const rg = tableRanges(tr.state).find(([a]) => a === raw);
+        if (!rg || head < rg[0] || head > rg[1]) raw = null;
+      }
+      if (!tr.docChanged && raw === v.raw && !tr.effects.length) return v;
+      return { raw, decos: tableDecos(tr.state, raw) };
+    },
+    provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
+  });
+  function tableDecos(state, raw) {
+    const out = [];
+    for (const [a, b] of tableRanges(state)) {
+      if (a === raw) continue;
+      out.push(Decoration.replace({ widget: new TableWidget(state.doc.sliceString(a, b)), block: true }).range(a, b));
+    }
+    return Decoration.set(out, true);
+  }
 
   function build(view) {
     const { state } = view;
@@ -142,6 +335,7 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
               for (let p = node.from; p <= node.to;) { const l = doc.lineAt(p); add(l.from, l.from, line('cm-lv-html')); p = l.to + 1; }
               return false;
             }
+            case 'Escape': if (!onActive(node.from)) add(node.from, node.from + 1, hide); break;
             case 'HorizontalRule': if (!onActive(node.from)) add(node.from, node.to, Decoration.replace({ widget: new Rule() })); break;
             case 'FencedCode': case 'CodeBlock': {
               codeRanges.push([node.from, node.to]);
@@ -248,7 +442,7 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
       extensions: [
         history(), drawSelection(), EditorView.lineWrapping, highlightSelectionMatches(),
         markdown({ base: markdownLanguage }),
-        live, theme,
+        live, tables, theme,
         ph ? placeholder(ph) : [],
         autocompletion({ override: [wikiComplete], icons: false }),
         keymap.of([
@@ -300,6 +494,19 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
     code: () => wrapWith(view, '`', '`', 'code'),
     wiki: () => wrapWith(view, '[[', ']]', 'note'),
     prefix: (p) => linePrefix(view, p),
+    table: () => {
+      const doc = view.state.doc;
+      const l = doc.lineAt(view.state.selection.main.head);
+      const blank = (n) => n < 1 || n > doc.lines || !doc.line(n).text.trim();
+      const at = l.text.trim() ? l.to : l.from;
+      const before = l.text.trim() ? '\n\n' : (blank(l.number - 1) ? '' : '\n');
+      const after = blank(l.number + 1) ? '\n' : '\n\n';
+      const t = serializeTable({ rows: [[T('Colonne 1'), T('Colonne 2'), T('Colonne 3')], ['', '', ''], ['', '', '']], aligns: ['none', 'none', 'none'] });
+      const insert = before + t + after;
+      pendingFocus = { from: at + before.length, r: 0, c: 0, caret: 'all' };
+      view.dispatch({ changes: { from: at, to: l.to, insert }, selection: { anchor: at + insert.length } });
+      return true;
+    },
     focus: () => view.focus(),
     getContent: () => view.state.doc.toString(),
     setContent(text) { silent = true; view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }); silent = false; },

@@ -1,10 +1,10 @@
 // Point d'entrée du paquet « éditeurs » (construit par scripts/build-editors.mjs).
 export { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, placeholder, Decoration, WidgetType, ViewPlugin } from '@codemirror/view';
-export { EditorState, Compartment, RangeSetBuilder } from '@codemirror/state';
+export { EditorState, Compartment, RangeSetBuilder, StateField, StateEffect } from '@codemirror/state';
 export { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 export { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 export { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
-export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, StreamLanguage, syntaxTree } from '@codemirror/language';
+export { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, foldGutter, foldKeymap, StreamLanguage, syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 export { tags } from '@lezer/highlight';
 export { javascript } from '@codemirror/lang-javascript';
 export { python } from '@codemirror/lang-python';

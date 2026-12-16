@@ -6,7 +6,7 @@ Pour créer un fichier : bouton **+** (barre de gauche, panneau Fichiers ou barr
 
 | Type | Extension | Éditeur |
 |---|---|---|
-| Note | `.md` | Éditeur visuel (titres, gras, cases à cocher visibles) ou Markdown brut |
+| Note | `.md` | Éditeur visuel (titres, gras, cases à cocher, tableaux modifiables) ou Markdown brut |
 | Document | `.html` | Traitement de texte : titres, gras, listes, liens, images, tableaux |
 | Page web | `.html` avec scripts ou styles | Aperçu en direct, isolé, plus le code |
 | Tableur | `.csv`, `.tsv` | Grille avec formules en français |
@@ -29,6 +29,8 @@ Bouton **Explorateur** dans la barre de gauche (ou `Ctrl+Maj+E`), ou **Ouvrir da
 - Au doigt : un toucher ouvre, un appui long ouvre le menu.
 - Un dossier vide se supprime depuis son menu. Un dossier qui contient encore des fichiers est gardé.
 
+Dans la **liste de gauche** aussi : glisse une note ou un fichier sur un dossier pour l'y ranger, ou lâche des documents de l'ordinateur sur un dossier pour les importer dedans (dans le vide : à la racine). Un dossier fermé s'ouvre si tu restes un instant dessus.
+
 ## Menus du clic droit et de l'appui long
 
 Un clic droit (ou un appui long au doigt) sur un fichier, un dossier ou une diapo ouvre ses options, comme sur un ordinateur : ouvrir, ouvrir dans un nouvel onglet, renommer ou déplacer, dupliquer, copier le lien `[[…]]`, télécharger, historique des versions, voir dans le graphe, supprimer. Sur un dossier : ouvrir dans l'explorateur, nouveau dossier ici, supprimer le dossier. Sur une diapo : paramètres de la diapo, ajouter un titre, une liste, une image ou une citation, couper en deux colonnes, nouvelle diapo après, dupliquer, monter, descendre, masquer, présenter à partir d'ici, supprimer.
@@ -36,6 +38,7 @@ Un clic droit (ou un appui long au doigt) sur un fichier, un dossier ou une diap
 ## Note (`.md`)
 
 - **Éditeur visuel** (par défaut) : les titres sont en grand, le gras et l'italique s'affichent, les cases `- [ ]` se cochent d'un clic, les liens `[[…]]` sont soulignés. Les signes Markdown n'apparaissent que sur la ligne où se trouve le curseur.
+- **Tableaux** : un tableau Markdown (`| a | b |`) s'affiche en vrai tableau et se modifie case par case, comme dans un tableur. `Tab` passe à la case suivante (et ajoute une ligne à la fin), `Entrée` descend, `Maj+Entrée` va à la ligne dans la case. Au-dessus du tableau : ajouter ou supprimer une ligne ou une colonne, aligner la colonne, et **MD** pour le modifier en Markdown. Le bouton tableau de la barre d'outils en insère un nouveau. Le fichier garde un tableau Markdown, avec des colonnes bien alignées.
 - **Markdown brut** : le texte avec tous ses signes. Le bouton en haut passe de l'un à l'autre, et le choix est gardé.
 - Le fichier reste du Markdown ordinaire, lisible par les agents et par n'importe quel éditeur.
 - Pour montrer une page web ou un modèle 3D dans une note : `![[page.html]]` ou `![[robot.glb]]` (hauteur en pixels possible : `![[robot.glb|400]]`).

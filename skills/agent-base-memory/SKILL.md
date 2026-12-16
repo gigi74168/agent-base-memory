@@ -20,6 +20,7 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Ranger | `move_note` (met à jour les liens), `delete_note` |
 | Images | `upload_image` (base64) ; avec `insert_into` (et `slide`), l'image va directement dans la note, la diapo ou le document |
 | Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf, modèles 3D) |
+| Gros fichier (plus de ~200 Ko) | `upload_chunk` : morceaux de ~100 Ko, le morceau 1 renvoie un identifiant d'envoi à repasser ensuite |
 | Voir le rendu | `screenshot` (path, slide, device) : une image PNG de la note, de la diapo ou de la page |
 
 Si les outils d'écriture n'apparaissent pas, ton jeton est en lecture seule : dis-le à l'utilisateur au lieu d'essayer autrement.
