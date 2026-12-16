@@ -28,6 +28,10 @@ export function buildMcpServer(store, principal) {
         'Relie les sujets avec des [[liens]] : ils forment la carte des notes. Range tes notes dans des dossiers parlants.',
         'Les images : upload_image renvoie le Markdown à coller dans la note.',
         'Autres fichiers : documents .html, tableurs .csv, code (list_files, read_file, write_file). Présentations : notes .slides.md, une diapo par bloc séparé par ---.',
+        'Au début d\'une tâche, si la note agents/Règles.md existe, lis-la : ce sont les règles de rangement de l\'utilisateur.',
+        'Si write_note répond version_conflict, relis la note et refais ta modification. Pour ajouter une entrée, préfère append_to_note.',
+        'À la fin d\'un travail utile, ajoute une ligne datée dans agents/Journal de <ton nom>.md (append_to_note).',
+        'Ne mets jamais de mot de passe, jeton ou clé dans une note : d\'autres agents la lisent.',
       ].join('\n'),
     },
   );
