@@ -35,7 +35,7 @@ test('coller /mcp dans un client : connexion, page de validation, retour au clie
   // pas encore connecté : l'appli demande mot de passe + code, puis revient sur la validation
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await page.getByLabel('Identifiant').fill('paul');
-  await page.getByLabel('Mot de passe').fill('motdepasse-123');
+  await page.getByLabel('Mot de passe', { exact: true }).fill('motdepasse-123');
   // chaque navigateur a son propre serveur et son compte : le code de la période suivante n'a jamais servi
   await page.getByLabel('Code à 6 chiffres').fill(totp(secret, { time: Date.now() + 30_000 }));
   await page.getByRole('button', { name: 'Se connecter' }).click();

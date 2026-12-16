@@ -3,7 +3,7 @@
 // Les morceaux « langue », « structure » et « accès à distance » servent aussi dans les Réglages.
 import { T, LANG, LANGS, setLang } from './i18n.js';
 import { api } from './api.js';
-import { $, h, ico, toast } from './ui.js';
+import { $, h, ico, toast, passwordField } from './ui.js';
 
 const KEY = 'abm-onboarding';
 const load = () => { try { return JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch { return {}; } };
@@ -177,8 +177,8 @@ export function renderOnboarding(ctx) {
       h('div', {}, err,
         h('div', { class: 'field' }, h('label', { for: 'setup-token', text: T('Code d\'installation') }), tokenIn),
         h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
-        h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe (10 caractères min.)') }), passIn),
-        h('div', { class: 'field' }, h('label', { for: 'password2', text: T('Confirme le mot de passe') }), pass2)),
+        h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe (10 caractères min.)') }), passwordField(passIn)),
+        h('div', { class: 'field' }, h('label', { for: 'password2', text: T('Confirme le mot de passe') }), passwordField(pass2))),
       [back('structure'), btn]);
     tokenIn.focus();
     card.addEventListener('submit', async (e) => {

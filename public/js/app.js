@@ -2,13 +2,13 @@
 import { T, LANG } from './i18n.js';
 import { renderOnboarding, onboardingPending, langPicker, templatePicker, applyTemplate, remotePanel } from './onboarding.js';
 import { startTour } from './tour.js';
-import { api, ApiError, enc, notes as notesApi, files as filesApi } from './api.js';
+import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as foldersApi } from './api.js';
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 
 // ---------- petits outils ----------
-import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob } from './ui.js';
-import { popover } from './editors/common.js';
+import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
+import { popover, contextMenu } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
 const isSlides = (p) => /\.slides\.md$/i.test(p);
 const displayName = (p) => p.split('/').pop().replace(/\.slides\.md$/i, '').replace(/\.md$/i, '');
@@ -55,6 +55,7 @@ async function loadIndex() {
   state.notes = n; state.images = imgs; state.files = fls; state.folders = folders; state.tags = tags;
   state.resolve = makeResolver(n.map((x) => x.path), [...new Set([...imgs.map((x) => x.path), ...fls.map((x) => x.path)])]);
   renderTree();
+  state.onIndex?.();
 }
 
 // ---------- routeur ----------
@@ -75,6 +76,7 @@ async function route() {
   if (p.startsWith('/note/')) return openNote(p.slice(6));
   state.current = null;
   if (p.startsWith('/file/')) return openFile(p.slice(6));
+  if (p === '/browse' || p.startsWith('/browse/')) return showExplorer(p.slice(8));
   if (p === '/graph') return showGraph();
   if (p === '/search') return showSearch(new URLSearchParams(location.search));
   if (p === '/settings') return showSettings();
@@ -83,6 +85,8 @@ async function route() {
 
 // ---------- démarrage ----------
 async function boot() {
+  // page de rendu pour les captures d'écran des agents : seulement le contenu
+  if (location.pathname === '/render') return (await import('./render.js')).renderPage();
   setTheme(document.documentElement.dataset.theme || 'obsidian');
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
@@ -116,13 +120,17 @@ function renderLogin() {
   const passIn = h('input', { class: 'input', id: 'password', name: 'password', type: 'password', required: true, autocomplete: 'current-password' });
   const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
   const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, T('Se connecter'));
+  // « Rester connecté » : cochée par défaut, sauf si on l'a décochée la dernière fois sur cet appareil.
+  const remember = h('input', { type: 'checkbox', id: 'remember', name: 'remember' });
+  remember.checked = localStorage.getItem('abm.remember') !== '0';
   const form = authShell(
     h('h1', { text: T('Ta mémoire') }),
     h('p', { class: 'sub', text: T('Connecte-toi pour retrouver tes notes.') }),
     err,
     h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
-    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe') }), passIn),
+    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe') }), passwordField(passIn)),
     h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), code),
+    h('label', { class: 'remember-row', for: 'remember' }, remember, h('span', { text: T('Rester connecté') })),
     btn,
   );
   userIn.focus();
@@ -130,7 +138,8 @@ function renderLogin() {
     e.preventDefault();
     btn.disabled = true;
     try {
-      await api('POST', '/api/auth/login', { body: { username: userIn.value.trim(), password: passIn.value, code: code.value.trim() } });
+      await api('POST', '/api/auth/login', { body: { username: userIn.value.trim(), password: passIn.value, code: code.value.trim(), remember: remember.checked } });
+      try { localStorage.setItem('abm.remember', remember.checked ? '1' : '0'); } catch {}
       // Connexion demandée par un client MCP (OAuth) : on retourne sur sa page de validation.
       const next = new URLSearchParams(location.search).get('next');
       if (next && /^\/oauth\/authorize\?/.test(next)) { location.replace(next); return; }
@@ -147,6 +156,8 @@ async function startApp() {
     h('div', { class: 'side-head' }, h('h2', { text: T('Fichiers') }),
       iconBtn('plus', T('Nouveau…'), (e) => newMenu(e.currentTarget), { 'data-tour': 'new' }),
       iconBtn('upload', T('Importer des fichiers'), () => importFiles()),
+      iconBtn('grid', T('Ouvrir l’explorateur de fichiers'), () => { closeDrawers(); go('/browse'); }, { class: 'icon-btn', 'data-open-explorer': '' }),
+      iconBtn('gears', T('Réglages'), () => { closeDrawers(); go('/settings'); }, { class: 'icon-btn only-mobile' }),
       iconBtn('cross', T('Fermer'), () => closeDrawers(), { class: 'icon-btn only-mobile' })),
     h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })));
   const right = h('aside', { class: 'sidebar right', 'aria-label': T('Liens') },
@@ -156,29 +167,64 @@ async function startApp() {
   const ribbon = h('nav', { class: 'ribbon', 'aria-label': T('Menu') },
     h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' }, onclick: () => go('/') }),
     iconBtn('sidebar', T('Afficher/masquer les fichiers (Ctrl+B)'), () => toggleLeft()),
+    iconBtn('folder', T('Explorateur de fichiers (Ctrl+Maj+E)'), () => go('/browse'), { 'data-nav': 'browse' }),
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
     h('div', { class: 'spacer' }),
     iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
     iconBtn('gears', T('Réglages'), () => go('/settings'), { 'data-nav': 'settings', 'data-tour': 'settings' }));
+  // Téléphone : l'accueil est toujours à un toucher ; les réglages sont en haut à droite de l'accueil et dans le tiroir des fichiers.
   const nav = h('nav', { class: 'bottom-nav', 'aria-label': T('Navigation') },
-    navBtn('folder', T('Fichiers'), () => openLeft(), 'files'),
-    navBtn('search', T('Chercher'), () => go('/search'), 'search'),
+    navBtn('home', T('Accueil'), () => { closeDrawers(); go('/'); }, 'home'),
+    navBtn('folder', T('Fichiers'), () => (els.app.classList.contains('left-open') ? closeDrawers() : openLeft()), 'files'),
     h('button', { class: 'new', type: 'button', 'aria-label': T('Nouveau'), 'data-tour': 'new', onclick: (e) => newMenu(e.currentTarget) }, h('span', { class: 'bubble' }, ico('plus')), T('Nouvelle')),
-    navBtn('compass', T('Graphe'), () => go('/graph'), 'graph'),
-    navBtn('gears', T('Réglages'), () => go('/settings'), 'settings'));
+    navBtn('search', T('Chercher'), () => go('/search'), 'search'),
+    navBtn('compass', T('Graphe'), () => go('/graph'), 'graph'));
   const scrim = h('div', { class: 'scrim', onclick: () => closeDrawers() });
   const app = h('div', { class: `app${LS.get('abm-left-closed', false) ? ' left-closed' : ''}`, id: 'app' }, ribbon, left, main, right, nav, scrim);
   $('#root').replaceChildren(app);
   els = { app, main, right: $('#right-body'), tree: $('#tree'), nav };
   installSwipe(app);
+  installContextMenus();
   try { await loadIndex(); } catch (e) { return handleAuthError(e); }
   const st = await api('GET', '/api/v1/status').catch(() => null);
   state.revision = st?.revision ?? null;
   clearInterval(state.poll);
   state.poll = setInterval(pollStatus, 5000);
   route();
+  checkUpdate();
+  clearInterval(state.updPoll);
+  state.updPoll = setInterval(checkUpdate, 3 * 3600000);
+}
+
+// ---------- mise à jour disponible ----------
+async function checkUpdate() {
+  const v = await api('GET', '/api/v1/version').catch(() => null);
+  state.version = v;
+  if (v?.updateAvailable) showUpdateBanner(v);
+}
+function showUpdateBanner(v) {
+  if (LS.get('abm-update-dismissed', '') === v.latest || document.querySelector('.update-banner')) return;
+  const bar = h('div', { class: 'update-banner', role: 'status' },
+    ico('sparkles', 'ic-s'),
+    h('span', { class: 'txt', text: T('La version {v} est disponible.', { v: v.latest }) }),
+    h('button', { class: 'btn primary small', type: 'button', onclick: () => updateModal(v) }, T('Voir')),
+    iconBtn('cross', T('Plus tard'), () => { LS.set('abm-update-dismissed', v.latest); bar.remove(); }));
+  document.body.append(bar);
+}
+function updateModal(v) {
+  const cmd = 'docker compose pull && docker compose up -d';
+  modal(T('Mise à jour disponible'), (close) => [
+    h('p', { text: T('Tu as la version {cur}, la {v} est sortie.', { cur: v.version, v: v.latest }) }),
+    h('p', { text: T('Dans le dossier de ton docker-compose.yml, lance :') }),
+    h('div', { class: 'cmd-box' }, h('code', { text: cmd }),
+      iconBtn('copy', T('Copier'), () => { navigator.clipboard?.writeText(cmd); toast(T('Commande copiée')); })),
+    h('p', { class: 'muted', text: T('Sur un NAS (UGREEN, ZimaOS, Portainer…) : recrée le conteneur en retéléchargeant l’image. Tes notes ne bougent pas, elles sont dans ton dossier de données.') }),
+    h('div', { class: 'actions' },
+      h('a', { class: 'btn ghost', href: v.changelog, target: '_blank', rel: 'noopener' }, ico('external-link'), T('Nouveautés')),
+      h('button', { class: 'btn primary', type: 'button', onclick: close }, T('OK'))),
+  ]);
 }
 function navBtn(icon, label, onclick, key) {
   return h('button', { type: 'button', 'data-nav': key, 'data-tour': key, onclick }, ico(icon), label);
@@ -276,7 +322,7 @@ function renderTree() {
       if (d.name === 'attachments' && !d.dirs.size && d.notes.every((x) => x.kind === 'image')) continue;
       const open = state.openFolders.has(d.path);
       const kids = h('div', { class: `tree-children${open ? '' : ' closed'}` }, h('ul', { class: 'tree', role: 'group' }, make(d)));
-      const btn = h('button', { class: `tree-item${open ? ' open' : ''}`, type: 'button', role: 'treeitem', 'aria-expanded': String(open), title: d.path },
+      const btn = h('button', { class: `tree-item${open ? ' open' : ''}`, type: 'button', role: 'treeitem', 'aria-expanded': String(open), title: d.path, 'data-ctx-folder': d.path },
         ico('chevron-right', 'ic-s chev'), ico('folder', 'ic-s'), h('span', { text: d.name }));
       btn.addEventListener('click', () => {
         const nowOpen = !state.openFolders.has(d.path);
@@ -285,12 +331,11 @@ function renderTree() {
         btn.classList.toggle('open', nowOpen); btn.setAttribute('aria-expanded', String(nowOpen));
         kids.classList.toggle('closed', !nowOpen);
       });
-      btn.addEventListener('contextmenu', (e) => { e.preventDefault(); newNoteModal(d.path); });
       items.push(h('li', {}, btn, kids));
     }
     for (const n of node.notes.sort((a, b) => a.name.localeCompare(b.name, LANG))) {
       const k = n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note');
-      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-kind': k, title: n.path, onclick: () => openPath(n.path) },
+      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-ctx-path': n.path, 'data-kind': k, title: n.path, onclick: () => openPath(n.path) },
         ico(KINDS[k]?.icon || 'paper', 'ic-s'), h('span', { text: n.isFile ? n.name : displayName(n.path) }));
       items.push(h('li', {}, b));
     }
@@ -315,6 +360,18 @@ function topbar(...kids) {
   return h('header', { class: 'topbar' },
     iconBtn('menu', T('Fichiers'), () => toggleLeft(), { class: 'icon-btn' }), ...kids);
 }
+// Un dossier du fil d'Ariane : un toucher ouvre les fichiers sur ce dossier.
+function crumbFolder(dir, label) {
+  return h('button', { class: 'crumb-dir', type: 'button', 'data-ctx-folder': dir, title: T('Voir le dossier {name}', { name: label }), onclick: () => revealFolder(dir) }, label);
+}
+function revealFolder(dir) {
+  let acc = '';
+  for (const part of dir.split('/')) { acc = acc ? `${acc}/${part}` : part; state.openFolders.add(acc); }
+  LS.set('abm-open', [...state.openFolders]);
+  renderTree();
+  if (isMobile()) openLeft(); else els.app.classList.remove('left-closed');
+  requestAnimationFrame(() => els.tree?.querySelector(`[data-ctx-folder="${CSS.escape(dir)}"]`)?.scrollIntoView({ block: 'center' }));
+}
 function setView(...nodes) {
   if (state.graph) { state.graph._destructor?.(); state.graph = null; }
   els.main.replaceChildren(...nodes);
@@ -334,7 +391,7 @@ function showHome() {
     h('div', { class: 'search-box', style: { marginBottom: '22px' } }, ico('search'),
       h('input', { class: 'input', placeholder: T('Rechercher dans les notes…'), type: 'search', onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) go(`/search?q=${encodeURIComponent(e.target.value.trim())}`); } })),
     recent.length ? h('h3', { text: T('Modifiées récemment') }) : h('div', { class: 'empty' }, T('Commence par créer une note, ou demande à un agent d\'en écrire une.')),
-    h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', onclick: () => openPath(n.path) },
+    h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', 'data-ctx-path': n.path, onclick: () => openPath(n.path) },
       h('b', {}, ico(KINDS[n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note')]?.icon || 'paper', 'ic-s'), ` ${n.title}`), h('div', { class: 'path', text: `${n.folder || T('racine')} · ${fmtDate(n.mtime)}` })))),
     state.tags.length ? h('h3', { text: T('Tags') }) : null,
     state.tags.length ? h('div', { class: 'chips', style: { padding: 0 } }, state.tags.slice(0, 40).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag} · ${t.count}`))) : null,
@@ -342,7 +399,8 @@ function showHome() {
       h('button', { class: 'btn primary', onclick: () => newNoteModal() }, ico('plus'), T('Nouvelle note')),
       ...['document', 'sheet', 'slides', 'code'].map((k) => h('button', { class: 'btn', onclick: () => newFileModal(k) }, ico(KINDS[k].icon, 'ic-s'), KINDS[k].label)),
       h('button', { class: 'btn ghost', onclick: () => importFiles() }, ico('upload', 'ic-s'), T('Importer'))));
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Accueil') }))), h('div', { class: 'view' }, body));
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Accueil') })),
+    iconBtn('gears', T('Réglages'), () => go('/settings'), { class: 'icon-btn only-mobile', 'data-nav': 'settings' })), h('div', { class: 'view' }, body));
 }
 
 // ---------- note ----------
@@ -373,7 +431,7 @@ function renderNoteShell() {
   const parts = c.path.split('/');
   parts.forEach((part, i) => {
     if (i) crumbs.append(ico('chevron-right', 'ic-s'));
-    crumbs.append(i === parts.length - 1 ? h('b', { text: displayName(part) }) : h('span', { text: part }));
+    crumbs.append(i === parts.length - 1 ? h('b', { text: displayName(part), 'data-ctx-path': c.path }) : crumbFolder(parts.slice(0, i + 1).join('/'), part));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const modeBtn = iconBtn(c.mode === 'edit' ? 'eye' : 'pen', c.mode === 'edit' ? T('Lecture (Ctrl+E)') : T('Modifier (Ctrl+E)'), () => toggleMode(), { id: 'mode-btn' });
@@ -430,12 +488,13 @@ function renderNoteBody() {
     return;
   }
   view.ondblclick = null;
+  if (LS.get('abm-editor', 'visual') !== 'markdown') return renderLiveEditor(c, view);
   const ta = h('textarea', { class: 'editor', spellcheck: 'true', 'aria-label': T('Contenu de la note'), autocapitalize: 'sentences' });
   ta.value = c.content;
   const preview = h('div', { class: 'preview-pane' });
   const updatePreview = debounce(() => { preview.replaceChildren(h('div', { class: 'doc' }, renderedDoc(ta.value, c.path))); }, 250);
   const split = LS.get('abm-split', false) && !isMobile();
-  const wrap = h('div', { class: 'editor-wrap' }, editorToolbar(ta, () => { LS.set('abm-split', !LS.get('abm-split', false)); renderNoteBody(); }), ta);
+  const wrap = h('div', { class: 'editor-wrap' }, editorToolbar(ta, () => { LS.set('abm-split', !LS.get('abm-split', false)); renderNoteBody(); }, editorSwitch('visual')), ta);
   view.replaceChildren(split ? h('div', { class: 'split' }, wrap, preview) : wrap);
   if (split) updatePreview();
   ta.addEventListener('input', () => { c.content = ta.value; markDirty(); scheduleSave(); if (split) updatePreview(); wikiSuggest(ta); });
@@ -449,7 +508,55 @@ function renderNoteBody() {
   if (!isMobile()) ta.focus({ preventScroll: true });
 }
 
-function editorToolbar(ta, toggleSplit) {
+// Bouton qui passe de l'éditeur visuel au Markdown brut, et inversement (le choix est gardé sur l'appareil).
+function editorSwitch(to) {
+  return h('button', { class: 'btn ghost small editor-switch', type: 'button', 'data-editor-switch': to, title: to === 'visual' ? T('Voir les titres, le gras et les images en écrivant') : T('Écrire le Markdown brut, avec tous les signes'),
+    onmousedown: (e) => e.preventDefault(),
+    onclick: async () => { if (state.current?.dirty) await saveNow(); LS.set('abm-editor', to); renderNoteBody(); } },
+  ico(to === 'visual' ? 'eye' : 'code', 'ic-s'), h('span', { text: to === 'visual' ? T('Éditeur visuel') : T('Markdown brut') }));
+}
+// Éditeur visuel : on voit les titres, le gras, les listes et les images en écrivant (le fichier reste en Markdown).
+async function renderLiveEditor(c, view) {
+  const host = h('div', { class: 'live-host' });
+  const wrap = h('div', { class: 'editor-wrap live' });
+  view.replaceChildren(wrap);
+  const { liveMarkdownEditor } = await import('./editors/livemd.js');
+  if (state.current !== c || !view.isConnected) return;
+  const ed = await liveMarkdownEditor(host, {
+    content: c.content, path: c.path, resolve: state.resolve,
+    notes: () => state.notes.map((n) => n.path),
+    placeholder: T('Écris ici… # pour un titre, - pour une liste, [[ pour un lien'),
+    onChange: (text) => { c.content = text; markDirty(); scheduleSave(); },
+    onSave: () => saveNow(),
+    onImageFiles: (files) => files.forEach((f) => uploadImage(f, ed.shim)),
+    onOpenLink: (target) => { if (!target) return; const p = state.resolve(target, c.path); if (p) openPath(p); else createNote(target); },
+  });
+  c.live = ed;
+  const file = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: (e) => { [...e.target.files].forEach((f) => uploadImage(f, ed.shim)); e.target.value = ''; } });
+  const tb = (label, title, fn, extra = {}) => h('button', { class: 'icon-btn', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn, ...extra }, label);
+  const headMenu = (e) => popover(e.currentTarget, [1, 2, 3].map((n) => ({ label: T('Titre {n}', { n }), icon: 'paper', hint: '#'.repeat(n), run: () => ed.prefix(`${'#'.repeat(n)} `) })), { label: T('Titre') });
+  const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': T('Mise en forme') },
+    tb('H', T('Titre'), headMenu, { 'data-act': 'heading' }),
+    tb('B', T('Gras (Ctrl+B)'), () => ed.bold(), { 'data-act': 'bold' }),
+    tb(h('i', { text: 'I' }), T('Italique (Ctrl+I)'), () => ed.italic(), { 'data-act': 'italic' }),
+    h('span', { class: 'sep' }),
+    tb('•', T('Liste'), () => ed.prefix('- ')),
+    tb('1.', T('Liste numérotée'), () => ed.prefix('1. ')),
+    tb(ico('check-circle', 'ic-s'), T('Case à cocher'), () => ed.prefix('- [ ] ')),
+    tb('❝', T('Citation'), () => ed.prefix('> ')),
+    tb(ico('code', 'ic-s'), T('Code'), () => ed.code()),
+    h('span', { class: 'sep' }),
+    tb('[[', T('Lien vers une note'), () => ed.wiki()),
+    tb(ico('gallery', 'ic-s'), T('Ajouter une image'), () => file.click()),
+    file,
+    h('span', { class: 'grow' }),
+    editorSwitch('markdown'));
+  wrap.append(bar, host);
+  installDrop(view, ed.shim);
+  if (!isMobile()) ed.focus();
+}
+
+function editorToolbar(ta, toggleSplit, extra = null) {
   const wrapSel = (before, after = before, placeholder = '') => () => {
     const { selectionStart: s, selectionEnd: e, value } = ta;
     const sel = value.slice(s, e) || placeholder;
@@ -480,6 +587,8 @@ function editorToolbar(ta, toggleSplit) {
     file,
     h('span', { class: 'sep hide-mobile' }),
     tb(ico('multiples-screens', 'ic-s'), T('Aperçu côte à côte'), toggleSplit, { class: 'icon-btn hide-mobile' }),
+    extra ? h('span', { class: 'grow' }) : null,
+    extra,
   );
 }
 
@@ -558,7 +667,7 @@ async function uploadImage(file, ta) {
   try {
     const r = await api('POST', `/api/v1/images?note=${encodeURIComponent(c.path)}`, { body: file, headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name || 'image') } });
     state.images.push({ path: r.path });
-    state.resolve = makeResolver(state.notes.map((x) => x.path), state.images.map((x) => x.path));
+    state.resolve = makeResolver(state.notes.map((x) => x.path), [...state.images.map((x) => x.path), ...state.files.map((x) => x.path)]);
     const s = ta.selectionStart;
     const before = ta.value.slice(0, s);
     const text = `${before && !before.endsWith('\n') ? '\n' : ''}${r.markdown}\n`;
@@ -566,6 +675,29 @@ async function uploadImage(file, ta) {
     ta.dispatchEvent(new Event('input'));
     toast(T('Image ajoutée'));
   } catch (e) { toast(T('Image refusée : {msg}', { msg: T(e.message) }), { err: true }); }
+}
+// Choisir une image (fichier, photo ou appareil photo sur téléphone) et l'envoyer près de la note.
+function pickAndUploadImage(notePath) {
+  return new Promise((resolve) => {
+    const input = h('input', { type: 'file', accept: 'image/*', class: 'hidden' });
+    const done = (v) => { input.remove(); resolve(v); };
+    input.addEventListener('cancel', () => done(null));
+    input.addEventListener('change', async () => {
+      const f = input.files[0];
+      if (!f) return done(null);
+      if (f.size > 25 * 1024 * 1024) { toast(T('Image trop lourde.'), { err: true }); return done(null); }
+      toast(T('Envoi de l\'image…'), { ms: 1200 });
+      try {
+        const r = await api('POST', `/api/v1/images?note=${encodeURIComponent(notePath)}`, { body: f, headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name || 'image') } });
+        state.images.push({ path: r.path });
+        state.resolve = makeResolver(state.notes.map((x) => x.path), [...state.images.map((x) => x.path), ...state.files.map((x) => x.path)]);
+        toast(T('Image ajoutée'));
+        done(r);
+      } catch (e) { toast(T('Image refusée : {msg}', { msg: T(e.message) }), { err: true }); done(null); }
+    });
+    document.body.append(input);
+    input.click();
+  });
 }
 function installDrop(view, ta) {
   let zone = null, depth = 0;
@@ -735,7 +867,14 @@ function deleteNoteModal(path) {
     h('p', { text: T('« {name} » sera supprimée. Si l\'historique Git est activé, tu peux encore la récupérer depuis le dossier.', { name: stripMd(path) }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
-        try { await notesApi.remove(path); state.current = null; await loadIndex(); close(); go('/'); toast(T('Note supprimée')); } catch (e) { toast(T(e.message), { err: true }); }
+        try {
+          await notesApi.remove(path);
+          const here = state.current?.path === path;
+          if (here) state.current = null;
+          await loadIndex(); close();
+          if (here) go('/');
+          toast(T('Note supprimée'));
+        } catch (e) { toast(T(e.message), { err: true }); }
       } }, ico('trash'), T('Supprimer'))),
   ]);
 }
@@ -767,7 +906,15 @@ async function renderSlidesBody(c, view) {
   }
   const mount = h('div', { class: 'slides-mount' });
   view.replaceChildren(mount);
-  c.slidesEditor = mod.slidesEditor(mount, { path: c.path, content: c.content, resolve: state.resolve, onChange: (text) => { c.content = text; markDirty(); scheduleSave(); } });
+  c.slidesEditor = mod.slidesEditor(mount, {
+    path: c.path, content: c.content,
+    resolve: (...a) => state.resolve(...a), // suit les images ajoutées entre-temps
+    onChange: (text) => { c.content = text; markDirty(); scheduleSave(); },
+    pickImage: () => pickAndUploadImage(c.path),
+    dialog: (title, body, okLabel, onOk) => modal(title, (close) => [...body,
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { onOk(); close(); } }, okLabel))], { cls: 'slide-settings' }),
+  });
 }
 
 // ---------- fichiers : documents, tableurs, code, Office ----------
@@ -783,7 +930,7 @@ async function openFile(path) {
   const parts = path.split('/');
   parts.forEach((part, i) => {
     if (i) crumbs.append(ico('chevron-right', 'ic-s'));
-    crumbs.append(i === parts.length - 1 ? h('b', {}, ico(KINDS[kind]?.icon || 'archive', 'ic-s'), h('span', { text: part })) : h('span', { text: part }));
+    crumbs.append(i === parts.length - 1 ? h('b', { 'data-ctx-path': path }, ico(KINDS[kind]?.icon || 'archive', 'ic-s'), h('span', { text: part })) : crumbFolder(parts.slice(0, i + 1).join('/'), part));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const extra = h('span', { class: 'topbar-extra' });
@@ -848,10 +995,93 @@ function deleteFileModal(path) {
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
         try {
           if (state.file?.path === path) { state.file.view?.saver?.schedule.cancel(); if (state.file.view?.saver) state.file.view.saver.dirty = false; }
-          await filesApi.remove(path); await loadIndex(); close(); go('/'); toast(T('Fichier supprimé'));
+          await filesApi.remove(path); await loadIndex(); close();
+          if (state.file?.path === path) go('/');
+          toast(T('Fichier supprimé'));
         } catch (e) { toast(T(e.message), { err: true }); }
       } }, ico('trash'), T('Supprimer'))),
   ]);
+}
+
+// ---------- clic droit et appui long : menus des notes, fichiers et dossiers ----------
+function installContextMenus() {
+  contextMenu(document.body, (_e, el) => {
+    if (el.dataset.ctxFolder != null) return folderMenuItems(el.dataset.ctxFolder);
+    return itemMenuItems(el.dataset.ctxPath);
+  }, { selector: '[data-ctx-path], [data-ctx-folder]', label: T('Actions') });
+}
+function itemMenuItems(path) {
+  if (!path) return null;
+  const isNote = /\.md$/i.test(path);
+  const name = path.split('/').pop();
+  const meta = isNote ? null : state.files.find((f) => f.path === path);
+  const kind = isNote ? (isSlides(path) ? 'slides' : 'note') : (meta?.kind || kindOf(path));
+  const url = isNote ? noteUrl(path) : fileUrl(path);
+  return [
+    { label: T('Ouvrir'), icon: KINDS[kind]?.icon || 'paper', run: () => openPath(path) },
+    isMobile() ? null : { label: T('Ouvrir dans un nouvel onglet'), icon: 'external-link', run: () => window.open(url, '_blank', 'noopener') },
+    kind === 'document' && /\.html?$/i.test(path) ? { label: T('Voir la page seule'), icon: 'eye', run: () => window.open(`/view/${enc(path)}`, '_blank', 'noopener') } : null,
+    '-',
+    { label: T('Renommer ou déplacer'), icon: 'pen', run: () => (isNote ? moveNoteModal(path) : moveFileModal(path)) },
+    { label: T('Dupliquer'), icon: 'copy', run: () => duplicatePath(path) },
+    { label: T('Copier le lien [[…]]'), icon: 'link', run: () => { navigator.clipboard?.writeText(`[[${isNote ? stripMd(name) : name}]]`); toast(T('Lien copié')); } },
+    { label: T('Télécharger'), icon: 'download', run: () => downloadPath(path) },
+    isNote || TEXT_KINDS.has(kind) ? { label: T('Historique des versions'), icon: 'clock', run: () => historyModal(path, isNote ? notesApi.history : filesApi.history) } : null,
+    isNote ? { label: T('Voir dans le graphe'), icon: 'compass', run: () => go(`/graph?center=${encodeURIComponent(path)}`) } : null,
+    '-',
+    { label: T('Supprimer'), icon: 'trash', danger: true, run: () => (isNote ? deleteNoteModal(path) : deleteFileModal(path)) },
+  ];
+}
+function folderMenuItems(dir) {
+  const inExp = state.route === 'explorer' && exp.dir === dir;
+  return [
+    inExp ? null : { label: T('Ouvrir dans l’explorateur'), icon: 'grid', run: () => go(browseUrl(dir)) },
+    { label: T('Nouveau dossier ici'), icon: 'folder', run: () => newFolderHere(dir) },
+    inExp ? null : '-',
+    { label: T('Nouvelle note ici'), icon: 'paper', run: () => newNoteModal(dir) },
+    { label: T('Nouveau document ici'), icon: KINDS.document.icon, run: () => newFileModal('document', dir) },
+    { label: T('Nouveau tableur ici'), icon: KINDS.sheet.icon, run: () => newFileModal('sheet', dir) },
+    { label: T('Nouvelle présentation ici'), icon: KINDS.slides.icon, run: () => newFileModal('slides', dir) },
+    { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(dir) },
+    '-',
+    { label: T('Copier le chemin du dossier'), icon: 'copy', run: () => { navigator.clipboard?.writeText(dir); toast(T('Chemin copié')); } },
+    dir ? { label: T('Supprimer le dossier'), icon: 'trash', danger: true, run: () => deleteFolderModal(dir) } : null,
+  ];
+}
+// « Rapport.html » → « Rapport (copie).html », puis « (copie 2) »… sans jamais écraser.
+function copyPath(path) {
+  const taken = new Set([...state.notes, ...state.files].map((x) => x.path.toLowerCase()));
+  const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+  const base = path.slice(dir.length);
+  const ext = (/\.slides\.md$/i.exec(base) || /\.[a-z0-9]{1,8}$/i.exec(base) || [''])[0];
+  const stem = base.slice(0, base.length - ext.length);
+  for (let i = 1; i < 500; i++) {
+    const cand = `${dir}${stem} (${i === 1 ? T('copie') : T('copie {n}', { n: i })})${ext}`;
+    if (!taken.has(cand.toLowerCase())) return cand;
+  }
+  return `${dir}${stem} (${Date.now()})${ext}`;
+}
+async function duplicatePath(path) {
+  try {
+    if (state.current?.path === path && state.current.dirty) await saveNow();
+    await state.file?.view?.saver?.flush?.();
+    const to = copyPath(path);
+    let r;
+    if (/\.md$/i.test(path)) r = await notesApi.create(to, (await notesApi.get(path)).content);
+    else {
+      r = await filesApi.upload(to, new Blob([await filesApi.raw(path)], { type: 'application/octet-stream' }));
+    }
+    await loadIndex();
+    toast(T('Copie créée : {name}', { name: r.path.split('/').pop() }));
+  } catch (e) { toast(T(e.message), { err: true }); }
+}
+async function downloadPath(path) {
+  if (/\.md$/i.test(path)) {
+    try { downloadText(path.split('/').pop(), (await notesApi.get(path)).content); } catch (e) { toast(T(e.message), { err: true }); }
+    return;
+  }
+  const a = h('a', { href: `/files/${enc(path)}`, download: path.split('/').pop(), class: 'hidden' });
+  document.body.append(a); a.click(); a.remove();
 }
 
 // menu « Nouveau »
@@ -867,11 +1097,11 @@ function newMenu(anchor) {
     { label: T('Importer des fichiers'), icon: 'upload', hint: T('Word, Excel…'), run: () => importFiles() },
   ]);
 }
-function newFileModal(kind) {
+function newFileModal(kind, folder = null) {
   const isCode = kind === 'code';
   formModal(`Nouveau : ${KINDS[kind].label.toLowerCase()}`, [
     { name: 'title', label: isCode ? T('Nom du fichier (avec l\'extension)') : T('Titre'), placeholder: isCode ? 'script.py' : `Mon ${kind === 'sheet' ? 'tableau' : kind === 'slides' ? 'diaporama' : 'document'}` },
-    { name: 'folder', label: T('Dossier (vide = racine)'), value: currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
+    { name: 'folder', label: T('Dossier (vide = racine)'), value: folder ?? currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
   ], T('Créer'), async ({ title, folder }) => {
     if (!title) throw new Error(T('Donne un nom.'));
     if (/[\\/]/.test(title)) throw new Error(T('Le nom ne doit pas contenir de / (utilise le champ Dossier).'));
@@ -893,7 +1123,7 @@ function newFileModal(kind) {
     toast(T('Créé'));
   });
 }
-function importFiles(folder = null) {
+function importFiles(folder = null, { open = true } = {}) {
   const input = h('input', { type: 'file', multiple: true, class: 'hidden' });
   input.addEventListener('change', async () => {
     const list = [...input.files];
@@ -911,10 +1141,337 @@ function importFiles(folder = null) {
       } catch (e) { toast(`${f.name} : ${T(e.message)}`, { err: true, ms: 5000 }); }
     }
     await loadIndex();
-    if (ok) { toast(T('Fichiers importés : {n}', { n: ok })); if (last) openPath(last); }
+    if (ok) { toast(T('Fichiers importés : {n}', { n: ok })); if (last && open) openPath(last); }
   });
   document.body.append(input);
   input.click();
+}
+
+// ---------- explorateur de fichiers en grand (/browse/dossier) ----------
+// Façon explorateur de Windows : grandes icônes ou liste, tri, filtre, sélection multiple,
+// double-clic pour ouvrir, clic droit et appui long, glisser-déposer pour importer ou déplacer.
+const exp = { dir: '', sel: new Set(), anchor: null, filter: '', items: [], dragging: null };
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const browseUrl = (dir) => (dir ? `/browse/${enc(dir)}` : '/browse');
+function folderIsEmpty(dir) {
+  const inside = (p) => p === dir || p.startsWith(`${dir}/`);
+  return !state.notes.some((n) => inside(n.folder)) && !state.files.some((f) => inside(f.folder)) && !state.folders.some((f) => f !== dir && inside(f));
+}
+function explorerItems(dir) {
+  const folders = state.folders.filter((f) => parentOf(f) === dir).map((f) => ({ type: 'folder', path: f, name: f.split('/').pop(), kind: 'folder' }));
+  const mtimeOf = (f) => [...state.notes, ...state.files].filter((x) => x.folder === f || x.folder.startsWith(`${f}/`)).reduce((m, x) => (x.mtime > m ? x.mtime : m), '');
+  folders.forEach((f) => { f.mtime = mtimeOf(f.path); f.count = state.notes.filter((n) => n.folder === f.path).length + state.files.filter((x) => x.folder === f.path).length + state.folders.filter((x) => parentOf(x) === f.path).length; });
+  const notes = state.notes.filter((n) => n.folder === dir).map((n) => ({ type: 'item', path: n.path, name: displayName(n.path), fullName: n.path.split('/').pop(), kind: isSlides(n.path) ? 'slides' : 'note', mtime: n.mtime, size: n.size }));
+  const files = state.files.filter((f) => f.folder === dir).map((f) => ({ type: 'item', path: f.path, name: f.name, fullName: f.name, kind: f.kind || kindOf(f.path), mtime: f.mtime, size: f.size }));
+  const sort = LS.get('abm-exp-sort', { key: 'name', desc: false });
+  const cmp = {
+    name: (a, b) => a.name.localeCompare(b.name, LANG, { numeric: true }),
+    date: (a, b) => (a.mtime || '').localeCompare(b.mtime || ''),
+    size: (a, b) => (a.size || 0) - (b.size || 0),
+    type: (a, b) => (KINDS[a.kind]?.label || '').localeCompare(KINDS[b.kind]?.label || '', LANG) || a.name.localeCompare(b.name, LANG),
+  }[sort.key] || ((a, b) => a.name.localeCompare(b.name, LANG));
+  const order = (arr) => { arr.sort(cmp); if (sort.desc) arr.reverse(); return arr; };
+  let all = [...order(folders), ...order([...notes, ...files])];
+  const q = exp.filter.trim().toLowerCase();
+  if (q) all = all.filter((x) => x.name.toLowerCase().includes(q));
+  return all;
+}
+function showExplorer(dir) {
+  dir = dir.replace(/\/+$/, '');
+  if (dir && !state.folders.includes(dir)) { toast(T('Dossier introuvable : {path}', { path: dir }), { err: true }); return go('/browse', { replace: true }); }
+  if (exp.dir !== dir) { exp.sel.clear(); exp.anchor = null; exp.filter = ''; }
+  exp.dir = dir;
+  state.route = 'explorer'; setNav('browse');
+  document.title = `${dir ? dir.split('/').pop() : T('Tous les fichiers')} · ${T('Mémoire')}`;
+  const view = LS.get('abm-exp-view', 'grid');
+  // fil d'Ariane : chaque dossier est cliquable, et on peut y déposer des éléments
+  const crumbs = h('div', { class: 'exp-crumbs', role: 'navigation', 'aria-label': T('Emplacement') });
+  const addCrumb = (path, label) => {
+    const b = h('button', { class: 'exp-crumb', type: 'button', 'data-drop-folder': path, onclick: () => go(browseUrl(path)) }, label);
+    if (path) b.dataset.ctxFolder = path;
+    crumbs.append(b);
+  };
+  addCrumb('', h('span', {}, ico('home', 'ic-s'), h('span', { class: 'lbl', text: T('Mémoire') })));
+  let acc = '';
+  for (const part of dir ? dir.split('/') : []) { acc = acc ? `${acc}/${part}` : part; crumbs.append(ico('chevron-right', 'ic-s sep')); addCrumb(acc, part); }
+  const filterIn = h('input', { class: 'input exp-filter', type: 'search', placeholder: T('Filtrer ce dossier…'), 'aria-label': T('Filtrer ce dossier'), value: exp.filter });
+  filterIn.addEventListener('input', debounce(() => { exp.filter = filterIn.value; drawExplorerBody(); }, 120));
+  const tools = h('div', { class: 'exp-tools' },
+    iconBtn('arrow-left', T('Précédent'), () => history.back(), { class: 'icon-btn exp-back' }),
+    iconBtn('arrow-up', T('Dossier parent (Retour arrière)'), () => go(browseUrl(parentOf(dir))), { disabled: !dir || null }),
+    crumbs,
+    filterIn,
+    iconBtn('filter', T('Trier'), (e) => sortMenu(e.currentTarget)),
+    iconBtn(view === 'grid' ? 'dot-list' : 'grid', view === 'grid' ? T('Afficher en liste') : T('Afficher en grandes icônes'), () => { LS.set('abm-exp-view', view === 'grid' ? 'list' : 'grid'); showExplorer(exp.dir); }, { id: 'exp-view-btn' }),
+    h('button', { class: 'btn primary small exp-new', type: 'button', onclick: (e) => explorerNewMenu(e.currentTarget) }, ico('plus', 'ic-s'), h('span', { text: T('Nouveau') })),
+    iconBtn('upload', T('Importer des fichiers ici'), () => importFiles(exp.dir, { open: false }), { class: 'icon-btn exp-upload' }));
+  const body = h('div', { class: `exp-body ${view}`, id: 'exp-body', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': T('Contenu du dossier'), 'data-ctx-folder': dir, 'data-drop-folder': dir });
+  const status = h('footer', { class: 'exp-status', id: 'exp-status', 'aria-live': 'polite' });
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Explorateur') }))),
+    h('div', { class: 'explorer' }, tools, body, status));
+  installExplorerEvents(body);
+  state.onIndex = () => { if (state.route === 'explorer') drawExplorerBody(); };
+  drawExplorerBody();
+  if (!coarse()) body.focus({ preventScroll: true });
+}
+function sortMenu(anchor) {
+  const cur = LS.get('abm-exp-sort', { key: 'name', desc: false });
+  const set = (key) => { LS.set('abm-exp-sort', { key, desc: cur.key === key ? !cur.desc : key === 'date' || key === 'size' }); drawExplorerBody(); };
+  const mark = (key) => (cur.key === key ? (cur.desc ? '↓' : '↑') : '');
+  popover(anchor, [
+    { label: T('Nom'), icon: 'paper', hint: mark('name'), run: () => set('name') },
+    { label: T('Date de modification'), icon: 'clock', hint: mark('date'), run: () => set('date') },
+    { label: T('Type'), icon: 'tag', hint: mark('type'), run: () => set('type') },
+    { label: T('Taille'), icon: 'archive', hint: mark('size'), run: () => set('size') },
+  ], { label: T('Trier') });
+}
+function explorerNewMenu(anchor) {
+  const d = exp.dir;
+  popover(anchor, [
+    { label: T('Dossier'), icon: 'folder', run: () => newFolderHere(d) },
+    '-',
+    { label: T('Note'), icon: 'paper', run: () => newNoteModal(d) },
+    { label: T('Document'), icon: KINDS.document.icon, hint: '.html', run: () => newFileModal('document', d) },
+    { label: T('Tableur'), icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet', d) },
+    { label: T('Présentation'), icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides', d) },
+    { label: T('Code ou texte'), icon: KINDS.code.icon, run: () => newFileModal('code', d) },
+    '-',
+    { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(d, { open: false }) },
+  ], { label: T('Nouveau') });
+}
+function newFolderHere(dir) {
+  formModal(T('Nouveau dossier'), [{ name: 'name', label: T('Nom du dossier'), value: T('Nouveau dossier') }], T('Créer'), async ({ name }) => {
+    if (!name) throw new Error(T('Donne un nom au dossier.'));
+    if (/[\\/]/.test(name)) throw new Error(T('Le nom ne doit pas contenir de /'));
+    const r = await foldersApi.create(joinPath(dir, name));
+    await loadIndex();
+    if (state.route === 'explorer') { if (!coarse()) exp.sel = new Set([r.path]); drawExplorerBody(); }
+    toast(T('Dossier créé'));
+  });
+}
+function deleteFolderModal(dir) {
+  if (!folderIsEmpty(dir)) { toast(T('Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.'), { err: true, ms: 4000 }); return; }
+  modal(T('Supprimer ce dossier ?'), (close) => [
+    h('p', { text: T('Le dossier vide « {name} » sera supprimé.', { name: dir }) }),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+        try { await foldersApi.remove(dir); await loadIndex(); close(); if (state.route === 'explorer' && (exp.dir === dir || exp.dir.startsWith(`${dir}/`))) go(browseUrl(parentOf(dir))); toast(T('Dossier supprimé')); } catch (e) { toast(T(e.message), { err: true }); }
+      } }, ico('trash'), T('Supprimer'))),
+  ]);
+}
+function itemIcon(it, big) {
+  if (it.kind === 'image' && big) return h('img', { class: 'exp-thumb', src: `/files/${enc(it.path)}`, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+  return h('span', { class: `exp-ico k-${it.kind}` }, ico(it.type === 'folder' ? 'folder' : (KINDS[it.kind]?.icon || 'paper')));
+}
+function drawExplorerBody() {
+  const body = $('#exp-body'); if (!body) return;
+  const view = body.classList.contains('list') ? 'list' : 'grid';
+  exp.items = explorerItems(exp.dir);
+  const known = new Set(exp.items.map((x) => x.path));
+  exp.sel = new Set([...exp.sel].filter((p) => known.has(p)));
+  const rows = exp.items.map((it, i) => {
+    const typeLabel = it.type === 'folder' ? T('Dossier') : (KINDS[it.kind]?.label || T('Fichier'));
+    const el = h('div', {
+      class: `exp-item${exp.sel.has(it.path) ? ' sel' : ''}`, role: 'option', 'aria-selected': String(exp.sel.has(it.path)), tabindex: '-1',
+      'data-i': i, 'data-path-x': it.path, title: it.type === 'folder' ? it.path : (it.fullName || it.name),
+      draggable: coarse() ? 'false' : 'true',
+    });
+    if (it.type === 'folder') { el.dataset.ctxFolder = it.path; el.dataset.dropFolder = it.path; } else el.dataset.ctxPath = it.path;
+    if (view === 'grid') el.append(itemIcon(it, true), h('span', { class: 'exp-name', text: it.name }));
+    else el.append(h('span', { class: 'exp-cell name' }, itemIcon(it, false), h('span', { class: 'exp-name', text: it.name })),
+      h('span', { class: 'exp-cell type', text: typeLabel }),
+      h('span', { class: 'exp-cell date', text: it.mtime ? fmtDate(it.mtime) : '' }),
+      h('span', { class: 'exp-cell size', text: it.type === 'folder' ? T('{n} éléments', { n: it.count }) : fmtSize(it.size || 0) }));
+    return el;
+  });
+  const head = view === 'list' ? h('div', { class: 'exp-head', 'aria-hidden': 'true' },
+    ...[['name', T('Nom')], ['type', T('Type')], ['date', T('Modifié')], ['size', T('Taille')]].map(([k, l]) => h('button', { class: `exp-cell ${k}`, type: 'button', tabindex: '-1', onclick: () => { const cur = LS.get('abm-exp-sort', { key: 'name', desc: false }); LS.set('abm-exp-sort', { key: k, desc: cur.key === k ? !cur.desc : false }); drawExplorerBody(); } }, l))) : null;
+  const empty = !rows.length ? h('div', { class: 'exp-empty' }, ico('folder'), h('p', { text: exp.filter ? T('Rien ne correspond à « {q} ».', { q: exp.filter }) : T('Ce dossier est vide.') }),
+    exp.filter ? null : h('p', { class: 'muted', text: coarse() ? T('Touche « Nouveau » pour créer, ou importe des fichiers.') : T('Glisse des fichiers ici pour les importer, ou clique sur « Nouveau ».') }),
+    !exp.filter && exp.dir && folderIsEmpty(exp.dir) ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => deleteFolderModal(exp.dir) }, ico('trash', 'ic-s'), T('Supprimer ce dossier vide')) : null) : null;
+  body.replaceChildren(...[head, ...rows, empty].filter(Boolean));
+  drawExplorerStatus();
+}
+function drawExplorerStatus() {
+  const st = $('#exp-status'); if (!st) return;
+  const n = exp.items.length, k = exp.sel.size;
+  const size = exp.items.filter((x) => exp.sel.has(x.path) && x.type !== 'folder').reduce((s, x) => s + (x.size || 0), 0);
+  st.replaceChildren(...[h('span', { text: T('{n} éléments', { n }) }),
+    k ? h('span', { text: k === 1 ? T('1 élément sélectionné') : T('{n} éléments sélectionnés', { n: k }) }) : null,
+    k && size ? h('span', { text: fmtSize(size) }) : null,
+    k > 1 ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => deleteSelection() }, ico('trash', 'ic-s'), T('Supprimer')) : null].filter(Boolean));
+}
+function setSelection(paths, anchor = null) {
+  exp.sel = new Set(paths);
+  if (anchor != null) exp.anchor = anchor;
+  $('#exp-body')?.querySelectorAll('.exp-item').forEach((el) => { const on = exp.sel.has(el.dataset.pathX); el.classList.toggle('sel', on); el.setAttribute('aria-selected', String(on)); });
+  drawExplorerStatus();
+}
+function openExplorerItem(it) {
+  if (!it) return;
+  if (it.type === 'folder') go(browseUrl(it.path)); else openPath(it.path);
+}
+function focusItem(i) {
+  const body = $('#exp-body'); const el = body?.querySelector(`.exp-item[data-i="${i}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'nearest' });
+  exp.focus = i;
+  body.querySelectorAll('.exp-item.focus').forEach((x) => x.classList.remove('focus'));
+  el.classList.add('focus');
+}
+function installExplorerEvents(body) {
+  const itemOf = (e) => { const el = e.target.closest('.exp-item'); return el ? { el, it: exp.items[Number(el.dataset.i)] } : null; };
+  body.addEventListener('click', (e) => {
+    const hit = itemOf(e);
+    if (!hit) { if (e.target === body) setSelection([]); return; }
+    const i = Number(hit.el.dataset.i);
+    // téléphone et tablette : un toucher ouvre, comme dans l'explorateur du téléphone
+    if (coarse() && !e.ctrlKey && !e.metaKey && !e.shiftKey && !exp.sel.size) return openExplorerItem(hit.it);
+    if (e.shiftKey && exp.anchor != null) {
+      const [a, b] = [Math.min(exp.anchor, i), Math.max(exp.anchor, i)];
+      setSelection(exp.items.slice(a, b + 1).map((x) => x.path));
+    } else if (e.ctrlKey || e.metaKey || (coarse() && exp.sel.size)) {
+      const s = new Set(exp.sel); if (s.has(hit.it.path)) s.delete(hit.it.path); else s.add(hit.it.path);
+      setSelection(s, i);
+    } else setSelection([hit.it.path], i);
+    focusItem(i);
+  });
+  body.addEventListener('dblclick', (e) => { const hit = itemOf(e); if (hit && !coarse()) openExplorerItem(hit.it); });
+  body.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea')) return;
+    const n = exp.items.length;
+    const cur = exp.focus ?? (exp.anchor ?? -1);
+    const grid = body.classList.contains('grid');
+    const cols = grid ? Math.max(1, Math.round(body.clientWidth / (body.querySelector('.exp-item')?.offsetWidth + 8 || 120))) : 1;
+    const move = (to) => {
+      if (!n) return;
+      const i = Math.max(0, Math.min(n - 1, to));
+      if (e.shiftKey && exp.anchor != null) { const [a, b] = [Math.min(exp.anchor, i), Math.max(exp.anchor, i)]; setSelection(exp.items.slice(a, b + 1).map((x) => x.path)); } else setSelection([exp.items[i].path], i);
+      focusItem(i);
+    };
+    const k = e.key;
+    if (k === 'ArrowRight' && grid) { e.preventDefault(); move(cur + 1); }
+    else if (k === 'ArrowLeft' && grid) { e.preventDefault(); move(cur - 1); }
+    else if (k === 'ArrowDown') { e.preventDefault(); move(cur < 0 ? 0 : cur + cols); }
+    else if (k === 'ArrowUp' && e.altKey) { e.preventDefault(); if (exp.dir) go(browseUrl(parentOf(exp.dir))); }
+    else if (k === 'ArrowUp') { e.preventDefault(); move(cur < 0 ? 0 : cur - cols); }
+    else if (k === 'Home') { e.preventDefault(); move(0); }
+    else if (k === 'End') { e.preventDefault(); move(n - 1); }
+    else if (k === 'Enter') { e.preventDefault(); if (exp.sel.size === 1) openExplorerItem(exp.items.find((x) => exp.sel.has(x.path))); }
+    else if (k === 'Backspace') { e.preventDefault(); if (exp.dir) go(browseUrl(parentOf(exp.dir))); }
+    else if (k === 'Delete') { e.preventDefault(); deleteSelection(); }
+    else if (k === 'F2') { e.preventDefault(); if (exp.sel.size === 1) renameInExplorer([...exp.sel][0]); }
+    else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'a') { e.preventDefault(); setSelection(exp.items.map((x) => x.path)); }
+    else if (k === 'Escape') { if (exp.sel.size) { e.preventDefault(); e.stopPropagation(); setSelection([]); } }
+  });
+  // glisser un élément sur un dossier pour le déplacer ; glisser des fichiers de l'ordinateur pour les importer
+  const root = body.closest('.explorer');
+  root.addEventListener('dragstart', (e) => {
+    const hit = itemOf(e); if (!hit) return;
+    if (!exp.sel.has(hit.it.path)) setSelection([hit.it.path], Number(hit.el.dataset.i));
+    exp.dragging = [...exp.sel];
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', exp.dragging.join('\n'));
+  });
+  root.addEventListener('dragend', () => { exp.dragging = null; root.querySelectorAll('.drop-on').forEach((x) => x.classList.remove('drop-on')); });
+  const dropTarget = (e) => e.target.closest('[data-drop-folder]');
+  root.addEventListener('dragover', (e) => {
+    const t = dropTarget(e); if (!t) return;
+    const files = e.dataTransfer?.types?.includes('Files');
+    if (!files && !exp.dragging) return;
+    const dest = t.dataset.dropFolder;
+    if (exp.dragging && (exp.dragging.includes(dest) || exp.dragging.every((p) => parentOf(p) === dest))) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = files ? 'copy' : 'move';
+    root.querySelectorAll('.drop-on').forEach((x) => x !== t && x.classList.remove('drop-on'));
+    t.classList.add('drop-on');
+  });
+  root.addEventListener('dragleave', (e) => { const t = dropTarget(e); if (t && !t.contains(e.relatedTarget)) t.classList.remove('drop-on'); });
+  root.addEventListener('drop', async (e) => {
+    const t = dropTarget(e); if (!t) return;
+    e.preventDefault();
+    t.classList.remove('drop-on');
+    const dest = t.dataset.dropFolder;
+    if (e.dataTransfer.files?.length) return uploadInto(dest, [...e.dataTransfer.files]);
+    if (exp.dragging) { const list = exp.dragging; exp.dragging = null; await moveInto(list, dest); }
+  });
+}
+async function uploadInto(dest, list) {
+  let ok = 0;
+  toast(T('Import en cours ({n})…', { n: list.length }), { ms: 1500 });
+  for (const f of list) {
+    try {
+      const target = joinPath(dest, f.name);
+      if (/\.md$/i.test(f.name)) await notesApi.create(target, await f.text()); else await filesApi.upload(target, f);
+      ok++;
+    } catch (e) { toast(`${f.name} : ${T(e.message)}`, { err: true, ms: 5000 }); }
+  }
+  await loadIndex();
+  if (ok) toast(T('Fichiers importés : {n}', { n: ok }));
+}
+async function moveInto(paths, dest) {
+  let ok = 0, links = 0;
+  for (const p of paths) {
+    if (state.folders.includes(p)) { toast(T('Pour l\'instant, on ne peut pas déplacer un dossier entier : déplace ce qu\'il contient.'), { err: true, ms: 4500 }); continue; }
+    const to = joinPath(dest, p.split('/').pop());
+    if (to === p) continue;
+    try {
+      if (/\.md$/i.test(p)) { const r = await notesApi.move(p, to); links += r.updatedLinks || 0; } else await filesApi.move(p, to);
+      ok++;
+    } catch (e) { toast(`${p.split('/').pop()} : ${T(e.message)}`, { err: true, ms: 5000 }); }
+  }
+  await loadIndex();
+  if (ok) toast(links ? T('Déplacés : {n}. Liens mis à jour : {k}', { n: ok, k: links }) : T('Déplacés : {n}', { n: ok }));
+}
+function renameInExplorer(path) {
+  if (state.folders.includes(path)) { toast(T('Pour l\'instant, on ne peut pas renommer un dossier : crée-en un autre et déplace ce qu\'il contient.'), { err: true, ms: 4500 }); return; }
+  const isNote = /\.md$/i.test(path);
+  const base = path.split('/').pop();
+  const ext = isNote ? (isSlides(path) ? '.slides.md' : '.md') : (/\.[a-z0-9]{1,8}$/i.exec(base)?.[0] || '');
+  const stem = base.slice(0, base.length - ext.length);
+  formModal(T('Renommer'), [{ name: 'name', label: ext ? T('Nouveau nom (l\'extension {ext} est gardée)', { ext }) : T('Nouveau nom'), value: stem }], T('Renommer'), async ({ name }) => {
+    if (!name) throw new Error(T('Indique un nom.'));
+    if (/[\\/]/.test(name)) throw new Error(T('Le nom ne doit pas contenir de /'));
+    const to = joinPath(parentOf(path), name + ext);
+    if (to === path) return;
+    const r = isNote ? await notesApi.move(path, to) : await filesApi.move(path, to);
+    await loadIndex();
+    exp.sel = new Set([r.to || to]); drawExplorerBody();
+    toast(r.updatedLinks ? T('Renommé. Liens mis à jour : {n}', { n: r.updatedLinks }) : T('Renommé'));
+  });
+}
+function moveSelectionModal(paths) {
+  formModal(T('Déplacer vers…'), [{ name: 'folder', label: T('Dossier (vide = racine)'), value: exp.dir, list: 'dl-folders' }], T('Déplacer'), async ({ folder }) => {
+    await moveInto(paths, folder.replace(/^\/+|\/+$/g, ''));
+  });
+}
+function deleteSelection() {
+  const paths = [...exp.sel];
+  if (!paths.length) return;
+  if (paths.length === 1) {
+    const p = paths[0];
+    if (state.folders.includes(p)) return deleteFolderModal(p);
+    return /\.md$/i.test(p) ? deleteNoteModal(p) : deleteFileModal(p);
+  }
+  modal(T('Supprimer {n} éléments ?', { n: paths.length }), (close) => [
+    h('p', { text: T('Ils seront supprimés. Si l\'historique Git est activé, tu peux encore les récupérer depuis le dossier.') }),
+    h('ul', { class: 'exp-del-list' }, paths.slice(0, 8).map((p) => h('li', { text: p.split('/').pop() })), paths.length > 8 ? h('li', { text: '…' }) : null),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+        let ok = 0;
+        for (const p of paths) {
+          try {
+            if (state.folders.includes(p)) { if (!folderIsEmpty(p)) continue; await foldersApi.remove(p); }
+            else if (/\.md$/i.test(p)) await notesApi.remove(p); else await filesApi.remove(p);
+            ok++;
+          } catch (e) { toast(`${p.split('/').pop()} : ${T(e.message)}`, { err: true, ms: 5000 }); }
+        }
+        exp.sel.clear(); close(); await loadIndex();
+        toast(T('Éléments supprimés : {n}', { n: ok }));
+        if (ok < paths.length) toast(T('Les dossiers qui ne sont pas vides ont été gardés.'), { ms: 4000 });
+      } }, ico('trash'), T('Supprimer'))),
+  ]);
 }
 
 // ---------- palette rapide (Ctrl+K) ----------
@@ -982,7 +1539,7 @@ async function showSearch(params) {
     results.replaceChildren(...list.map((n, i) => {
       const p = h('p');
       if (n.snippet) highlight(p, n.snippet, terms);
-      return h('button', { class: 'result', type: 'button', style: { animationDelay: `${Math.min(i, 10) * 25}ms` }, onclick: () => go(noteUrl(n.path)) },
+      return h('button', { class: 'result', type: 'button', 'data-ctx-path': n.path, style: { animationDelay: `${Math.min(i, 10) * 25}ms` }, onclick: () => go(noteUrl(n.path)) },
         h('b', { text: n.title }), h('div', { class: 'path', text: n.path }), n.snippet ? p : null);
     }));
   };
@@ -1251,8 +1808,8 @@ async function showSettings() {
   const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: h('input', { class: 'input', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', id: 'pw-code' }) };
   const pwErr = errBox();
   const pwForm = h('form', { style: { maxWidth: '420px' } }, pwErr,
-    h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), pw.cur),
-    h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), pw.nw),
+    h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), passwordField(pw.cur)),
+    h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), passwordField(pw.nw)),
     h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pw.code),
     h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
   pwForm.addEventListener('submit', async (e) => {
@@ -1280,8 +1837,30 @@ async function showSettings() {
       h('h2', { text: T('Aide') }),
       h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
       h('h2', { text: T('À propos') }),
+      versionBox(),
       h('p', { class: 'empty', style: { padding: 0 } }, T('Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.')))));
   loadTokens();
+}
+function versionBox() {
+  const line = h('p', { class: 'version-line' });
+  const btn = h('button', { class: 'btn', type: 'button' }, ico('download'), T('Chercher une mise à jour'));
+  const show = (v) => {
+    if (!v) { line.textContent = ''; return; }
+    const parts = [T('Version {v}', { v: v.version })];
+    if (!v.enabled) parts.push(T('recherche de mise à jour désactivée (UPDATE_CHECK=false)'));
+    else if (v.updateAvailable) parts.push(T('la {v} est disponible', { v: v.latest }));
+    else if (v.error) parts.push(T('impossible de vérifier pour l’instant'));
+    else if (v.checkedAt) parts.push(T('à jour'));
+    line.replaceChildren(h('span', { text: parts.join(' · ') }));
+    if (v.updateAvailable) line.append(' ', h('button', { class: 'btn small', type: 'button', onclick: () => updateModal(v) }, T('Comment mettre à jour')));
+    btn.hidden = !v.enabled;
+  };
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { const v = await api('POST', '/api/v1/version/check'); state.version = v; show(v); if (v.updateAvailable) { LS.set('abm-update-dismissed', ''); showUpdateBanner(v); } } catch (ex) { toast(T(ex.message), { err: true }); } finally { btn.disabled = false; }
+  });
+  if (state.version) show(state.version); else api('GET', '/api/v1/version').then((v) => { state.version = v; show(v); }).catch(() => {});
+  return h('div', { class: 'version-box' }, line, btn);
 }
 async function logout() {
   await api('POST', '/api/auth/logout').catch(() => {});
@@ -1297,6 +1876,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'k' || k === 'o' || k === 'p') { e.preventDefault(); palette(); }
   else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newNoteModal(); }
+  else if (k === 'e' && e.shiftKey) { e.preventDefault(); go('/browse'); }
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }
   else if (k === 's' && state.file?.view?.saver) { e.preventDefault(); state.file.view.saver.save(); }
   else if (k === 'g') { e.preventDefault(); go('/graph'); }

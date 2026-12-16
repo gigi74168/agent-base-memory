@@ -7,6 +7,8 @@ import { NoteStore } from './store.js';
 import { AuthStore, SESSION_COOKIE } from './auth.js';
 import { GitHistory } from './git.js';
 import { apiRouter, requireScope } from './api.js';
+import { UpdateChecker } from './updates.js';
+import { Renderer } from './render.js';
 import { mcpHandler } from './mcp.js';
 import { oauthRouter, baseUrl } from './oauth.js';
 import { HttpError } from './errors.js';
@@ -36,6 +38,8 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   const stopAuthWatch = auth.watch();
   const tunnel = new Tunnel({ appDir: path.join(config.dataDir, APP_DIR), ...tunnelOpts });
   await tunnel.init();
+  const renderer = new Renderer({ url: config.renderUrl, appUrl: config.renderAppUrl, auth, log });
+  const updates = new UpdateChecker({ enabled: config.updateCheck, ...(config.updateUrl ? { url: config.updateUrl } : {}), log }).start();
   // commit régulier des changements faits directement dans le dossier de l'hôte
   const timer = setInterval(() => git.commitAll('Changements faits hors de l\'appli', 'hote'), 60000);
   timer.unref();
@@ -83,7 +87,8 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   const setCookie = (req, res, session) => {
     const secure = config.cookieSecure === 'auto' ? req.secure : /^(1|true|yes)$/i.test(config.cookieSecure);
-    res.cookie(SESSION_COOKIE, session.token, { httpOnly: true, sameSite: 'lax', secure, expires: session.expires, path: '/' });
+    // Sans « Rester connecté », pas de date d'expiration : le navigateur oublie le cookie en se fermant.
+    res.cookie(SESSION_COOKIE, session.token, { httpOnly: true, sameSite: 'lax', secure, path: '/', ...(session.remember === false ? {} : { expires: session.expires }) });
   };
 
   app.get('/healthz', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
@@ -115,20 +120,20 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   authR.post('/logout', (req, res) => { res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); });
   authR.post('/logout-all', requireScope('admin'), ah(async (req, res) => { await auth.logoutEverywhere(); res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); }));
   authR.post('/password', requireScope('admin'), ah(async (req, res) => {
-    const s = await auth.changePassword(req.body || {});
+    const s = await auth.changePassword({ ...(req.body || {}), remember: req.principal?.remember !== false });
     setCookie(req, res, s);
     res.json({ ok: true });
   }));
   app.use('/api/auth', authR);
 
   // ---------- API REST ----------
-  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel }));
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));
 
   // ---------- MCP ----------
-  const mcp = mcpHandler(store);
+  const mcp = mcpHandler(store, { renderer });
   const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });
   app.all('/mcp', mcpJson, (req, res, next) => {
     if (!req.principal || req.principal.kind !== 'token') {
@@ -161,6 +166,46 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.sendFile(f.abs);
   }));
 
+  // ---------- pages web (.html) affichées en direct ----------
+  // La page tourne dans une origine « opaque » (bac à sable sans allow-same-origin) : ses scripts
+  // ne peuvent lire ni tes cookies, ni l'API, ni tes autres notes. Elle peut charger des scripts et
+  // polices depuis Internet (https), comme les pages faites par une IA.
+  const VIEW_HEADERS = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': [
+      "default-src 'none'",
+      "script-src 'unsafe-inline' 'unsafe-eval' https: blob: data:",
+      "style-src 'unsafe-inline' https:",
+      "img-src https: data: blob:",
+      "font-src https: data:",
+      "media-src https: data: blob:",
+      "connect-src https:",
+      "worker-src blob:",
+      "frame-src https:",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'self'",
+      'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-forms allow-pointer-lock',
+    ].join('; '),
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': 'private, no-cache',
+  };
+  // Cadre vide pour les diapos « libres » (HTML/CSS/JS) : l'éditeur lui envoie le contenu par postMessage,
+  // il l'affiche dans le même bac à sable que les pages web.
+  const SLIDE_FRAME = '<!doctype html><html><head><meta charset="utf-8"></head><body><script>'
+    + 'addEventListener("message",function(e){if(e.source!==parent||!e.data||e.data.type!=="abm-slide")return;'
+    + 'document.open();document.write(String(e.data.html));document.close();},{once:true});'
+    + 'parent.postMessage({type:"abm-slide-ready"},"*");</script></body></html>';
+  app.get('/view-frame/slide', requireScope('read'), (_req, res) => res.set(VIEW_HEADERS).send(SLIDE_FRAME));
+  app.get('/view/*', requireScope('read'), ah(async (req, res) => {
+    const rel = req.params[0];
+    if (!/\.html?$/i.test(rel)) throw new HttpError(404, 'not_found', 'Seules les pages .html s\'affichent ici. Les autres fichiers sont sous /files/.');
+    const f = await store.readFile(rel);
+    res.set(VIEW_HEADERS);
+    res.sendFile(f.abs);
+  }));
+
   // ---------- interface web ----------
   const vendor = {
     '/vendor/force-graph.min.js': `${NM}/force-graph/dist/force-graph.min.js`,
@@ -174,7 +219,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     setHeaders: (res, p) => res.set('Cache-Control', p.endsWith('.html') ? 'no-cache' : 'public, max-age=3600'),
   }));
   const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
-  app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/login', '/setup', '/search'], (_req, res) => {
+  app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/login', '/setup', '/search', '/render', '/browse', '/browse/*'], (_req, res) => {
     res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' }).sendFile(path.join(PUBLIC, 'index.html'));
   });
 
@@ -190,5 +235,5 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.status(status).json(body);
   });
 
-  return { app, store, auth, git, tunnel, close: () => { clearInterval(timer); stopAuthWatch(); tunnel.stop(); store.close(); } };
+  return { app, store, auth, git, tunnel, updates, renderer, close: () => { clearInterval(timer); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
 }

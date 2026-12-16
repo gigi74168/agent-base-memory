@@ -25,7 +25,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # navigateur sans écran pour les tests de captures d'écran (service « rendu »)
+      - run: docker run -d --name rendu --network host chromedp/headless-shell:latest
       - run: npm test
+        env:
+          RENDER_URL: http://127.0.0.1:9222
 
   navigateur:
     name: Tests navigateur (ordi, iPhone, Android)

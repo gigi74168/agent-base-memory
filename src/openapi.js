@@ -1,4 +1,5 @@
 // Description OpenAPI 3.1 de l'API REST (servie sur /api/v1/openapi.json, lisible par ChatGPT Actions, Open WebUI…).
+import { VERSION } from './version.js';
 export function openapi(serverUrl) {
   const note = { $ref: '#/components/schemas/Note' };
   const pathParam = { name: 'path', in: 'path', required: true, description: 'Chemin de la note, ex : projets/homelab.md (les / sont gardés tels quels)', schema: { type: 'string' } };
@@ -7,7 +8,7 @@ export function openapi(serverUrl) {
     openapi: '3.1.0',
     info: {
       title: 'Agent Base Memory API',
-      version: '0.3.0',
+      version: VERSION,
       description: 'Base de connaissances Markdown partagée entre agents IA. Authentification : en-tête `Authorization: Bearer abm_...` (jeton créé dans Réglages > Jetons d\'agents).',
     },
     servers: [{ url: `${serverUrl}/api/v1` }],
@@ -54,10 +55,22 @@ export function openapi(serverUrl) {
       '/search': { get: { operationId: 'searchNotes', summary: 'Recherche plein texte', parameters: [{ name: 'q', in: 'query', required: true, schema: { type: 'string' } }, { name: 'limit', in: 'query', schema: { type: 'integer' } }, { name: 'tag', in: 'query', schema: { type: 'string' } }, { name: 'folder', in: 'query', schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } } },
       '/graph': { get: { operationId: 'getGraph', summary: 'Carte des notes (nœuds et liens)', parameters: [{ name: 'center', in: 'query', schema: { type: 'string' } }, { name: 'depth', in: 'query', schema: { type: 'integer' } }, { name: 'tags', in: 'query', schema: { type: 'boolean' } }], responses: { 200: { description: 'OK' } } } },
       '/tags': { get: { operationId: 'listTags', summary: 'Tags et nombre de notes', responses: { 200: { description: 'OK' } } } },
-      '/folders': { get: { operationId: 'listFolders', summary: 'Dossiers', responses: { 200: { description: 'OK' } } } },
+      '/folders': {
+        get: { operationId: 'listFolders', summary: 'Dossiers', responses: { 200: { description: 'OK' } } },
+        post: { operationId: 'createFolder', summary: 'Créer un dossier (vide)', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['path'], properties: { path: { type: 'string', example: 'projets/2027' } } } } } }, responses: { 201: { description: 'Créé' } } },
+      },
+      '/folders/{path}': { delete: { operationId: 'deleteFolder', summary: 'Supprimer un dossier vide', parameters: [{ name: 'path', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Supprimé' }, 409: { description: 'Dossier pas vide' } } } },
+      '/screenshot': { get: { operationId: 'screenshot', summary: 'Capture d\'écran PNG du rendu (service « rendu » nécessaire)', parameters: [
+        { name: 'path', in: 'query', required: true, schema: { type: 'string' } },
+        { name: 'slide', in: 'query', schema: { type: 'integer', minimum: 1 } },
+        { name: 'device', in: 'query', schema: { type: 'string', enum: ['ordinateur', 'tablette', 'telephone'] } },
+        { name: 'width', in: 'query', schema: { type: 'integer', minimum: 320, maximum: 2560 } },
+        { name: 'full_page', in: 'query', schema: { type: 'boolean' } },
+        { name: 'theme', in: 'query', schema: { type: 'string' } },
+      ], responses: { 200: { description: 'Image PNG', content: { 'image/png': {} } }, 503: { description: 'Service de rendu non activé' } } } },
       '/images': {
         get: { operationId: 'listImages', summary: 'Images du coffre', responses: { 200: { description: 'OK' } } },
-        post: { operationId: 'uploadImage', summary: 'Envoyer une image (renvoie le Markdown à insérer)', parameters: [{ name: 'note', in: 'query', schema: { type: 'string' }, description: 'Note qui contiendra l\'image (pour un lien relatif)' }, { name: 'filename', in: 'query', schema: { type: 'string' } }], requestBody: { required: true, content: { 'image/*': { schema: { type: 'string', format: 'binary' } }, 'application/json': { schema: { type: 'object', required: ['data_base64'], properties: { filename: { type: 'string' }, data_base64: { type: 'string' }, note_path: { type: 'string' } } } } } }, responses: { 201: { description: 'Créée', content: { 'application/json': { schema: { $ref: '#/components/schemas/Image' } } } }, 400: err } },
+        post: { operationId: 'uploadImage', summary: 'Envoyer une image et, avec insert_into, la placer dans une note, une présentation ou un document .html', parameters: [{ name: 'note', in: 'query', schema: { type: 'string' }, description: 'Note qui contiendra l\'image (pour un lien relatif)' }, { name: 'filename', in: 'query', schema: { type: 'string' } }, { name: 'insert_into', in: 'query', schema: { type: 'string' }, description: 'Note .md, présentation .slides.md ou document .html où placer l\'image' }, { name: 'slide', in: 'query', schema: { type: 'integer', minimum: 1 }, description: 'Présentation : n° de la diapo (par défaut la dernière)' }, { name: 'caption', in: 'query', schema: { type: 'string' } }], requestBody: { required: true, content: { 'image/*': { schema: { type: 'string', format: 'binary' } }, 'application/json': { schema: { type: 'object', required: ['data_base64'], properties: { filename: { type: 'string' }, data_base64: { type: 'string' }, note_path: { type: 'string' }, insert_into: { type: 'string' }, slide: { type: 'integer', minimum: 1 }, caption: { type: 'string' } } } } } }, responses: { 201: { description: 'Créée', content: { 'application/json': { schema: { $ref: '#/components/schemas/Image' } } } }, 400: err } },
       },
       '/files': {
         get: { operationId: 'listFiles', summary: 'Fichiers qui ne sont pas des notes (documents, tableurs, code, Office, PDF, images)', parameters: [{ name: 'kind', in: 'query', schema: { type: 'string' } }, { name: 'folder', in: 'query', schema: { type: 'string' } }], responses: { 200: { description: 'OK' } } },

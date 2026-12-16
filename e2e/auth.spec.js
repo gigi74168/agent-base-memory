@@ -88,11 +88,31 @@ test('premier lancement : assistant, puis connexion', async ({ page }) => {
   await page.getByRole('button', { name: 'Se déconnecter' }).click();
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await page.getByLabel('Identifiant').fill('paul');
-  await page.getByLabel('Mot de passe').fill('motdepasse-123');
+  await page.getByLabel('Mot de passe', { exact: true }).fill('motdepasse-123');
+  // petit œil : affiche puis recache le mot de passe, sans perdre la saisie
+  const pw = page.locator('#password');
+  await expect(pw).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Afficher le mot de passe' }).click();
+  await expect(pw).toHaveAttribute('type', 'text');
+  await expect(pw).toHaveValue('motdepasse-123');
+  await page.getByRole('button', { name: 'Cacher le mot de passe' }).click();
+  await expect(pw).toHaveAttribute('type', 'password');
+  // « Rester connecté » cochée par défaut ; décochée ici, le cookie est oublié à la fermeture du navigateur
+  const remember = page.getByRole('checkbox', { name: 'Rester connecté' });
+  await expect(remember).toBeChecked();
+  await remember.uncheck();
   await page.getByLabel('Code à 6 chiffres').fill('000000');
   await page.getByRole('button', { name: 'Se connecter' }).click();
   await expect(page.locator('.msg.err')).toBeVisible();
   await page.getByLabel('Code à 6 chiffres').fill(totp(secret, { time: Date.now() + 30_000 }));
   await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('heading', { name: 'Ta mémoire' })).toBeVisible();
+  await expect(page.locator('#app')).toBeVisible();
+  const all = await page.context().cookies();
+  const sess = all.find((c) => c.name === 'abm_session');
+  expect(sess, JSON.stringify(all)).toBeTruthy();
+  expect(sess.expires, 'cookie de session sans date').toBe(-1);
+  // le choix est retenu sur cet appareil
+  await page.goto(base + '/settings');
+  await page.getByRole('button', { name: 'Se déconnecter' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Rester connecté' })).not.toBeChecked();
 });

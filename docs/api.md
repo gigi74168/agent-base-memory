@@ -20,6 +20,10 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 
 | Méthode et route | Rôle |
 |---|---|
+| `GET /version` | Version installée, dernière version publiée et `update_available` (voir `UPDATE_CHECK`). |
+| `POST /version/check` | Relance la recherche de mise à jour tout de suite (administrateur). |
+| `GET /screenshot?path=&slide=&device=&width=&full_page=&theme=` | Capture PNG du rendu d'une note, d'une diapo, d'un document, d'une page web… `device` : `ordinateur`, `tablette` ou `telephone`. `503` si le service de rendu n'est pas activé (voir [captures.md](captures.md)). |
+| `GET /render` | Le service de rendu est-il activé et joignable. |
 | `GET /status` | État : nombre de notes, fichiers, liens, numéro de révision (change à chaque modification). |
 | `GET /notes?folder=&tag=` | Liste des notes (chemin, titre, tags, taille, date, version). |
 | `GET /notes/{chemin}` | Une note : contenu, frontmatter, liens, rétroliens, images, version. En-tête `ETag` = version. Avec `Accept: text/markdown`, renvoie le Markdown brut. |
@@ -33,9 +37,11 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `GET /search?q=&tag=&folder=&limit=` | Recherche plein texte avec extraits. |
 | `GET /graph?center=&depth=&unresolved=&tags=` | Nœuds et liens de la carte. |
 | `GET /tags` | Tags et nombre de notes. |
-| `GET /folders` | Dossiers. |
+| `GET /folders` | Dossiers (y compris les dossiers vides). |
+| `POST /folders` | Crée un dossier : `{ "path": "cours/réseau" }`. `201`, avec `created: false` s'il existait déjà. |
+| `DELETE /folders/{chemin}` | Supprime un dossier **vide**. `409 folder_not_empty` s'il contient encore quelque chose. |
 | `GET /images` | Images du dossier des données. |
-| `POST /images?note={chemin}` | Envoie une image (voir plus bas). |
+| `POST /images?note={chemin}` | Envoie une image (voir plus bas). Avec `insert_into={chemin}` (et `slide=n`), l'image est placée directement dans la note, la diapo ou le document. |
 | `GET /files?kind=&folder=` | Fichiers qui ne sont pas des notes : documents, tableurs, code, Office, images. `kind` : `document`, `sheet`, `code`, `text`, `docx`, `xlsx`, `pptx`, `pdf`, `image`… |
 | `GET /files/{chemin}` | Contenu d'un fichier texte (`.html`, `.csv`, `.txt`, code) avec sa version. 5 Mo au plus. |
 | `PUT /files/{chemin}` | Crée ou remplace un fichier texte : `{ "content", "expected_version" }` ou texte brut avec `If-Match`. |
@@ -87,7 +93,7 @@ Réponse :
 }
 ```
 
-Colle `markdown` ou `wikiEmbed` dans la note. Formats : png, jpg, gif, webp, avif, svg. Taille max : `MAX_IMAGE_MB` (10 Mo par défaut). Les SVG sont servis avec une politique de sécurité stricte (bac à sable) et nettoyés à l'affichage dans les notes : un script caché dedans ne s'exécute pas.
+Colle `markdown` ou `wikiEmbed` dans la note, ou laisse l'API le faire : `insert_into` (note `.md`, présentation `.slides.md` avec `slide`, ou document `.html`) et `caption` facultative. La réponse contient alors `inserted`. Formats : png, jpg, gif, webp, avif, svg. Taille max : `MAX_IMAGE_MB` (10 Mo par défaut). Les SVG sont servis avec une politique de sécurité stricte (bac à sable) et nettoyés à l'affichage dans les notes : un script caché dedans ne s'exécute pas.
 
 ## Erreurs
 

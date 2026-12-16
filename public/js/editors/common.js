@@ -15,8 +15,10 @@ export const KINDS = {
   pdf: { label: 'PDF', icon: 'books' },
   office: { label: T('Fichier Office'), icon: 'archive' },
   image: { label: T('Image'), icon: 'gallery' },
+  model: { label: T('Modèle 3D'), icon: 'pillar' },
   other: { label: T('Fichier'), icon: 'archive' },
 };
+export const MODEL_EXT = ['glb', 'gltf', 'obj', 'stl', '3mf', 'ply'];
 export const kindOf = (p) => {
   const name = p.split('/').pop().toLowerCase();
   if (name.endsWith('.slides.md')) return 'slides';
@@ -29,6 +31,7 @@ export const kindOf = (p) => {
   if (['docx', 'xlsx', 'pptx', 'pdf'].includes(ext)) return ext;
   if (['odt', 'ods', 'odp', 'doc', 'xls', 'ppt'].includes(ext)) return 'office';
   if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg'].includes(ext)) return 'image';
+  if (MODEL_EXT.includes(ext)) return 'model';
   return 'code';
 };
 export const TEXT_KINDS = new Set(['text', 'document', 'sheet', 'code']);
@@ -112,20 +115,93 @@ export function tool(label, title, onclick, extra = {}) {
 }
 export const sep = () => h('span', { class: 'sep' });
 
-// Petit menu déroulant attaché à un bouton
-export function popover(anchor, items) {
-  document.querySelector('.pop')?.remove();
-  const pop = h('div', { class: 'pop', role: 'menu' }, items.map((it) => (it === '-' ? h('div', { class: 'pop-sep' })
-    : h('button', { class: 'pop-item', type: 'button', role: 'menuitem', onmousedown: (e) => e.preventDefault(), onclick: () => { pop.remove(); it.run(); } },
+// Petit menu déroulant attaché à un bouton, ou ouvert à un point précis ({ x, y }) pour le clic droit.
+// Une entrée : { label, icon, hint, run, danger, disabled } ; '-' pour un trait de séparation.
+export function popover(anchor, items, { label = null } = {}) {
+  closePopover();
+  const list = items.filter(Boolean);
+  const pop = h('div', { class: 'pop', role: 'menu', 'aria-label': label }, list.map((it) => (it === '-' ? h('div', { class: 'pop-sep', role: 'separator' })
+    : h('button', { class: `pop-item${it.danger ? ' danger' : ''}`, type: 'button', role: 'menuitem', disabled: it.disabled || null, onmousedown: (e) => e.preventDefault(), onclick: () => { closePopover(); it.run(); } },
       it.icon ? ico(it.icon, 'ic-s') : null, h('span', { text: it.label }), it.hint ? h('small', { text: it.hint }) : null))));
   document.body.append(pop);
-  const r = anchor.getBoundingClientRect();
+  const isPoint = anchor && !(anchor instanceof Element);
+  const r = isPoint ? { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y } : anchor.getBoundingClientRect();
+  const gap = isPoint ? 2 : 6;
   const w = pop.offsetWidth, hh = pop.offsetHeight;
   pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
-  pop.style.top = `${r.bottom + 6 + hh > innerHeight ? Math.max(8, r.top - hh - 6) : r.bottom + 6}px`;
-  const off = (e) => { if (!pop.contains(e.target) && e.target !== anchor) { pop.remove(); document.removeEventListener('pointerdown', off, true); } };
-  setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
-  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') pop.remove(); });
-  pop.querySelector('button')?.focus({ preventScroll: true });
+  pop.style.top = `${r.bottom + gap + hh > innerHeight ? Math.max(8, r.top - hh - gap) : r.bottom + gap}px`;
+  const off = (e) => { if (!pop.contains(e.target) && e.target !== anchor) closePopover(); };
+  const onKey = (e) => {
+    const btns = [...pop.querySelectorAll('.pop-item:not([disabled])')];
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePopover(); if (!isPoint) anchor.focus?.(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length]?.focus(); }
+  };
+  const onScroll = (e) => { if (!pop.contains(e.target)) closePopover(); };
+  setTimeout(() => {
+    if (!pop.isConnected) return;
+    document.addEventListener('pointerdown', off, true);
+    // seul un défilement fait par l'utilisateur ferme le menu (pas celui de la page qui se met en place)
+    window.addEventListener('wheel', onScroll, { capture: true, passive: true });
+    window.addEventListener('touchmove', onScroll, { capture: true, passive: true });
+    window.addEventListener('resize', closePopover);
+  }, 0);
+  pop.addEventListener('keydown', onKey);
+  pop._cleanup = () => { document.removeEventListener('pointerdown', off, true); window.removeEventListener('wheel', onScroll, { capture: true }); window.removeEventListener('touchmove', onScroll, { capture: true }); window.removeEventListener('resize', closePopover); };
+  pop.querySelector('.pop-item:not([disabled])')?.focus({ preventScroll: true });
   return pop;
+}
+export function closePopover() {
+  const old = document.querySelector('.pop');
+  if (old) { old._cleanup?.(); old.remove(); }
+}
+
+// Clic droit (ordinateur) et appui long (téléphone, tablette) ouvrent le même menu.
+// getItems(event, target) renvoie la liste des entrées, ou rien pour laisser le menu du navigateur.
+const LONG_PRESS_MS = 480;
+export function contextMenu(el, getItems, { selector = null, label = null } = {}) {
+  const pick = (e) => (selector ? e.target.closest(selector) : el);
+  const open = (e, target, x, y) => {
+    const items = getItems(e, target);
+    if (!items?.length) return false;
+    popover({ x, y }, items, { label });
+    return true;
+  };
+  el.addEventListener('contextmenu', (e) => {
+    const target = pick(e);
+    if (!target || !el.contains(target)) return;
+    if (press?.fired) { e.preventDefault(); return; } // l'appui long a déjà ouvert le menu
+    if (press) cancelPress();
+    if (open(e, target, e.clientX, e.clientY)) { e.preventDefault(); e.stopPropagation(); }
+  });
+  let press = null;
+  const cancelPress = () => { if (press) clearTimeout(press.timer); press = null; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !e.isPrimary) return;
+    const target = pick(e);
+    if (!target || !el.contains(target)) return;
+    cancelPress();
+    const p = { x: e.clientX, y: e.clientY, target, fired: false };
+    p.timer = setTimeout(() => {
+      if (press !== p) return;
+      p.fired = true;
+      if (open(e, target, p.x, p.y)) {
+        navigator.vibrate?.(12);
+        target.classList.add('pressed');
+        setTimeout(() => target.classList.remove('pressed'), 250);
+        // le doigt qu'on relève ne doit pas aussi « cliquer » sur l'élément
+        const swallow = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+        el.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener('click', swallow, { capture: true }), 800);
+      }
+    }, LONG_PRESS_MS);
+    press = p;
+  });
+  el.addEventListener('pointermove', (e) => { if (press && !press.fired && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelPress(); });
+  el.addEventListener('pointerup', () => { if (press && !press.fired) cancelPress(); else if (press) setTimeout(cancelPress, 50); });
+  el.addEventListener('pointercancel', () => { if (press && !press.fired) cancelPress(); });
+  if (!selector) el.classList.add('has-ctx');
+  else if (el !== document.body) el.classList.add('has-ctx-items');
+  return el;
 }

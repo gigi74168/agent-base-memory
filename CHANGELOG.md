@@ -2,11 +2,43 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [0.5.0] - 2026-12-16
+
+### Fichiers
+- **Explorateur de fichiers en grand**, comme sur un ordinateur : grandes icônes ou liste détaillée (nom, type, taille, date), fil d'Ariane, nouveaux dossiers, glisser-déposer pour déplacer, sélection multiple (`Ctrl`+clic, `Maj`+clic), renommer avec `F2`, supprimer avec `Suppr`. Raccourci `Ctrl+Maj+E`.
+- **Menus du clic droit** sur les fichiers, les dossiers, les diapos et les notes (ouvrir, renommer, dupliquer, télécharger, supprimer, paramètres de la diapo…), et **appui long** sur mobile pour les mêmes menus.
+- Dossiers vides : création et suppression depuis l'appli et l'API (`POST /folders`, `DELETE /folders/{chemin}`).
+
+### Éditeurs
+- **Éditeur visuel des notes** : titres, gras, listes, cases à cocher, liens `[[…]]` et images s'affichent en vrai pendant qu'on écrit ; le Markdown brut reste à un clic.
+- **Lecteur et éditeur PDF** : lecture page par page, recherche, zoom. Annotations : dessin à main levée, rond, flèche, rectangle, zone de texte, surligneur, 6 couleurs, annuler. Pages : tourner, supprimer, réordonner, ajouter une page blanche, fusionner un autre PDF. Le fichier reste un vrai PDF, enregistré tout seul.
+- **Modèles 3D** (.glb, .gltf, .stl, .obj) : visionneuse qui tourne au doigt ou à la souris.
+- **Pages web** (.html) : aperçu en direct à côté du code, dans un cadre isolé.
+- Présentations : réglages par diapo (fond, couleur, police, taille, alignement, image, diapo cachée), notes de l'orateur, et **diapos libres en SVG ou HTML** (`<!-- diapo: html -->`, 1280 × 720).
+
+### Agents IA
+- Outil MCP **`screenshot`** : l'agent demande une image d'une présentation, d'un document ou d'une page pour voir le rendu. Service facultatif « rendu », voir [docs/captures.md](docs/captures.md).
+- `upload_image` peut **insérer la photo directement** dans une note, un document ou une diapo (`insert_into`, `slide`, `caption`).
+- Les agents peuvent déposer des modèles 3D et des pages web, et reçoivent le mode d'emploi des diapos.
+
+### Connexion
+- Case **« Rester connecté »** à la connexion (décochée : 12 h au plus) et **petit œil** pour voir le mot de passe.
+- **Annonce des mises à jour** dans la page quand une nouvelle version est publiée (vérifiée toutes les 6 h, `UPDATE_CHECK=false` pour couper).
+
+### Mobile
+- La page d'accueil se rouvre depuis le menu, sans recharger l'appli.
+
+### Corrections
+- Présentations : correctif de l'affichage des diapos sur iPhone.
+- `#4a6fa5` (une couleur) n'est plus pris pour un tag.
+- Un fichier rouvert juste après une modification n'affiche plus l'ancienne version.
 
 ### Installation
 - L'image `latest` suit maintenant `main` (après les tests) : le fichier compose de départ marche sans attendre une version GitHub.
 - Tutoriels mis à jour pour l'image publique : plus de `docker login`, dépannage `unauthorized` revu.
+
+### Documentation
+- README refait pour le dépôt public, nouvelle politique de sécurité ([SECURITY.md](SECURITY.md)), nouvelle page [docs/captures.md](docs/captures.md), toute la doc et le skill mis à jour.
 
 ## [0.3.0] - 2026-12-16
 

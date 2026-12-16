@@ -26,12 +26,29 @@ const pathParam = (req) => {
   return p;
 };
 
-export function apiRouter({ store, auth, config, tunnel }) {
+export function apiRouter({ store, auth, config, tunnel, updates, renderer = null }) {
   const r = express.Router();
+
+  // Version installée et dernière version publiée (bandeau « mise à jour disponible »).
+  r.get('/version', requireScope('read'), (_req, res) => res.json(updates.status()));
+  r.post('/version/check', requireScope('admin'), ah(async (_req, res) => res.json(await updates.check())));
   const read = requireScope('read');
   const write = requireScope('write');
 
   r.get('/openapi.json', (req, res) => res.json(openapi(config.publicUrl || `${req.protocol}://${req.get('host')}`)));
+
+  // Capture d'écran du rendu (PNG), si le service « rendu » est configuré.
+  r.get('/screenshot', read, ah(async (req, res) => {
+    if (!renderer || req.principal.kind === 'render') throw new HttpError(503, 'render_unavailable', 'Captures d\'écran indisponibles.');
+    const q = req.query;
+    if (!q.path) throw badRequest('Paramètre « path » manquant.');
+    const shot = await renderer.screenshot({
+      path: String(q.path), slide: q.slide ? Number(q.slide) : null, device: q.device ? String(q.device) : undefined,
+      width: q.width ? Number(q.width) : null, fullPage: !/^(0|false|non)$/i.test(String(q.full_page ?? '')), theme: q.theme ? String(q.theme) : null,
+    });
+    res.type('png').set('Cache-Control', 'no-store').send(shot.png);
+  }));
+  r.get('/render', read, (_req, res) => res.json(renderer ? renderer.status() : { enabled: false }));
 
   r.get('/status', read, ah(async (_req, res) => res.json({ ok: true, ...(await store.stats()) })));
 
@@ -97,6 +114,8 @@ export function apiRouter({ store, auth, config, tunnel }) {
 
   r.get('/tags', read, ah(async (_req, res) => res.json({ tags: await store.tags() })));
   r.get('/folders', read, ah(async (_req, res) => res.json({ folders: await store.folders() })));
+  r.post('/folders', write, express.json(), ah(async (req, res) => res.status(201).json(await store.createFolder(req.body?.path))));
+  r.delete('/folders/*', write, ah(async (req, res) => res.json(await store.removeFolder(pathParam(req)))));
   r.get('/images', read, ah(async (_req, res) => res.json({ images: await store.listImages() })));
 
   // Upload d'image : corps brut (Content-Type image/*) ou JSON { filename, data_base64 }.
@@ -114,7 +133,14 @@ export function apiRouter({ store, auth, config, tunnel }) {
         filename = req.body.filename || 'image';
         mimeType = req.body.mime_type;
       } else throw badRequest('Envoie l\'image en corps brut (Content-Type: image/png…) ou en JSON { filename, data_base64 }.');
-      const out = await store.saveImage({ filename, data, mimeType, notePath: req.query.note || req.body?.note_path || null, author: authorOf(req) });
+      // insert_into : note, présentation (.slides.md, avec slide = n° de diapo) ou document .html
+      const target = req.query.insert_into || (Buffer.isBuffer(req.body) ? null : req.body?.insert_into) || null;
+      const slideRaw = req.query.slide ?? (Buffer.isBuffer(req.body) ? null : req.body?.slide);
+      const caption = req.query.caption || (Buffer.isBuffer(req.body) ? null : req.body?.caption) || '';
+      const forNote = req.query.note || (Buffer.isBuffer(req.body) ? null : req.body?.note_path) || (target && !/\.html?$/i.test(target) ? target : null);
+      const out = await store.saveImage({ filename, data, mimeType, notePath: forNote, author: authorOf(req) });
+      out.html = `<img src="${out.url}" alt="">`;
+      if (target) out.inserted = await store.insertImage(out, target, { slide: slideRaw == null || slideRaw === '' ? null : Number(slideRaw), caption, author: authorOf(req) });
       res.status(201).json(out);
     }));
 

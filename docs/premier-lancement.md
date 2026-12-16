@@ -19,6 +19,8 @@ Ensuite, une **visite guidée** montre où sont les fichiers, la création, la r
 | **Tunnel Cloudflare** | **Visite guidée** |
 | ![Jeton du tunnel Cloudflare](screenshots/ordi-assistant-cloudflare.png) | ![Visite guidée](screenshots/ordi-visite-guidee.png) |
 
+Aux connexions suivantes, coche **Rester connecté** pour ne pas retaper ton mot de passe pendant 30 jours (`SESSION_DAYS`) ; décochée, la connexion s'arrête à la fermeture du navigateur (12 h au plus). Le petit œil dans le champ affiche le mot de passe.
+
 Si la page se recharge pendant l'étape 6, l'appli y revient toute seule : le compte est déjà créé.
 
 ## Les structures de mémoire

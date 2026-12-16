@@ -10,6 +10,7 @@ import { APP_DIR } from './store.js';
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 export const TOKEN_PREFIX = 'abm_';
 export const SESSION_COOKIE = 'abm_session';
+const SHORT_SESSION_MS = 12 * 3600000;
 
 function scryptAsync(password, salt) {
   return new Promise((resolve, reject) => {
@@ -155,7 +156,7 @@ export class AuthStore {
 
   // ---------- connexion ----------
 
-  async login({ username, password, code, ip }) {
+  async login({ username, password, code, ip, remember = true }) {
     if (!this.isConfigured()) throw new HttpError(409, 'not_configured', 'Configure d\'abord le compte.');
     const key = `ip:${ip}`;
     this.loginLimiter.check(key);
@@ -176,12 +177,22 @@ export class AuthStore {
     u.lastLoginAt = new Date().toISOString();
     await this.save();
     this.loginLimiter.reset(key);
-    return this.issueSession();
+    return this.issueSession({ remember: remember !== false && remember !== 'false' && remember !== 0 });
   }
 
-  issueSession() {
-    const exp = Date.now() + this.sessionDays * 86400000;
-    const payload = Buffer.from(JSON.stringify({ u: this.data.user.username, e: exp, v: this.data.sessionEpoch })).toString('base64url');
+  // « Rester connecté » coché : cookie gardé SESSION_DAYS jours. Décoché : cookie de session
+  // (oublié à la fermeture du navigateur), et de toute façon refusé après 12 h.
+  issueSession({ remember = true } = {}) {
+    const exp = Date.now() + (remember ? this.sessionDays * 86400000 : SHORT_SESSION_MS);
+    const payload = Buffer.from(JSON.stringify({ u: this.data.user.username, e: exp, v: this.data.sessionEpoch, ...(remember ? {} : { r: 0 }) })).toString('base64url');
+    const sig = crypto.createHmac('sha256', this.data.sessionSecret).update(payload).digest('base64url');
+    return { token: `${payload}.${sig}`, expires: new Date(exp), remember };
+  }
+
+  // Session courte, en lecture seule, pour le navigateur sans écran qui fait les captures d'écran.
+  issueRenderSession(ms = 120000) {
+    const exp = Date.now() + ms;
+    const payload = Buffer.from(JSON.stringify({ u: this.data.user.username, e: exp, v: this.data.sessionEpoch, r: 0, s: 'read' })).toString('base64url');
     const sig = crypto.createHmac('sha256', this.data.sessionSecret).update(payload).digest('base64url');
     return { token: `${payload}.${sig}`, expires: new Date(exp) };
   }
@@ -195,7 +206,9 @@ export class AuthStore {
     try {
       const p = JSON.parse(Buffer.from(payload, 'base64url').toString());
       if (p.e < Date.now() || p.v !== this.data.sessionEpoch || p.u !== this.data.user.username) return null;
-      return { kind: 'session', name: p.u, scope: 'admin' };
+      // session de rendu (captures d'écran) : lecture seule, et pas une vraie session (ne peut ni valider OAuth ni changer de réglage)
+      if (p.s === 'read') return { kind: 'render', name: p.u, scope: 'read' };
+      return { kind: 'session', name: p.u, scope: 'admin', remember: p.r !== 0 };
     } catch { return null; }
   }
 
@@ -204,7 +217,7 @@ export class AuthStore {
     await this.save();
   }
 
-  async changePassword({ currentPassword, newPassword, code }) {
+  async changePassword({ currentPassword, newPassword, code, remember = true }) {
     const u = this.data.user;
     if (!(await verifyPassword(currentPassword ?? '', u.passwordHash))) throw new HttpError(401, 'bad_credentials', 'Mot de passe actuel incorrect.');
     const counter = verifyTotp(u.totpSecret, code, { lastCounter: u.lastTotpCounter ?? -1 });
@@ -214,7 +227,7 @@ export class AuthStore {
     u.lastTotpCounter = counter;
     this.data.sessionEpoch = (this.data.sessionEpoch || 1) + 1;
     await this.save();
-    return this.issueSession();
+    return this.issueSession({ remember });
   }
 
   // ---------- jetons d'agents ----------

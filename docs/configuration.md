@@ -6,7 +6,7 @@ Tout se règle par variables d'environnement (dans `docker-compose.yml` ou `.env
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `VERSION` | `latest` | Étiquette de l'image dans `docker-compose.yml` : `latest` ou un numéro comme `0.3.0` (voir [installation](installation-nas.md#image)). |
+| `VERSION` | `latest` | Étiquette de l'image dans `docker-compose.yml` : `latest` ou un numéro comme `0.5.0` (voir [installation](installation-nas.md#image)). |
 | `PUID` / `PGID` | `1000` / `1000` | Utilisateur et groupe qui possèdent les fichiers dans le dossier des données (commande `id` sur la machine). |
 | `TZ` | `UTC` | Fuseau horaire (dates de l'historique). |
 | `UMASK` | `002` | Droits des nouveaux fichiers (`002` : ton groupe peut aussi écrire ; `022` : toi seul). |
@@ -25,12 +25,16 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `GIT_HISTORY` | `true` | Historique git de chaque modification (dans `.git` du dossier). |
 | `MAX_IMAGE_MB` | `10` | Taille max d'une image envoyée. |
 | `ATTACHMENTS_DIR` | `attachments` | Dossier des images envoyées (rangées par mois). |
-| `SESSION_DAYS` | `30` | Durée de la connexion web. |
+| `SESSION_DAYS` | `30` | Durée de la connexion web quand « Rester connecté » est coché. Décoché, la connexion s'arrête à la fermeture du navigateur (12 h au plus). |
 | `MCP_TOKEN_IN_URL` | `true` | Autorise l'adresse `/mcp/<jeton>` (pour les connecteurs qui n'acceptent pas d'en-tête). |
 | `TRUST_PROXY` | réseau local | Proxys de confiance pour `X-Forwarded-*`. Par défaut : boucle locale et adresses privées (cloudflared, Nginx Proxy Manager… sur le même réseau). Un nombre (`1`) = nombre de proxys devant l'appli. `false` = aucun. |
 | `COOKIE_SECURE` | `auto` | `auto` : cookie `Secure` dès que la requête arrive en HTTPS. `true` / `false` pour forcer. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. |
 | `CLOUDFLARED_BIN` | `cloudflared` | Programme lancé pour le tunnel réglé dans l'appli. Déjà dans l'image Docker. |
+| `UPDATE_CHECK` | `true` | Regarde toutes les 6 h si une nouvelle version existe et l'annonce dans la page (bandeau et Réglages → À propos). Une simple lecture du numéro de version publié, rien n'est envoyé. `false` pour couper. |
+| `UPDATE_URL` | dépôt public | Adresse d'un `package.json` à lire pour la recherche de mise à jour (pour un miroir ou une copie du dépôt). |
+| `RENDER_URL` | vide | Service de rendu pour les captures d'écran des agents (outil MCP `screenshot`), ex. `http://rendu:9222`. Vide = captures coupées. Voir [captures.md](captures.md). |
+| `RENDER_APP_URL` | `http://memory:3000` | Adresse où le service de rendu joint l'appli. À changer seulement si le service de l'appli ne s'appelle pas `memory` dans ton compose. |
 
 ## Compose (`.env`)
 
@@ -40,6 +44,8 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `PORT_HOTE` | Port ouvert sur la machine. |
 | `TUNNEL_TOKEN` | Jeton du tunnel Cloudflare intégré. Vide = tu peux le régler dans l'appli (Réglages). Rempli = il gagne sur le réglage de l'appli. Voir [cloudflare.md](cloudflare.md). |
 | `TUNNEL_TOKEN_FILE` | Chemin d'un fichier qui contient le jeton (secrets Docker), à la place de `TUNNEL_TOKEN`. |
+| `COMPOSE_PROFILES` | `captures` démarre aussi le service `rendu` (navigateur sans écran pour les captures). Avec `RENDER_URL=http://rendu:9222`. |
+| `RENDER_URL` / `UPDATE_CHECK` | Transmis à l'appli (voir plus haut). |
 
 ## Commandes de secours
 

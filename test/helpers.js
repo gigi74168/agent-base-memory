@@ -14,7 +14,7 @@ export const quiet = { log() {}, warn() {}, error() {}, info() {} };
 // Démarre l'appli sur un port libre, crée le compte, renvoie des aides pour les requêtes.
 export async function startServer({ setup = true, env = {} } = {}) {
   const dataDir = await tmpDir();
-  const config = loadConfig({ DATA_DIR: dataDir, SETUP_TOKEN: 'setup-token-test', GIT_HISTORY: 'true', ...env });
+  const config = loadConfig({ DATA_DIR: dataDir, SETUP_TOKEN: 'setup-token-test', GIT_HISTORY: 'true', UPDATE_CHECK: 'false', ...env });
   const ctx = await createApp(config, { log: quiet });
   const server = await new Promise((resolve) => { const s = ctx.app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
