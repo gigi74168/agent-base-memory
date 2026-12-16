@@ -1,6 +1,12 @@
 // Parcours principaux, rejoués sur ordinateur, iPhone et Android.
 import { test, expect } from '@playwright/test';
 
+// ces tests écrivent dans l'éditeur Markdown brut (l'éditeur visuel a ses propres tests dans v05-outils.spec.js)
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { if (localStorage.getItem('abm-editor') == null) localStorage.setItem('abm-editor', '"markdown"'); });
+});
+
+
 const uid = () => Math.random().toString(36).slice(2, 7);
 const isMobile = (testInfo) => testInfo.project.name !== 'ordinateur';
 

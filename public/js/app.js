@@ -156,6 +156,7 @@ async function startApp() {
     h('div', { class: 'side-head' }, h('h2', { text: T('Fichiers') }),
       iconBtn('plus', T('Nouveau…'), (e) => newMenu(e.currentTarget), { 'data-tour': 'new' }),
       iconBtn('upload', T('Importer des fichiers'), () => importFiles()),
+      iconBtn('grid', T('Ouvrir l’explorateur de fichiers'), () => { closeDrawers(); go('/browse'); }, { class: 'icon-btn', 'data-open-explorer': '' }),
       iconBtn('gears', T('Réglages'), () => { closeDrawers(); go('/settings'); }, { class: 'icon-btn only-mobile' }),
       iconBtn('cross', T('Fermer'), () => closeDrawers(), { class: 'icon-btn only-mobile' })),
     h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })));
@@ -166,7 +167,7 @@ async function startApp() {
   const ribbon = h('nav', { class: 'ribbon', 'aria-label': T('Menu') },
     h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' }, onclick: () => go('/') }),
     iconBtn('sidebar', T('Afficher/masquer les fichiers (Ctrl+B)'), () => toggleLeft()),
-    iconBtn('folder', T('Explorateur de fichiers (Ctrl+E… ou Ctrl+Maj+E)'), () => go('/browse'), { 'data-nav': 'browse' }),
+    iconBtn('folder', T('Explorateur de fichiers (Ctrl+Maj+E)'), () => go('/browse'), { 'data-nav': 'browse' }),
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
@@ -1032,7 +1033,11 @@ function itemMenuItems(path) {
   ];
 }
 function folderMenuItems(dir) {
+  const inExp = state.route === 'explorer' && exp.dir === dir;
   return [
+    inExp ? null : { label: T('Ouvrir dans l’explorateur'), icon: 'grid', run: () => go(browseUrl(dir)) },
+    { label: T('Nouveau dossier ici'), icon: 'folder', run: () => newFolderHere(dir) },
+    inExp ? null : '-',
     { label: T('Nouvelle note ici'), icon: 'paper', run: () => newNoteModal(dir) },
     { label: T('Nouveau document ici'), icon: KINDS.document.icon, run: () => newFileModal('document', dir) },
     { label: T('Nouveau tableur ici'), icon: KINDS.sheet.icon, run: () => newFileModal('sheet', dir) },
@@ -1040,6 +1045,7 @@ function folderMenuItems(dir) {
     { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(dir) },
     '-',
     { label: T('Copier le chemin du dossier'), icon: 'copy', run: () => { navigator.clipboard?.writeText(dir); toast(T('Chemin copié')); } },
+    dir ? { label: T('Supprimer le dossier'), icon: 'trash', danger: true, run: () => deleteFolderModal(dir) } : null,
   ];
 }
 // « Rapport.html » → « Rapport (copie).html », puis « (copie 2) »… sans jamais écraser.
@@ -1192,14 +1198,14 @@ function showExplorer(dir) {
   const filterIn = h('input', { class: 'input exp-filter', type: 'search', placeholder: T('Filtrer ce dossier…'), 'aria-label': T('Filtrer ce dossier'), value: exp.filter });
   filterIn.addEventListener('input', debounce(() => { exp.filter = filterIn.value; drawExplorerBody(); }, 120));
   const tools = h('div', { class: 'exp-tools' },
-    iconBtn('arrow-left', T('Précédent'), () => history.back()),
+    iconBtn('arrow-left', T('Précédent'), () => history.back(), { class: 'icon-btn exp-back' }),
     iconBtn('arrow-up', T('Dossier parent (Retour arrière)'), () => go(browseUrl(parentOf(dir))), { disabled: !dir || null }),
     crumbs,
     filterIn,
     iconBtn('filter', T('Trier'), (e) => sortMenu(e.currentTarget)),
     iconBtn(view === 'grid' ? 'dot-list' : 'grid', view === 'grid' ? T('Afficher en liste') : T('Afficher en grandes icônes'), () => { LS.set('abm-exp-view', view === 'grid' ? 'list' : 'grid'); showExplorer(exp.dir); }, { id: 'exp-view-btn' }),
     h('button', { class: 'btn primary small exp-new', type: 'button', onclick: (e) => explorerNewMenu(e.currentTarget) }, ico('plus', 'ic-s'), h('span', { text: T('Nouveau') })),
-    iconBtn('upload', T('Importer des fichiers ici'), () => importFiles(exp.dir, { open: false })));
+    iconBtn('upload', T('Importer des fichiers ici'), () => importFiles(exp.dir, { open: false }), { class: 'icon-btn exp-upload' }));
   const body = h('div', { class: `exp-body ${view}`, id: 'exp-body', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': T('Contenu du dossier'), 'data-ctx-folder': dir, 'data-drop-folder': dir });
   const status = h('footer', { class: 'exp-status', id: 'exp-status', 'aria-live': 'polite' });
   setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Explorateur') }))),
@@ -1230,6 +1236,8 @@ function explorerNewMenu(anchor) {
     { label: T('Tableur'), icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet', d) },
     { label: T('Présentation'), icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides', d) },
     { label: T('Code ou texte'), icon: KINDS.code.icon, run: () => newFileModal('code', d) },
+    '-',
+    { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(d, { open: false }) },
   ], { label: T('Nouveau') });
 }
 function newFolderHere(dir) {
@@ -1238,7 +1246,7 @@ function newFolderHere(dir) {
     if (/[\\/]/.test(name)) throw new Error(T('Le nom ne doit pas contenir de /'));
     const r = await foldersApi.create(joinPath(dir, name));
     await loadIndex();
-    if (state.route === 'explorer') { exp.sel = new Set([r.path]); drawExplorerBody(); }
+    if (state.route === 'explorer') { if (!coarse()) exp.sel = new Set([r.path]); drawExplorerBody(); }
     toast(T('Dossier créé'));
   });
 }
@@ -1289,10 +1297,10 @@ function drawExplorerStatus() {
   const st = $('#exp-status'); if (!st) return;
   const n = exp.items.length, k = exp.sel.size;
   const size = exp.items.filter((x) => exp.sel.has(x.path) && x.type !== 'folder').reduce((s, x) => s + (x.size || 0), 0);
-  st.replaceChildren(h('span', { text: T('{n} éléments', { n }) }),
+  st.replaceChildren(...[h('span', { text: T('{n} éléments', { n }) }),
     k ? h('span', { text: k === 1 ? T('1 élément sélectionné') : T('{n} éléments sélectionnés', { n: k }) }) : null,
     k && size ? h('span', { text: fmtSize(size) }) : null,
-    k > 1 ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => deleteSelection() }, ico('trash', 'ic-s'), T('Supprimer')) : null);
+    k > 1 ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => deleteSelection() }, ico('trash', 'ic-s'), T('Supprimer')) : null].filter(Boolean));
 }
 function setSelection(paths, anchor = null) {
   exp.sel = new Set(paths);
@@ -1868,6 +1876,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'k' || k === 'o' || k === 'p') { e.preventDefault(); palette(); }
   else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newNoteModal(); }
+  else if (k === 'e' && e.shiftKey) { e.preventDefault(); go('/browse'); }
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }
   else if (k === 's' && state.file?.view?.saver) { e.preventDefault(); state.file.view.saver.save(); }
   else if (k === 'g') { e.preventDefault(); go('/graph'); }

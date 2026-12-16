@@ -6,6 +6,12 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { seedEditors } from './demo-content.mjs';
 import { docx } from './office-fixtures.mjs';
 
+// ces tests écrivent dans l'éditeur Markdown brut (l'éditeur visuel a ses propres tests dans v05-outils.spec.js)
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { if (localStorage.getItem('abm-editor') == null) localStorage.setItem('abm-editor', '"markdown"'); });
+});
+
+
 test.skip(!process.env.DEMO, 'vidéo du README : DEMO=1');
 test.use({ viewport: { width: 1280, height: 800 }, video: { mode: 'on', size: { width: 1280, height: 800 } } });
 

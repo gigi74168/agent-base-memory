@@ -38,4 +38,4 @@
 
 ## Signaler un problème
 
-Ouvre une issue privée sur le dépôt (ou contacte le propriétaire) sans détailler publiquement la faille.
+Ne l'écris pas dans une issue publique : utilise **Security → Report a vulnerability** sur la page du dépôt (signalement privé). Détails dans [SECURITY.md](../SECURITY.md).

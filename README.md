@@ -5,70 +5,48 @@
 <h1 align="center">Agent Base Memory</h1>
 
 <p align="center">
-  Ta base de connaissances en Markdown, auto-hébergée, partagée entre toi et tes agents IA.<br>
-  Notes liées, carte des notes, API REST, serveur MCP, connexion 2FA. Une image Docker, n'importe quelle machine.
+  <b>Une mémoire partagée entre toi et tes agents IA.</b><br>
+  Base de connaissances en Markdown, auto-hébergée : notes liées, carte des notes, éditeurs intégrés,<br>
+  API REST et serveur MCP pour Claude, ChatGPT ou Open WebUI. Une image Docker, n'importe quelle machine.
 </p>
 
 <p align="center">
   <a href="https://github.com/gigi74168/agent-base-memory/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/gigi74168/agent-base-memory/actions/workflows/tests.yml/badge.svg"></a>
   <a href="https://github.com/gigi74168/agent-base-memory/actions/workflows/docker.yml"><img alt="Image Docker" src="https://github.com/gigi74168/agent-base-memory/actions/workflows/docker.yml/badge.svg"></a>
-  <img alt="Plateformes" src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-ff9500">
-  <img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-a3c498">
+  <a href="https://github.com/gigi74168/agent-base-memory/pkgs/container/agent-base-memory"><img alt="Image ghcr.io" src="https://img.shields.io/badge/ghcr.io-amd64%20%7C%20arm64-ff9500"></a>
+  <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-a3c498"></a>
+  <img alt="Langues" src="https://img.shields.io/badge/interface-FR%20%7C%20EN%20%7C%20ES%20%7C%20IT%20%7C%20RU-a78bfa">
+</p>
+
+<p align="center">
+  <a href="#démarrer-en-2-minutes">Démarrer</a> ·
+  <a href="#ce-que-ça-fait">Fonctionnalités</a> ·
+  <a href="#captures">Captures</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#in-english">In English</a>
 </p>
 
 ![Démo : notes, liens et rétroliens, écriture avec aperçu, recherche, graphe, menu Nouveau, tableur, document, aperçu Word, présentation, code, jetons des agents et thèmes](docs/demo/demo.gif)
 
-*En 1 minute : notes, liens et rétroliens, écriture avec aperçu, recherche, graphe, tableur, document, fichier Word, présentation, code, jetons des agents IA et thèmes.*
+## Pourquoi
 
-## Ce que ça fait
+Tes agents IA oublient tout d'une conversation à l'autre, et chacun garde ses notes dans son coin. Agent Base Memory leur donne **une seule mémoire, chez toi** : des fichiers Markdown ordinaires, que toi tu lis et ranges dans une vraie appli, et que tes agents lisent et complètent par MCP ou par API. Chaque modification est signée dans un historique git, avec le nom de l'agent qui l'a faite.
 
-- **Des notes en vrais fichiers `.md`.** Toute la base vit dans un seul dossier de ta machine, avec de vrais sous-dossiers. Tu peux l'ouvrir, la sauvegarder ou la modifier directement : l'appli voit les changements.
-- **Des liens entre notes** avec `[[Nom de la note]]`, les rétroliens (« qui parle de cette note ? »), les `#tags` et une **carte des notes** interactive.
-- **Des images dans les notes** : `![](image.png)` ou `![[image.png|300]]`, collées, glissées ou envoyées par un agent. Le **SVG** s'affiche aussi, en fichier ou directement dans la note (nettoyé pour la sécurité).
-- **Pour les agents IA** : une **API REST** avec un jeton par agent et un **serveur MCP** (Claude, ChatGPT, Open WebUI…). Pour brancher Claude, tu colles juste `https://ton-domaine/mcp` : une page de validation s'ouvre, tu cliques **Autoriser**, c'est branché. Chaque changement est signé dans l'**historique git** avec le nom de l'agent. Un [skill prêt à l'emploi](skills/agent-base-memory/SKILL.md) leur apprend à bien s'en servir.
-- **Sécurisé** : mot de passe + **code à 6 chiffres (2FA)**, cookies sécurisés, protection CSRF, limite d'essais, jetons révocables.
-- **Pensé pour le téléphone** : barre du bas, tiroir de fichiers au doigt, zones tactiles de 44 px, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
-- **Éditeurs intégrés** (v0.2, activés par défaut) : document façon traitement de texte, **tableur** avec formules en français, **présentations** avec mode plein écran, **éditeur de code** coloré. Les fichiers **Word, Excel et PowerPoint** s'affichent en aperçu et se transforment en copie modifiable en un clic. Voir [docs/editeurs.md](docs/editeurs.md).
-- **Premier lancement guidé** (v0.3) : présentation, langue, thème, **structure de la mémoire**, compte et 2FA, tunnel Cloudflare, puis une visite guidée (avec **Tout passer**). Voir [docs/premier-lancement.md](docs/premier-lancement.md).
-- **Structures de mémoire prêtes** : « Mémoire pour agents » (`memory/core.md`, `facts/`, `projects/`, `journal/`, `inbox/`, `archive/`), PARA, Zettelkasten, Simple ou Vide. Ajoutables plus tard sans rien écraser.
-- **5 langues** : français, anglais, espagnol, italien et russe.
-- **6 thèmes** : Obsidian (noir et violet), Paul (orange), Basique, OLED, GitHub et Galet.
-- **Docker léger multi-architecture** (amd64 + arm64) : NAS UGREEN, ZimaOS, Raspberry Pi, serveur, PC.
-- **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli (ou dans `.env`) et elle est en ligne en HTTPS, sans ouvrir de port. Compatible Cloudflare Access.
+## Démarrer en 2 minutes
 
-## Captures
+Il faut juste Docker. L'image est publique et toute prête (amd64 et arm64) : pas de compte, pas de `docker login`, rien à construire.
 
-Le premier lancement (v0.3) :
+```bash
+docker run -d --name agent-base-memory --restart unless-stopped \
+  -p 3000:3000 -v "$PWD/donnees:/data" \
+  ghcr.io/gigi74168/agent-base-memory:latest
 
-| Bienvenue | Structure de la mémoire | Visite guidée |
-|---|---|---|
-| ![Écran de bienvenue](docs/screenshots/ordi-assistant-bienvenue.png) | ![Choix de la structure de la mémoire](docs/screenshots/ordi-assistant-structure.png) | ![Visite guidée](docs/screenshots/ordi-visite-guidee.png) |
+docker logs agent-base-memory   # affiche le code d'installation
+```
 
-| Carte des notes (Obsidian) | Éditeur avec aperçu (Paul) |
-|---|---|
-| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur en thème Paul](docs/screenshots/ordi-editeur-paul.png) |
-| **Accueil (Galet)** | **Réglages (Basique)** |
-| ![Accueil en thème Galet](docs/screenshots/ordi-accueil-galet.png) | ![Réglages en thème Basique](docs/screenshots/ordi-reglages-basique.png) |
-| **Note (GitHub)** | **Éditeur de code (GitHub)** |
-| ![Note en thème GitHub](docs/screenshots/ordi-note-github.png) | ![Éditeur de code en thème GitHub](docs/screenshots/ordi-code-github.png) |
+Ouvre `http://IP-DE-TA-MACHINE:3000` : l'assistant de premier lancement te fait choisir la langue, le thème et la structure de ta mémoire, puis créer ton compte avec la double authentification (Google Authenticator, Aegis, 2FAS, Bitwarden…).
 
-Les éditeurs intégrés (v0.2) :
-
-| Tableur (Paul) | Document (Basique) |
-|---|---|
-| ![Tableur avec formules en thème Paul](docs/screenshots/ordi-tableur-paul.png) | ![Document en thème Basique](docs/screenshots/ordi-document-basique.png) |
-| **Présentation (Obsidian)** | **Note (Obsidian)** |
-| ![Éditeur de présentation en thème Obsidian](docs/screenshots/ordi-presentation-obsidian.png) | ![La note « Bienvenue » en thème Obsidian](docs/screenshots/ordi-note-obsidian.png) |
-
-Sur téléphone :
-
-| Note (OLED) | Fichiers (Paul) | Carte (Obsidian) | Éditeur (GitHub) | Tableur (Paul) |
-|---|---|---|---|---|
-| ![](docs/screenshots/mobile-note-oled.png) | ![](docs/screenshots/mobile-fichiers-paul.png) | ![](docs/screenshots/mobile-graphe-obsidian.png) | ![](docs/screenshots/mobile-editeur-github.png) | ![](docs/screenshots/mobile-tableur-paul.png) |
-
-## Installation rapide
-
-Il faut Docker. L'image est téléchargée toute prête depuis GitHub (amd64 et arm64) : rien à construire. 64 Mo de mémoire vive suffisent pour 1 000 notes ([configuration requise](docs/configuration-requise.md)).
+Pour une installation durable, prends plutôt un fichier compose :
 
 | Ta machine | Fichier à coller |
 |---|---|
@@ -76,69 +54,125 @@ Il faut Docker. L'image est téléchargée toute prête depuis GitHub (amd64 et 
 | ZimaOS / CasaOS (App Store → Installer une application personnalisée) | [`compose/zimaos.yml`](compose/zimaos.yml) |
 | Portainer, Dockge, Linux, Raspberry Pi, autre NAS | [`docker-compose.yml`](docker-compose.yml) + `.env` facultatif |
 
-Sur un Linux en ligne de commande :
+Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prévient dans la page quand une nouvelle version sort. `latest` est la dernière version testée ; pour en figer une, remplace `latest` par un numéro comme `0.5.0`.
 
-```bash
-mkdir agent-base-memory && cd agent-base-memory
-nano docker-compose.yml        # colle le fichier
-docker compose up -d
-docker compose logs memory     # affiche le code d'installation
-```
+64 Mo de mémoire vive suffisent pour 1 000 notes ([configuration requise](docs/configuration-requise.md)). Pas à pas : [installation sur NAS et serveur](docs/installation-nas.md).
 
-Ouvre `http://IP-DE-TA-MACHINE:3000`, entre le code d'installation, choisis ton identifiant et ton mot de passe, puis scanne le QR code avec ton appli 2FA (Google Authenticator, Aegis, 2FAS, Bitwarden…).
+## Ce que ça fait
 
-> Pas besoin de compte GitHub ni de `docker login` : l'image est publique. `latest` est la dernière version testée ; pour figer une version, remplace `latest` par un numéro comme `0.3.0` ([détails](docs/installation-nas.md#image)).
+### Tes notes
+- **De vrais fichiers `.md`** dans un seul dossier de ta machine, avec de vrais sous-dossiers. Tu peux les ouvrir, les sauvegarder ou les modifier avec n'importe quel éditeur : l'appli voit les changements.
+- **Liens `[[Nom de la note]]`**, rétroliens, `#tags` et **carte des notes** interactive.
+- **Éditeur visuel** : les titres, le gras et les cases à cocher s'affichent pendant que tu écris, sans perdre le Markdown. Ou le Markdown brut, au choix.
+- **Images** collées ou glissées, SVG, pages web et modèles 3D affichés directement dans une note (`![[robot.glb]]`).
+- **Explorateur de fichiers** en grand, comme sur un ordinateur : grandes icônes ou liste, tri, sélection multiple, glisser-déposer, clic droit.
 
-Guides détaillés :
+### Éditeurs intégrés
+- **Documents** façon traitement de texte et **pages web** en direct (isolées).
+- **Tableur** avec formules en français ou en anglais.
+- **Présentations** en Markdown : réglages par diapo (fond, police, couleurs), diapos libres en HTML/SVG, mode présentateur.
+- **PDF** : lecture, recherche, et modification (dessin, rectangle, rond, flèche, surligneur, zones de texte, pages à tourner, déplacer, ajouter ou supprimer). Le fichier reste un vrai PDF.
+- **Code** coloré, **modèles 3D** (glb, obj, stl…), aperçu **Word, Excel, PowerPoint** avec copie modifiable.
 
-- [Configuration requise (mémoire, processeur, disque mesurés)](docs/configuration-requise.md)
-- [Installation pas à pas : UGREEN, ZimaOS, Portainer, Dockge, ligne de commande](docs/installation-nas.md)
-- [Accès depuis Internet avec Cloudflare](docs/cloudflare.md)
-- [Brancher tes agents IA (MCP)](docs/mcp.md)
-- [API REST](docs/api.md)
-- [Toutes les options](docs/configuration.md)
-- [Sécurité](docs/securite.md)
-- [Développement et tests](docs/developpement.md)
+Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
+
+### Pour tes agents IA
+- **Serveur MCP** : pour Claude, colle juste `https://ton-domaine/mcp`, une page de validation s'ouvre, tu cliques **Autoriser**. Les autres clients passent par un jeton.
+- **16 outils** : chercher, lire, écrire sans écraser le travail d'un autre agent, relier, ranger, envoyer des images directement dans une note ou une diapo, écrire documents et tableurs, et **voir le rendu en capture d'écran** pour vérifier une présentation.
+- **API REST** documentée (OpenAPI), un jeton par agent, en lecture seule ou en écriture.
+- **Historique git** : chaque écriture est signée du nom de l'agent, tout se récupère.
+- Un [skill prêt à l'emploi](skills/agent-base-memory/SKILL.md) apprend aux agents à bien s'en servir.
+
+### Partout et en sécurité
+- **Mot de passe + code à 6 chiffres (2FA)**, « rester connecté » au choix, protection CSRF, limite d'essais, jetons révocables. Voir [docs/securite.md](docs/securite.md).
+- **Pensé pour le téléphone** : barre du bas, appui long pour les menus, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
+- **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli, elle est en ligne en HTTPS sans ouvrir de port.
+- **5 langues** (français, anglais, espagnol, italien, russe) et **6 thèmes**.
+- **Docker léger** multi-architecture : NAS, Raspberry Pi, serveur, PC.
+
+## Captures
+
+| Carte des notes | Éditeur avec aperçu |
+|---|---|
+| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur](docs/screenshots/ordi-editeur-paul.png) |
+| **Tableur avec formules** | **Présentation** |
+| ![Tableur](docs/screenshots/ordi-tableur-paul.png) | ![Éditeur de présentation](docs/screenshots/ordi-presentation-obsidian.png) |
+| **Document** | **Premier lancement** |
+| ![Document](docs/screenshots/ordi-document-basique.png) | ![Choix de la structure de la mémoire](docs/screenshots/ordi-assistant-structure.png) |
+| **Brancher un agent (MCP)** | **Réglages** |
+| ![Page de validation MCP](docs/screenshots/ordi-validation-mcp.png) | ![Réglages](docs/screenshots/ordi-reglages-basique.png) |
+
+Sur téléphone :
+
+| Note | Fichiers | Carte | Éditeur | Tableur |
+|---|---|---|---|---|
+| ![Note sur téléphone](docs/screenshots/mobile-note-oled.png) | ![Fichiers sur téléphone](docs/screenshots/mobile-fichiers-paul.png) | ![Carte sur téléphone](docs/screenshots/mobile-graphe-obsidian.png) | ![Éditeur sur téléphone](docs/screenshots/mobile-editeur-github.png) | ![Tableur sur téléphone](docs/screenshots/mobile-tableur-paul.png) |
+
+## Documentation
+
+| Sujet | Page |
+|---|---|
+| Installer (UGREEN, ZimaOS, Portainer, Dockge, ligne de commande) | [installation-nas.md](docs/installation-nas.md) |
+| Premier lancement et structures de mémoire | [premier-lancement.md](docs/premier-lancement.md) |
+| Configuration requise | [configuration-requise.md](docs/configuration-requise.md) |
+| Accès depuis Internet avec Cloudflare | [cloudflare.md](docs/cloudflare.md) |
+| Brancher tes agents IA (MCP) | [mcp.md](docs/mcp.md) |
+| Captures d'écran pour les agents | [captures.md](docs/captures.md) |
+| API REST | [api.md](docs/api.md) |
+| Éditeurs, explorateur, PDF, présentations | [editeurs.md](docs/editeurs.md) |
+| Toutes les options | [configuration.md](docs/configuration.md) |
+| Sécurité | [securite.md](docs/securite.md) |
+| Développement et tests | [developpement.md](docs/developpement.md) |
+| Ce qui change à chaque version | [CHANGELOG.md](CHANGELOG.md) |
 
 ## Le dossier des données
 
-Tout est dans le dossier monté sur `/data` (par défaut `./donnees`) :
+Tout est dans le dossier monté sur `/data` :
 
 ```
 donnees/
 ├── Bienvenue.md
 ├── projets/
-│   └── Projet Grafana.md
+│   └── Serveur maison.md
 ├── attachments/2026-12/        ← images envoyées par l'appli ou les agents
 ├── .agent-base-memory/         ← compte et jetons (fichier en 600, ne le partage pas)
 └── .git/                       ← historique de chaque modification
 ```
 
-- Les dossiers et fichiers qui commencent par un point sont cachés dans l'appli mais restent dans le dossier.
-- Tu peux écrire des notes avec n'importe quel éditeur (même Obsidian) : l'appli les voit tout de suite, et l'historique les enregistre sous le nom « hote ».
-- Sauvegarder la base = copier ce dossier.
+Sauvegarder la base = copier ce dossier. Les fichiers qui commencent par un point sont cachés dans l'appli mais restent dans le dossier.
 
 ## Raccourcis clavier
 
 | Raccourci | Action |
 |---|---|
 | `Ctrl/Cmd + K` ou `Ctrl/Cmd + O` | Chercher et ouvrir une note |
+| `Ctrl/Cmd + Maj + E` | Explorateur de fichiers |
 | `N` | Nouvelle note |
 | `E` | Basculer lecture / édition |
 | `G` | Carte des notes |
 | `B` | Afficher ou masquer le panneau de gauche |
 | `[[` dans l'éditeur | Proposer une note à lier |
 | `Ctrl/Cmd + S` | Enregistrer tout de suite (sinon c'est automatique) |
+| `F2`, `Suppr`, `Retour arrière` | Renommer, supprimer, remonter d'un dossier dans l'explorateur |
 | Flèches, `Espace`, `Échap` | Avancer, reculer, quitter une présentation |
 
-## Versions
+## In English
 
-Chaque version a son tag git, sa page de version GitHub, son image Docker (`ghcr.io/gigi74168/agent-base-memory:0.1.0`, `:0.1`, `:latest`) et sa ligne dans le [CHANGELOG](CHANGELOG.md). Les images `:latest` et `:edge` suivent aussi la branche `main`, une fois les tests passés.
+**Agent Base Memory** is a self-hosted Markdown knowledge base shared between you and your AI agents. Your notes are plain `.md` files in one folder on your machine, with wikilinks, backlinks, tags and an interactive note graph. A built-in web app (English, French, Spanish, Italian, Russian) adds a visual Markdown editor, a file explorer, a spreadsheet, a document editor, Markdown slides, a PDF reader and editor, a 3D model viewer and Word/Excel/PowerPoint previews. Agents connect through an **MCP server** (OAuth sign-in for Claude, or tokens) or a **REST API**, and every change is signed in a git history. Login uses a password plus a 6-digit 2FA code. It ships as one small multi-arch Docker image (amd64, arm64) and runs on a NAS, a Raspberry Pi or any Linux server:
 
-La version 0.3.0 ajoute le premier lancement guidé, les structures de mémoire, les 5 langues et le réglage du tunnel Cloudflare dans l'appli. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
+```bash
+docker run -d --name agent-base-memory -p 3000:3000 -v "$PWD/data:/data" ghcr.io/gigi74168/agent-base-memory:latest
+docker logs agent-base-memory   # prints the setup code
+```
+
+Then open `http://YOUR-MACHINE:3000` and pick English on the welcome screen. The documentation is in French for now.
+
+## Contribuer
+
+Les issues et les pull requests sont bienvenues. Avant d'envoyer du code, lis [docs/developpement.md](docs/developpement.md) : `npm test` et les tests de bout en bout (ordinateur, iPhone et Android simulés) doivent passer. Pour une faille de sécurité, n'ouvre pas d'issue publique : voir [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-[MIT](LICENSE). Icônes [Papicons](https://github.com/PapillonApp/papicons) (MIT), police SN Pro (OFL). Détails dans [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+[MIT](LICENSE). Icônes [Papicons](https://github.com/PapillonApp/papicons) (MIT), police SN Pro (OFL), et les autres composants listés dans [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-Ce projet n'est affilié ni à Obsidian, ni à GitHub, ni à aucun fournisseur d'IA : les thèmes s'inspirent seulement de leurs couleurs.
+Ce projet n'est affilié à aucun éditeur de logiciel de notes ni à aucun fournisseur d'IA : certains thèmes s'inspirent seulement de leurs couleurs.

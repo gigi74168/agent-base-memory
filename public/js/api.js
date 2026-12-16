@@ -46,7 +46,8 @@ export const files = {
   move: (p, to) => api('POST', `/api/v1/files/${enc(p)}/move`, { body: { to } }),
   history: (p) => api('GET', `/api/v1/files/${enc(p)}/history`).then((r) => r.history),
   raw: async (p) => {
-    const r = await fetch(`/files/${enc(p)}`, { credentials: 'same-origin' });
+    // no-cache : le navigateur revalide (304 si rien n'a changé), pour ne jamais rouvrir une ancienne version
+    const r = await fetch(`/files/${enc(p)}`, { credentials: 'same-origin', cache: 'no-cache' });
     if (!r.ok) throw new ApiError(r.status, { message: T('Fichier illisible ({status})', { status: r.status }) });
     return r.arrayBuffer();
   },

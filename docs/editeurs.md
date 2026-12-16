@@ -1,4 +1,4 @@
-# Éditeurs intégrés (depuis la v0.2)
+# Éditeurs intégrés
 
 Tous les éditeurs sont activés par défaut, sans réglage. Ils tournent entièrement dans ton navigateur : aucun fichier n'est envoyé ailleurs. Comme pour les notes, chaque changement est enregistré tout seul, signé dans l'historique git, et un avertissement s'affiche si un agent a modifié le même fichier pendant que tu travaillais.
 
@@ -6,20 +6,47 @@ Pour créer un fichier : bouton **+** (barre de gauche, panneau Fichiers ou barr
 
 | Type | Extension | Éditeur |
 |---|---|---|
-| Note | `.md` | Éditeur Markdown (inchangé) |
+| Note | `.md` | Éditeur visuel (titres, gras, cases à cocher visibles) ou Markdown brut |
 | Document | `.html` | Traitement de texte : titres, gras, listes, liens, images, tableaux |
+| Page web | `.html` avec scripts ou styles | Aperçu en direct, isolé, plus le code |
 | Tableur | `.csv`, `.tsv` | Grille avec formules en français |
-| Présentation | `.slides.md` | Diapos 16/9 en Markdown, mode plein écran |
+| Présentation | `.slides.md` | Diapos 16/9 en Markdown, réglages par diapo, diapos libres en HTML, mode plein écran |
 | Code et texte | `.js`, `.py`, `.sh`, `.json`, `.yaml`, `.txt`… | Éditeur de code coloré, numéros de ligne, recherche |
 | Word, Excel, PowerPoint | `.docx`, `.xlsx`, `.pptx` | Aperçu, puis **Modifier une copie** |
-| PDF, images, autres | | Ouvrir ou télécharger |
+| PDF | `.pdf` | Lecteur (pages, zoom, recherche) et éditeur : dessin, formes, zones de texte, pages |
+| Modèle 3D | `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply` | Visionneuse 3D : tourner, zoomer, plein écran |
+| Images, autres | | Aperçu ou téléchargement |
+
+## Explorateur de fichiers
+
+Bouton **Explorateur** dans la barre de gauche (ou `Ctrl+Maj+E`), ou **Ouvrir dans l'explorateur** dans le menu d'un dossier. Il prend toute la page, comme l'explorateur de Windows :
+
+- **Grandes icônes** (avec miniatures des images) ou **liste** avec les colonnes Nom, Type, Modifié et Taille (clique sur une colonne pour trier).
+- Fil d'Ariane cliquable en haut, bouton du dossier parent, filtre du dossier, tri.
+- **Nouveau** : dossier, note, document, tableur, présentation, code, ou importer des fichiers.
+- À la souris : clic pour choisir, `Ctrl`+clic ou `Maj`+clic pour en choisir plusieurs, double-clic pour ouvrir, glisser sur un dossier pour déplacer, glisser des fichiers de l'ordinateur pour les importer.
+- Au clavier : flèches, `Entrée` pour ouvrir, `Retour arrière` pour remonter, `F2` pour renommer, `Suppr` pour supprimer, `Ctrl+A` pour tout choisir.
+- Au doigt : un toucher ouvre, un appui long ouvre le menu.
+- Un dossier vide se supprime depuis son menu. Un dossier qui contient encore des fichiers est gardé.
+
+## Menus du clic droit et de l'appui long
+
+Un clic droit (ou un appui long au doigt) sur un fichier, un dossier ou une diapo ouvre ses options, comme sur un ordinateur : ouvrir, ouvrir dans un nouvel onglet, renommer ou déplacer, dupliquer, copier le lien `[[…]]`, télécharger, historique des versions, voir dans le graphe, supprimer. Sur un dossier : ouvrir dans l'explorateur, nouveau dossier ici, supprimer le dossier. Sur une diapo : paramètres de la diapo, ajouter un titre, une liste, une image ou une citation, couper en deux colonnes, nouvelle diapo après, dupliquer, monter, descendre, masquer, présenter à partir d'ici, supprimer.
+
+## Note (`.md`)
+
+- **Éditeur visuel** (par défaut) : les titres sont en grand, le gras et l'italique s'affichent, les cases `- [ ]` se cochent d'un clic, les liens `[[…]]` sont soulignés. Les signes Markdown n'apparaissent que sur la ligne où se trouve le curseur.
+- **Markdown brut** : le texte avec tous ses signes. Le bouton en haut passe de l'un à l'autre, et le choix est gardé.
+- Le fichier reste du Markdown ordinaire, lisible par les agents et par n'importe quel éditeur.
+- Pour montrer une page web ou un modèle 3D dans une note : `![[page.html]]` ou `![[robot.glb]]` (hauteur en pixels possible : `![[robot.glb|400]]`).
 
 ## Document (`.html`)
 
 - Barre d'outils : annuler, style du paragraphe (texte, titres, citation, code), gras, italique, barré, couleur, listes, alignement, lien (`Ctrl+K`), image, tableau, ligne, effacer la mise en forme.
 - Les images collées ou glissées sont enregistrées dans le dossier des données, comme dans les notes.
 - Bouton **Code HTML** / **Mise en page** en haut pour passer d'un mode à l'autre.
-- Un fichier HTML qui contient des scripts, des formulaires ou des styles s'ouvre directement en mode code, pour ne rien abîmer.
+- Un fichier HTML qui contient des scripts, des formulaires ou des styles est une **page web** : il s'ouvre en **Aperçu**, en direct, dans un cadre isolé (ses scripts ne peuvent rien lire de ta base). Les onglets **Mise en page** et **Code HTML** restent disponibles, et **Voir la page seule** l'ouvre en plein onglet.
+- Une page web doit tenir dans un seul fichier : ses styles et scripts dedans. Les fichiers voisins (`.css`, images de la base) ne sont pas chargés, les adresses `https://` le sont.
 
 ## Tableur (`.csv`)
 
@@ -33,16 +60,16 @@ Pour créer un fichier : bouton **+** (barre de gauche, panneau Fichiers ou barr
 Une présentation est une note Markdown : chaque diapo est séparée par une ligne `---`. Un agent peut donc l'écrire ou la modifier comme n'importe quelle note.
 
 ```markdown
-# Mon oral de stage
+# Rapport de projet
 
-Paul · janvier 2027
+Camille Martin · mars 2027
 
 ---
 
 ## Le réseau
 
-- VLAN 17 pour l'IA
-- Supervision Grafana
+- Un réseau séparé pour les tests
+- Supervision des serveurs
 
 ---
 
@@ -56,9 +83,38 @@ Nouveau switch 48 ports
 ```
 
 - Un titre `#` seul donne une diapo de titre, une citation `>` donne une grande citation, une ligne `|||` coupe la diapo en deux colonnes.
-- Images et SVG comme dans les notes : `![[schema.svg]]`.
-- Modèles de diapo, miniatures déplaçables, dupliquer, supprimer.
+- Images et SVG comme dans les notes : `![[schema.svg]]`, ou du SVG et du HTML écrits directement dans la diapo.
+- Notes de l'orateur : après une ligne `Note:` en bas de la diapo.
+- Modèles de diapo, miniatures déplaçables, dupliquer, supprimer, masquer.
+- **Réglages de la diapo** (clic droit ou appui long, ou bouton Réglages) : couleur ou image de fond, couleur et police du texte, taille, alignement, diapo masquée. Ils sont écrits en tête de la diapo :
+
+```markdown
+<!-- diapo: fond=#0f172a; couleur=#f8fafc; police=serif; taille=120%; align=centre -->
+## Ma diapo
+```
+
+  `fond` accepte aussi un dégradé (`linear-gradient(135deg, #1e293b, #7c3aed)`). Polices : `sans`, `serif`, `mono`, `arrondie`, `manuscrite`. `texte=clair` ou `texte=sombre` règle le contraste, `cachee` masque la diapo pendant la présentation.
+- **Diapo libre** : une diapo qui commence par `<!-- diapo: html -->` contient une vraie page HTML/CSS/JavaScript (dessins SVG, animations, mise en page au pixel), affichée en 1280×720 dans un cadre isolé.
 - **Présenter** : plein écran, flèches ou espace pour avancer, clic ou glissement du doigt, `Échap` pour quitter.
+- Sur téléphone, un appui long sur une diapo ou une miniature ouvre les mêmes options que le clic droit.
+
+## PDF
+
+Le PDF s'ouvre dans l'appli :
+
+- **Lire** : pages à la suite, numéro de page, zoom (`%` pour revenir à la largeur), recherche dans le texte (`Ctrl+F`), téléchargement.
+- **Modifier** (bouton en haut) :
+  - outils : sélection, dessin libre, surligneur, rectangle, rond, flèche, zone de texte ;
+  - couleur, épaisseur ou taille du texte, annuler (`Ctrl+Z`), supprimer l'élément choisi (`Suppr`) ;
+  - en mode sélection, on déplace un élément au doigt ou à la souris ; un deuxième toucher sur une zone de texte la modifie ;
+  - sous chaque page : tourner, monter, descendre, ajouter une page blanche, supprimer la page ;
+  - menu **Pages** : page blanche à la fin, ou ajouter les pages d'un autre PDF (de la base ou de l'appareil).
+- Chaque changement est enregistré tout seul dans le fichier, qui reste un vrai PDF : les formes et le texte ajoutés y sont dessinés, et s'ouvrent pareil dans n'importe quel lecteur.
+- Un PDF protégé par un mot de passe ne s'ouvre pas ici : télécharge-le.
+
+## Modèles 3D
+
+`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf` et `.ply` s'affichent en 3D : on tourne autour à la souris ou au doigt, la molette ou deux doigts zooment. La visionneuse n'est chargée qu'à l'ouverture d'un modèle. Un `.gltf` qui dépend de fichiers voisins (textures, `.bin`) a besoin d'eux dans le même dossier ; un `.glb` contient tout.
 
 ## Word, Excel, PowerPoint
 
@@ -78,7 +134,8 @@ L'original n'est jamais modifié.
 - Le tableur affiche au plus 3 000 lignes ; au-delà, ouvre le fichier dans l'éditeur de code.
 - Les fichiers texte de plus de 5 Mo ne s'ouvrent pas dans les éditeurs (ils restent téléchargeables).
 - Les anciens formats (`.doc`, `.xls`, `.ppt`) et OpenDocument (`.odt`, `.ods`, `.odp`) n'ont pas d'aperçu : enregistre-les d'abord en `.docx`, `.xlsx` ou `.pptx`.
-- Le PDF s'ouvre dans un nouvel onglet avec le lecteur de ton navigateur.
+- L'éditeur PDF ajoute des dessins et du texte par-dessus les pages : il ne modifie pas le texte d'origine du PDF, et les formulaires PDF ne se remplissent pas encore.
+- Le texte ajouté dans un PDF utilise une police standard : les lettres hors de l'alphabet latin (cyrillique, emoji…) y sont remplacées par `?`.
 
 ## Pour les agents
 
@@ -87,3 +144,5 @@ Les agents utilisent les mêmes fichiers :
 - API : `GET /api/v1/files`, `GET` / `PUT /api/v1/files/{chemin}` pour les fichiers texte, `POST /api/v1/files?path=` pour envoyer un fichier (voir [api.md](api.md)).
 - MCP : outils `list_files`, `read_file`, `write_file` et `upload_file` (voir [mcp.md](mcp.md)).
 - Les présentations `.slides.md` passent par les outils des notes (`write_note`, `read_note`).
+- `upload_image` avec `insert_into` (et `slide` pour une présentation) place une image directement dans une note, une diapo ou un document.
+- L'outil `screenshot` renvoie une image du rendu, pour qu'un agent vérifie sa présentation ou sa page (voir [captures.md](captures.md)).

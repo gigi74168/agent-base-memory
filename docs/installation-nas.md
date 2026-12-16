@@ -32,7 +32,7 @@ Rien à construire ni à copier sur la machine : Docker télécharge l'image `gh
 |---|---|
 | `latest` | Conseillé. La dernière version testée : mise à jour à chaque version GitHub et à chaque fusion sur `main` (seulement si tous les tests passent). |
 | `edge` | Même chose que `latest`, gardé pour les anciens fichiers. |
-| `0.3.0`, `0.3`… | Une version précise (`0.3.0`) ou ses correctifs seulement (`0.3`), dès qu'elle est publiée sur GitHub. |
+| `0.5.0`, `0.5`… | Une version précise (`0.5.0`) ou ses correctifs seulement (`0.5`), dès qu'elle est publiée sur GitHub. |
 
 **Image publique.** Aucun compte GitHub, aucun `docker login` : n'importe quelle machine peut télécharger l'appli. Tes notes, elles, ne quittent jamais ta machine.
 
@@ -133,7 +133,11 @@ docker compose pull && docker compose up -d
 
 Sur UGREEN : *Docker → Projet → agent-base-memory → Recréer* (avec « télécharger l'image »). Sur ZimaOS : *Paramètres de l'appli → Mettre à jour*.
 
-Pour rester sur une version précise, remplace `latest` par `0.3` (correctifs seulement) ou `0.3.0`.
+Pour rester sur une version précise, remplace `latest` par `0.5` (correctifs seulement) ou `0.5.0`.
+
+Quand une nouvelle version sort, l'appli l'annonce en haut de la page (vérification toutes les 6 h ; `UPDATE_CHECK=false` pour couper).
+
+**Captures d'écran pour les agents** (facultatif) : voir [captures.md](captures.md) pour activer le service « rendu ».
 
 **Sauvegarder** : copie le dossier des données (par exemple avec Hyper Backup / la sauvegarde du NAS). Il contient tout, historique compris. Le fichier `.agent-base-memory/auth.json` contient ton compte et les jetons (hachés) : garde la sauvegarde en lieu sûr.
 

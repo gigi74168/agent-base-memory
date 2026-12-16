@@ -5,7 +5,7 @@
 # Ensuite : conteneur agent-base-memory → Journal pour lire le code d'installation, puis http://IP-DU-NAS:3000
 services:
   memory:
-    # latest = dernière version testée (conseillé) ; ou un numéro figé : 0.3.0
+    # latest = dernière version testée (conseillé) ; ou un numéro figé : 0.5.0
     image: ghcr.io/gigi74168/agent-base-memory:latest
     container_name: agent-base-memory
     restart: unless-stopped

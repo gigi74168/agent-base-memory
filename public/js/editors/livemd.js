@@ -101,6 +101,8 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
               break;
             }
             case 'Link': {
+              // [[note]] : le [note] du milieu n'est pas un lien Markdown, on le laisse au code des liens internes
+              if (doc.sliceString(node.from - 1, node.from) === '[' || doc.sliceString(node.from, node.from + 2) === '[[') return false;
               add(node.from, node.to, mk('cm-lv-link'));
               if (!onActive(node.from)) {
                 const n = node.node;
@@ -136,6 +138,10 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
               break;
             }
             case 'QuoteMark': if (!onActive(node.from)) add(node.from, node.to + (doc.sliceString(node.to, node.to + 1) === ' ' ? 1 : 0), hide); break;
+            case 'HTMLBlock': {
+              for (let p = node.from; p <= node.to;) { const l = doc.lineAt(p); add(l.from, l.from, line('cm-lv-html')); p = l.to + 1; }
+              return false;
+            }
             case 'HorizontalRule': if (!onActive(node.from)) add(node.from, node.to, Decoration.replace({ widget: new Rule() })); break;
             case 'FencedCode': case 'CodeBlock': {
               codeRanges.push([node.from, node.to]);
@@ -175,7 +181,7 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
       while ((m2 = tagRe.exec(text))) {
         const a = from + m2.index + m2[1].length;
         if (a <= fmLimit || codeRanges.some(([x, y]) => a >= x && a < y) || /^[0-9a-f]{3,8}$/i.test(m2[2]) || /^\d+$/.test(m2[2])) continue;
-        if (doc.lineAt(a).text.startsWith('#') && doc.lineAt(a).from === a) continue; // un titre, pas un tag
+        if (doc.lineAt(a).from === a && /^#{1,6}(\s|$)/.test(doc.lineAt(a).text)) continue; // un titre, pas un tag
         add(a, a + m2[2].length + 1, mk('cm-lv-tag'));
       }
     }

@@ -307,3 +307,70 @@ html.render-mode .toasts { display: none; }
 .render-doc { max-width: 860px; margin: 0 auto; padding: 40px 32px 56px; }
 .render-file { min-height: 100vh; }
 .render-file > img { display: block; max-width: 100%; margin: 0 auto; }
+
+/* ---------- lecteur et éditeur PDF ---------- */
+.file-view.kind-pdf { overflow: hidden; }
+.pdf-app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pdf-bar { align-items: center; gap: 4px; padding: 6px 10px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.pdf-group { display: flex; align-items: center; gap: 2px; flex: none; }
+.pdf-edit-tools { display: none; }
+.pdf-app.editing .pdf-edit-tools { display: flex; }
+.pdf-app.editing .pdf-find { display: none; }
+.pdf-bar .glyph { font-size: 17px; line-height: 1; font-weight: 600; }
+.pdf-bar .icon-btn.flip .ic, .pdf-page-tools .flip .ic { transform: rotate(180deg); }
+.pdf-pager { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); font-size: 13px; }
+.pdf-num { width: 46px; min-height: 32px; padding: 0 6px; text-align: center; font-size: 13px; }
+.pdf-zoom { min-width: 64px; font-variant-numeric: tabular-nums; }
+.pdf-zoom.on { color: var(--accent); }
+.pdf-find { display: inline-flex; align-items: center; gap: 6px; }
+.pdf-search { width: 200px; min-height: 32px; font-size: 13px; }
+.pdf-hits { font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
+.pdf-tool.on { color: var(--accent); background: var(--accent-soft); }
+.pdf-color .dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border); display: block; }
+.pdf-width { min-width: 54px; }
+.pdf-edit { flex: none; }
+.pdf-pages { flex: 1; min-height: 0; overflow: auto; padding: 24px; background: var(--bg-2); display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.pdf-page { position: relative; flex: none; background: #fff; box-shadow: 0 2px 12px rgba(0, 0, 0, .25); border-radius: 2px; }
+.pdf-canvas { position: absolute; inset: 0; display: block; border-radius: 2px; }
+.pdf-num-badge { position: absolute; left: 0; top: calc(100% + 3px); font-size: 11px; color: var(--text-3); }
+.pdf-ink { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: visible; }
+.pdf-ink .hit { stroke: transparent; stroke-width: 14px; fill: none; }
+.pdf-ink rect.hit, .pdf-ink ellipse.hit { fill: transparent; }
+.pdf-ink g.sel .hit { stroke: var(--accent); stroke-opacity: .35; stroke-dasharray: 4 4; stroke-width: 2px; }
+.pdf-ink .temp { pointer-events: none; }
+.pdf-texts { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.pdf-text { position: absolute; transform-origin: 0 0; font-family: Helvetica, Arial, sans-serif; line-height: 1.25; white-space: pre; }
+.pdf-text .ln { height: 1.25em; }
+.pdf-text.sel { outline: 1.5px dashed var(--accent); outline-offset: 3px; }
+.pdf-handle { position: absolute; right: -9px; top: 50%; width: 12px; height: 22px; margin-top: -11px; border-radius: 6px; background: var(--accent); cursor: ew-resize; touch-action: none; }
+.pdf-text-edit { position: absolute; z-index: 5; transform-origin: 0 0; font-family: Helvetica, Arial, sans-serif; line-height: 1.25; padding: 0; margin: 0; border: 0; outline: 1.5px solid var(--accent); outline-offset: 3px; background: rgba(255, 255, 255, .85); resize: none; overflow: hidden; min-height: 1.25em; }
+/* en modification : le calque des dessins prend la main, le texte du PDF n'est plus sélectionnable */
+.pdf-app.editing .pdf-ink, .pdf-app.editing .pdf-texts { pointer-events: auto; touch-action: none; }
+.pdf-app.editing[data-tool="select"] .pdf-ink, .pdf-app.editing[data-tool="select"] .pdf-texts { pointer-events: none; touch-action: auto; }
+.pdf-app.editing[data-tool="select"] .pdf-ink g, .pdf-app.editing[data-tool="select"] .pdf-text,
+.pdf-app.editing[data-tool="text"] .pdf-text { pointer-events: auto; touch-action: none; cursor: move; }
+.pdf-app.editing[data-tool="text"] .pdf-ink, .pdf-app.editing[data-tool="text"] .pdf-texts { cursor: text; }
+.pdf-app.editing:not([data-tool="select"]):not([data-tool="text"]) .pdf-ink { cursor: crosshair; }
+.pdf-app.editing .textLayer { pointer-events: none; }
+.pdf-app.editing .pdf-pages { gap: 64px; padding-bottom: 80px; }
+.pdf-page-tools { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: row; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-s); box-shadow: var(--shadow); }
+.pdf-page-tools .icon-btn { width: 36px; height: 36px; }
+.pdf-app.editing .pdf-num-badge { display: none; }
+.pdf-page-tools .danger { color: var(--danger); }
+.pdf-colors { display: grid; grid-template-columns: repeat(4, 32px); gap: 8px; padding: 10px; min-width: 0; }
+.pdf-sw { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
+.pdf-sw.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* calque de texte de pdf.js (sélection, recherche) */
+.textLayer { position: absolute; inset: 0; z-index: 1; overflow: clip; line-height: 1; text-align: initial; opacity: 1; transform-origin: 0 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; -webkit-user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
+.textLayer span.hit { background: rgba(255, 197, 61, .45); border-radius: 2px; }
+@media (max-width: 760px) {
+  .pdf-pages { padding: 12px 8px 90px; gap: 14px; }
+  .pdf-search { width: 130px; }
+  .pdf-app.editing .pdf-group:not(.pdf-edit-tools) { display: none; }
+  .pdf-edit span { display: none; }
+}
+.pdf-pt-num { align-self: center; padding: 0 8px 0 6px; font-size: 12.5px; color: var(--text-3); white-space: nowrap; }

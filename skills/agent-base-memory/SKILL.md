@@ -1,6 +1,6 @@
 ---
 name: agent-base-memory
-description: Utilise Agent Base Memory, la base de connaissances partagée de l'utilisateur (notes Markdown liées, tags, carte des notes, documents, tableurs, présentations), via ses outils MCP. À charger dès que l'utilisateur parle de « ma mémoire », « ma base », « mes notes », demande de retenir, noter, ranger, retrouver ou résumer quelque chose, ou quand une info de ses projets peut déjà s'y trouver. Sert aussi à tenir le journal de l'agent et à reprendre le travail d'autres agents.
+description: Utilise Agent Base Memory, la base de connaissances partagée de l'utilisateur (notes Markdown liées, tags, carte des notes, documents, tableurs, présentations, pages web, modèles 3D, PDF), via ses outils MCP. À charger dès que l'utilisateur parle de « ma mémoire », « ma base », « mes notes », demande de retenir, noter, ranger, retrouver ou résumer quelque chose, ou quand une info de ses projets peut déjà s'y trouver. Sert aussi à tenir le journal de l'agent et à reprendre le travail d'autres agents.
 ---
 
 # Agent Base Memory
@@ -18,8 +18,9 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Écrire une note | `write_note` (path, content, expected_version, mode) |
 | Ajouter à la fin | `append_to_note` (path, content, heading) |
 | Ranger | `move_note` (met à jour les liens), `delete_note` |
-| Images | `upload_image` (base64), renvoie le Markdown à coller |
-| Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf) |
+| Images | `upload_image` (base64) ; avec `insert_into` (et `slide`), l'image va directement dans la note, la diapo ou le document |
+| Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf, modèles 3D) |
+| Voir le rendu | `screenshot` (path, slide, device) : une image PNG de la note, de la diapo ou de la page |
 
 Si les outils d'écriture n'apparaissent pas, ton jeton est en lecture seule : dis-le à l'utilisateur au lieu d'essayer autrement.
 
@@ -48,18 +49,18 @@ Une phrase qui dit de quoi parle la note.
 
 ## Détails
 - Faits datés quand ils peuvent changer (2026-12-16 : …)
-- Liens vers les sujets voisins : [[Projet Grafana]], [[Réseau du stage]]
+- Liens vers les sujets voisins : [[Serveur maison]], [[Plan du réseau]]
 
 ## Sources
 - D'où vient l'info (conversation, lien, fichier)
 ```
 
-- Un sujet = une note. Titre = nom du fichier (`projets/Projet Grafana.md`).
+- Un sujet = une note. Titre = nom du fichier (`projets/Serveur maison.md`).
 - Relie les notes avec `[[Nom de la note]]` : ces liens dessinent la carte. Un lien vers une note qui n'existe pas encore est permis, il montre ce qui manque.
 - Tags en minuscules, sans accents ni espaces (`#homelab`, `#stage`), dans le frontmatter ou le texte.
 - Range dans des dossiers parlants (`projets/`, `perso/`, `docs/`…). Ne crée pas un nouveau dossier si un existant convient : regarde `list_notes` avant.
 - Écris dans la langue de l'utilisateur (français par défaut).
-- Images : `upload_image` avec `note_path`, puis colle le champ `markdown` renvoyé (ou `append_to_note: true`). SVG accepté.
+- Images : `upload_image` avec `insert_into: "dossier/Note.md"` les place directement (dans une présentation, ajoute `slide: 3`). Sans `insert_into`, colle le champ `markdown` renvoyé. SVG accepté.
 
 ## Journal de l'agent
 
@@ -77,9 +78,39 @@ Pour reprendre ce qu'un autre agent a commencé, lis son journal dans `agents/`.
 |---|---|
 | Document (`.html`) | `write_file`, HTML simple : titres, listes, tableaux, gras. |
 | Tableur (`.csv`) | `write_file`, une ligne par rangée, séparateur virgule ; formules acceptées (`=SUM(B2:B5)`). |
-| Présentation | une note `.slides.md` via `write_note`, diapos séparées par une ligne `---`. |
+| Présentation | une note `.slides.md` via `write_note`, diapos séparées par une ligne `---`. Voir « Présentations » plus bas. |
+| Page web | `write_file` d'une page `.html` complète (scripts et styles dedans) : l'appli l'affiche en direct, isolée. Un seul fichier : les ressources voisines ne sont pas chargées, les liens https oui. |
+| Modèle 3D | `upload_file` (.glb, .gltf, .obj, .stl, .3mf, .ply) ; s'affiche en 3D, et `![[robot.glb]]` le montre dans une note. |
 | Code | `write_file` avec la bonne extension (`.py`, `.sh`, `.js`…). |
-| Word, Excel, PowerPoint, PDF | `upload_file` (jamais remplacé : un `(2)` est ajouté). |
+| Word, Excel, PowerPoint, PDF | `upload_file` (jamais remplacé : un `(2)` est ajouté). Les PDF s'ouvrent dans l'appli, où l'utilisateur peut dessiner, écrire et réorganiser les pages. |
+
+## Présentations
+
+```markdown
+<!-- diapo: fond=#0f172a; texte=clair; align=centre -->
+# Mon oral
+Camille Martin, décembre 2026
+
+---
+
+<!-- diapo: fond=linear-gradient(135deg, #1e293b, #7c3aed); police=serif; taille=120% -->
+## Deux colonnes
+À gauche
+|||
+À droite, avec un dessin : <svg width="120" height="60"><rect width="120" height="60" rx="8" fill="#a78bfa"/></svg>
+
+Note: ce que je dis à l'oral (visible seulement en mode présentateur).
+
+---
+
+<!-- diapo: html -->
+<style>body{margin:0;display:grid;place-items:center;height:100vh;background:#111;color:#fff;font:600 60px system-ui}</style>
+<h1>Diapo libre</h1>
+```
+
+- Réglages d'une diapo (première ligne du bloc) : `fond` (couleur ou dégradé), `couleur` (texte), `police` (sans, serif, mono, arrondie, manuscrite), `taille` (50 % à 200 %), `align=centre`, `texte=clair|sombre`, `image=photo.jpg`, `cachee`.
+- `<!-- diapo: html -->` : une page HTML/CSS/JS complète, affichée en 1280×720 (dessins SVG, animations).
+- Après l'avoir écrite, vérifie le rendu avec `screenshot` (`slide: 2` pour une seule diapo). Si l'outil répond que le service de rendu n'est pas activé, dis-le à l'utilisateur et continue sans.
 
 ## À ne pas faire
 
