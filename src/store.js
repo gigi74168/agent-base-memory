@@ -392,6 +392,29 @@ export class NoteStore {
     if (this.git) await this.git.commitAll(message, author);
   }
 
+  // Applique un modèle de structure : crée les dossiers et les notes qui manquent, ne remplace rien.
+  async applyTemplate({ folders = [], files = {} }, { author = 'web', name = 'modèle' } = {}) {
+    return this.withLock(async () => {
+      const created = { folders: [], files: [], skipped: [] };
+      for (const f of folders) {
+        const rel = cleanRelPath(f);
+        const abs = resolveInside(this.root, rel);
+        const exists = await fs.stat(abs).then((st) => st.isDirectory(), () => false);
+        if (!exists) { await fs.mkdir(abs, { recursive: true }); created.folders.push(rel); }
+      }
+      for (const [f, content] of Object.entries(files)) {
+        const rel = notePath(f);
+        const abs = resolveInside(this.root, rel);
+        const exists = await fs.stat(abs).then(() => true, () => false);
+        if (exists) { created.skipped.push(rel); continue; }
+        await this.atomicWrite(abs, content);
+        created.files.push(rel);
+      }
+      if (created.files.length || created.folders.length) await this.afterWrite(`Applique le modèle ${name}`, author);
+      return created;
+    });
+  }
+
   // mode : 'create' (échoue si existe), 'update' (échoue si absente), 'upsert'
   async write(input, content, { mode = 'upsert', expectedVersion = null, author = 'web' } = {}) {
     if (typeof content !== 'string') throw badRequest('Contenu manquant (texte attendu)');

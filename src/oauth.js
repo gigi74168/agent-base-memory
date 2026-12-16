@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { RateLimiter } from './auth.js';
+import { langOf, tr } from './i18n.js';
 
 const CODE_TTL = 5 * 60 * 1000;
 const REQUEST_TTL = 15 * 60 * 1000;
@@ -32,10 +33,10 @@ export function validRedirect(uri) {
 const ALLOWED_SCOPES = ['read', 'write'];
 const pickScope = (s) => (String(s || '').split(/\s+/).includes('write') || !s ? 'write' : (String(s).split(/\s+/).includes('read') ? 'read' : 'write'));
 
-function page({ title, body, formAction }) {
+function page({ title, body, formAction, lang = 'fr' }) {
   const csp = `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formAction ? ' ' + formAction : ''}`;
   const html = `<!doctype html>
-<html lang="fr" data-theme="obsidian">
+<html lang="${lang}" data-theme="obsidian">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -61,9 +62,12 @@ function sendPage(res, status, opts) {
 }
 
 function errorPage(res, status, message) {
+  const lang = langOf(res.req);
+  const t = (s) => tr(lang, s);
   sendPage(res, status, {
-    title: 'Connexion impossible',
-    body: `<div class="auth-card oauth-card"><img class="auth-logo" src="/img/logo.svg" alt=""><h1>Connexion impossible</h1><p class="sub">${esc(message)}</p><a class="btn" href="/">Retour à l'appli</a></div>`,
+    lang,
+    title: t('Connexion impossible'),
+    body: `<div class="auth-card oauth-card"><img class="auth-logo" src="/img/logo.svg" alt=""><h1>${esc(t('Connexion impossible'))}</h1><p class="sub">${esc(t(message))}</p><a class="btn" href="/">${esc(t("Retour à l'appli"))}</a></div>`,
   });
 }
 
@@ -164,24 +168,27 @@ export function oauthRouter({ auth, config }) {
     pending.set(id, { clientId: client.client_id, redirectUri, state: typeof q.state === 'string' ? q.state : null, challenge: q.code_challenge, scope, resource: typeof q.resource === 'string' ? q.resource : null, expires: Date.now() + REQUEST_TTL });
     const csrf = auth.sign(`consent:${id}:${req.cookieSession}`);
     const host = (() => { try { const u = new URL(redirectUri); return u.protocol.startsWith('http') ? u.host : u.protocol.replace(':', ''); } catch { return ''; } })();
+    const lang = langOf(req);
+    const t = (x, v) => esc(tr(lang, x, v));
     sendPage(res, 200, {
-      title: 'Autoriser l\'accès',
+      lang,
+      title: tr(lang, "Autoriser l'accès"),
       formAction: redirectOrigin(redirectUri),
       body: `<form class="auth-card oauth-card" method="post" action="/oauth/authorize">
 <img class="auth-logo" src="/img/logo.svg" alt="">
-<h1>Autoriser ${esc(client.client_name)} ?</h1>
-<p class="sub">Cet agent pourra utiliser ta mémoire par MCP. Il apparaîtra dans Réglages, Agents IA, où tu peux le couper à tout moment.</p>
-<div class="field"><label for="scope">Accès</label>
+<h1>${t('Autoriser {name} ?', { name: client.client_name })}</h1>
+<p class="sub">${t('Cet agent pourra utiliser ta mémoire par MCP. Il apparaîtra dans Réglages, Agents IA, où tu peux le couper à tout moment.')}</p>
+<div class="field"><label for="scope">${t('Accès')}</label>
 <select class="input" id="scope" name="scope">
-<option value="write"${scope === 'write' ? ' selected' : ''}>Lire et écrire des notes</option>
-<option value="read"${scope === 'read' ? ' selected' : ''}>Lire seulement</option>
+<option value="write"${scope === 'write' ? ' selected' : ''}>${t('Lire et écrire des notes')}</option>
+<option value="read"${scope === 'read' ? ' selected' : ''}>${t('Lire seulement')}</option>
 </select></div>
-<p class="oauth-dest">Retour vers <b>${esc(host)}</b></p>
+<p class="oauth-dest">${t('Retour vers')} <b>${esc(host)}</b></p>
 <input type="hidden" name="request_id" value="${esc(id)}">
 <input type="hidden" name="csrf" value="${esc(csrf)}">
 <div class="oauth-actions">
-<button class="btn" type="submit" name="decision" value="deny">Refuser</button>
-<button class="btn primary" type="submit" name="decision" value="allow">Autoriser</button>
+<button class="btn" type="submit" name="decision" value="deny">${t('Refuser')}</button>
+<button class="btn primary" type="submit" name="decision" value="allow">${t('Autoriser')}</button>
 </div>
 </form>`,
     });

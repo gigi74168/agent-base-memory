@@ -44,6 +44,16 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `DELETE /files/{chemin}` | Supprime. |
 | `GET /files/{chemin}/history` | Historique git du fichier. |
 
+Routes réservées au compte administrateur (session web, pas les jetons d'agents, qui reçoivent `403`) :
+
+| Méthode et route | Rôle |
+|---|---|
+| `GET /templates` | Structures de mémoire disponibles (id, arborescence). |
+| `POST /templates/{id}/apply` | Ajoute les dossiers et notes de départ d'une structure : `{ "lang": "fr", "today": "2026-12-16" }`. Ne remplace rien. Renvoie `{ folders, files, skipped }`. Voir [premier-lancement.md](premier-lancement.md). |
+| `GET /tunnel` | État du tunnel Cloudflare : `source` (`app`, `env` ou rien), `state` (`off`, `starting`, `connected`, `error`, `missing`, `external`), `available`. Le jeton n'est jamais renvoyé. |
+| `PUT /tunnel` | Enregistre le jeton et lance le tunnel : `{ "token": "eyJ…" }`. `400` si le jeton n'a pas le bon format, `409` si `TUNNEL_TOKEN` est réglé dans le compose. |
+| `DELETE /tunnel` | Arrête le tunnel et efface le jeton. |
+
 Les fichiers bruts (images, PDF, Office…) se lisent à `/files/{chemin}` avec la session ou le jeton. Les présentations `.slides.md` sont des notes : elles passent par `/notes`. Détails des éditeurs : [editeurs.md](editeurs.md).
 
 ## Conflits entre agents

@@ -10,6 +10,8 @@ import { apiRouter, requireScope } from './api.js';
 import { mcpHandler } from './mcp.js';
 import { oauthRouter, baseUrl } from './oauth.js';
 import { HttpError } from './errors.js';
+import { Tunnel } from './tunnel.js';
+import { APP_DIR } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../public');
@@ -25,13 +27,15 @@ function parseCookies(header = '') {
   return out;
 }
 
-export async function createApp(config, { log = console } = {}) {
+export async function createApp(config, { log = console, tunnel: tunnelOpts = {} } = {}) {
   const git = new GitHistory(config.dataDir, { enabled: config.git, log });
   const store = new NoteStore(config.dataDir, { git, attachmentsDir: config.attachmentsDir, maxImageBytes: config.maxImageMb * 1024 * 1024, maxFileBytes: config.maxFileMb * 1024 * 1024, log });
   await store.init();
   await git.init();
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
   const stopAuthWatch = auth.watch();
+  const tunnel = new Tunnel({ appDir: path.join(config.dataDir, APP_DIR), ...tunnelOpts });
+  await tunnel.init();
   // commit régulier des changements faits directement dans le dossier de l'hôte
   const timer = setInterval(() => git.commitAll('Changements faits hors de l\'appli', 'hote'), 60000);
   timer.unref();
@@ -88,7 +92,11 @@ export async function createApp(config, { log = console } = {}) {
   const authR = express.Router();
   authR.use(express.json({ limit: '20kb' }));
   authR.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-  authR.get('/status', (req, res) => res.json({ configured: auth.isConfigured(), loggedIn: req.principal?.kind === 'session', user: req.principal?.kind === 'session' ? req.principal.name : null }));
+  authR.get('/status', (req, res) => {
+    const configured = auth.isConfigured();
+    // avant la création du compte, l'assistant demande s'il y a déjà des notes (pour proposer de les garder)
+    res.json({ configured, loggedIn: req.principal?.kind === 'session', user: req.principal?.kind === 'session' ? req.principal.name : null, ...(configured ? {} : { notes: store.notes.size }) });
+  });
   authR.post('/setup', ah(async (req, res) => {
     const out = await auth.startSetup(req.body || {});
     const qr = await QRCode.toString(out.otpauth, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
@@ -114,7 +122,7 @@ export async function createApp(config, { log = console } = {}) {
   app.use('/api/auth', authR);
 
   // ---------- API REST ----------
-  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config }));
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));
@@ -182,5 +190,5 @@ export async function createApp(config, { log = console } = {}) {
     res.status(status).json(body);
   });
 
-  return { app, store, auth, git, close: () => { clearInterval(timer); stopAuthWatch(); store.close(); } };
+  return { app, store, auth, git, tunnel, close: () => { clearInterval(timer); stopAuthWatch(); tunnel.stop(); store.close(); } };
 }

@@ -1,4 +1,5 @@
 // Éditeur de présentations (.slides.md) : une note Markdown, une diapo par bloc séparé par « --- ».
+import { T, LOCALE } from '../i18n.js';
 import { h, ico, isMobile, toast, debounce } from '../ui.js';
 import { renderMarkdown, splitFrontmatter } from '../md.js';
 import { tool, sep, popover } from './common.js';
@@ -9,15 +10,15 @@ type: presentation
 
 # ${title}
 
-Ton nom · ${new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+${T('Ton nom')} · ${new Date().toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' })}
 
 ---
 
-## Première partie
+## ${T('Première partie')}
 
-- Une idée importante
-- Une deuxième idée
-- Une conclusion
+- ${T('Une idée importante')}
+- ${T('Une deuxième idée')}
+- ${T('Une conclusion')}
 `;
 
 const SEP_RE = /\n[ \t]*-{3,}[ \t]*\n/;
@@ -32,12 +33,12 @@ export function joinSlides(fm, slides) {
 }
 
 const TEMPLATES = [
-  { label: 'Titre', icon: 'star', md: '# Titre\n\nSous-titre' },
-  { label: 'Titre et liste', icon: 'list', md: '## Titre\n\n- Premier point\n- Deuxième point\n- Troisième point' },
-  { label: 'Deux colonnes', icon: 'multiples-screens', md: '## Titre\n\nColonne de gauche\n\n|||\n\nColonne de droite' },
-  { label: 'Grande citation', icon: 'bookmark', md: '> Une phrase qui marque.\n\n— Auteur' },
-  { label: 'Image', icon: 'gallery', md: '## Titre\n\n![[image.png]]' },
-  { label: 'Vide', icon: 'paper', md: '' },
+  { label: T('Titre'), icon: 'star', get md() { return `# ${T('Titre')}\n\n${T('Sous-titre')}`; } },
+  { label: T('Titre et liste'), icon: 'list', get md() { return `## ${T('Titre')}\n\n- ${T('Premier point')}\n- ${T('Deuxième point')}\n- ${T('Troisième point')}`; } },
+  { label: T('Deux colonnes'), icon: 'multiples-screens', get md() { return `## ${T('Titre')}\n\n${T('Colonne de gauche')}\n\n|||\n\n${T('Colonne de droite')}`; } },
+  { label: T('Grande citation'), icon: 'bookmark', get md() { return `> ${T('Une phrase qui marque.')}\n\n— ${T('Auteur')}`; } },
+  { label: T('Image'), icon: 'gallery', get md() { return `## ${T('Titre')}\n\n![[image.png]]`; } },
+  { label: T('Vide'), icon: 'paper', md: '' },
 ];
 
 // Rend une diapo : titre seul = diapo de titre centrée ; « ||| » = deux colonnes.
@@ -57,7 +58,7 @@ export function renderSlide(md, { path, resolve, cls = '' } = {}) {
   const isQuote = blocks.length && blocks[0].tagName === 'BLOCKQUOTE';
   if (isTitle) slide.classList.add('title-slide');
   if (isQuote) slide.classList.add('quote-slide');
-  if (!md.trim()) inner.append(h('p', { class: 'slide-empty', text: 'Diapo vide' }));
+  if (!md.trim()) inner.append(h('p', { class: 'slide-empty', text: T('Diapo vide') }));
   slide.append(inner);
   return slide;
 }
@@ -67,9 +68,9 @@ export function slidesEditor(mount, { path, content, onChange, resolve, onPresen
   let cur = 0;
   const emit = () => onChange(joinSlides(fm, slides));
 
-  const thumbs = h('div', { class: 'slide-thumbs', role: 'listbox', 'aria-label': 'Diapos' });
+  const thumbs = h('div', { class: 'slide-thumbs', role: 'listbox', 'aria-label': T('Diapos') });
   const stage = h('div', { class: 'slide-stage' });
-  const ta = h('textarea', { class: 'slide-src', 'aria-label': 'Texte de la diapo (Markdown)', spellcheck: 'true', placeholder: '## Titre de la diapo\n\n- un point\n- un autre point' });
+  const ta = h('textarea', { class: 'slide-src', 'aria-label': T('Texte de la diapo (Markdown)'), spellcheck: 'true', placeholder: `## ${T('Titre de la diapo')}\n\n- ${T('un point')}\n- ${T('un autre point')}` });
   const counter = h('span', { class: 'slide-counter' });
 
   const drawStage = () => { stage.replaceChildren(renderSlide(slides[cur], { path, resolve })); counter.textContent = `${cur + 1} / ${slides.length}`; };
@@ -89,7 +90,7 @@ export function slidesEditor(mount, { path, content, onChange, resolve, onPresen
     });
     return b;
   };
-  const drawThumbs = () => { thumbs.replaceChildren(...slides.map((_, i) => drawThumb(i)), h('button', { class: 'thumb add', type: 'button', title: 'Nouvelle diapo', 'aria-label': 'Nouvelle diapo', onclick: (e) => addMenu(e.currentTarget) }, ico('plus'))); thumbs.children[cur]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+  const drawThumbs = () => { thumbs.replaceChildren(...slides.map((_, i) => drawThumb(i)), h('button', { class: 'thumb add', type: 'button', title: T('Nouvelle diapo'), 'aria-label': T('Nouvelle diapo'), onclick: (e) => addMenu(e.currentTarget) }, ico('plus'))); thumbs.children[cur]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
   const refreshThumb = debounce(() => { const old = thumbs.children[cur]; if (old) old.replaceWith(drawThumb(cur)); }, 300);
   const drawAll = () => { ta.value = slides[cur]; drawStage(); drawThumbs(); };
   const select = (i) => { cur = Math.max(0, Math.min(slides.length - 1, i)); drawAll(); if (!isMobile()) ta.focus({ preventScroll: true }); };
@@ -114,16 +115,16 @@ export function slidesEditor(mount, { path, content, onChange, resolve, onPresen
   };
   const line = (prefix) => () => { const s = ta.selectionStart; const ls = ta.value.lastIndexOf('\n', s - 1) + 1; ta.setRangeText(prefix, ls, ls, 'end'); ta.focus(); ta.dispatchEvent(new Event('input')); };
 
-  const addBtn = tool(h('span', { class: 'tb-txt', text: '+ Diapo' }), 'Nouvelle diapo (Ctrl+Entrée)', (e) => addMenu(e.currentTarget), { class: 'icon-btn tb wide' });
-  const toolbar = h('div', { class: 'toolbar slides-toolbar', role: 'toolbar', 'aria-label': 'Présentation' },
-    addBtn, tool('i:copy', 'Dupliquer la diapo', dup), tool('i:trash', 'Supprimer la diapo', del),
-    tool(h('span', { class: 'tb-txt', text: '↑' }), 'Monter la diapo', () => moveBy(-1)), tool(h('span', { class: 'tb-txt', text: '↓' }), 'Descendre la diapo', () => moveBy(1)),
+  const addBtn = tool(h('span', { class: 'tb-txt', text: '+ Diapo' }), T('Nouvelle diapo (Ctrl+Entrée)'), (e) => addMenu(e.currentTarget), { class: 'icon-btn tb wide' });
+  const toolbar = h('div', { class: 'toolbar slides-toolbar', role: 'toolbar', 'aria-label': T('Présentation') },
+    addBtn, tool('i:copy', T('Dupliquer la diapo'), dup), tool('i:trash', T('Supprimer la diapo'), del),
+    tool(h('span', { class: 'tb-txt', text: '↑' }), T('Monter la diapo'), () => moveBy(-1)), tool(h('span', { class: 'tb-txt', text: '↓' }), T('Descendre la diapo'), () => moveBy(1)),
     sep(),
-    tool(h('span', { class: 'tb-txt', text: 'H' }), 'Titre', line('## ')), tool(h('b', { text: 'G' }), 'Gras', wrap('**', '**', 'gras')), tool('i:list', 'Liste', line('- ')),
-    tool(h('span', { class: 'tb-txt', text: '||' }), 'Deux colonnes', () => { ta.setRangeText('\n\n|||\n\n', ta.selectionStart, ta.selectionEnd, 'end'); ta.focus(); ta.dispatchEvent(new Event('input')); }),
-    tool('i:gallery', 'Image ([[image]])', wrap('![[', ']]', 'image.png')),
+    tool(h('span', { class: 'tb-txt', text: 'H' }), T('Titre'), line('## ')), tool(h('b', { text: 'G' }), T('Gras'), wrap('**', '**', 'gras')), tool('i:list', T('Liste'), line('- ')),
+    tool(h('span', { class: 'tb-txt', text: '||' }), T('Deux colonnes'), () => { ta.setRangeText('\n\n|||\n\n', ta.selectionStart, ta.selectionEnd, 'end'); ta.focus(); ta.dispatchEvent(new Event('input')); }),
+    tool('i:gallery', T('Image ([[image]])'), wrap('![[', ']]', 'image.png')),
     h('span', { class: 'grow' }), counter,
-    h('button', { class: 'btn primary present-btn', type: 'button', onclick: () => present(slides, cur, { path, resolve }) }, ico('multiples-screens'), 'Présenter'));
+    h('button', { class: 'btn primary present-btn', type: 'button', onclick: () => present(slides, cur, { path, resolve }) }, ico('multiples-screens'), T('Présenter')));
 
   mount.replaceChildren(h('div', { class: 'slides-editor' }, toolbar, h('div', { class: 'slides-body' }, thumbs, h('div', { class: 'slides-main' }, stage, ta))));
   drawAll();
@@ -142,8 +143,8 @@ export function present(slides, start = 0, { path, resolve }) {
   const holder = h('div', { class: 'present-slide' });
   const bar = h('div', { class: 'present-bar' }, h('i'));
   const count = h('div', { class: 'present-count' });
-  const close = h('button', { class: 'icon-btn present-close', type: 'button', 'aria-label': 'Quitter la présentation', title: 'Quitter (Échap)' }, ico('cross'));
-  const overlay = h('div', { class: 'present', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Présentation', tabindex: '-1' }, holder, bar, count, close);
+  const close = h('button', { class: 'icon-btn present-close', type: 'button', 'aria-label': T('Quitter la présentation'), title: T('Quitter (Échap)') }, ico('cross'));
+  const overlay = h('div', { class: 'present', role: 'dialog', 'aria-modal': 'true', 'aria-label': T('Présentation'), tabindex: '-1' }, holder, bar, count, close);
   const show = (dir = 0) => {
     const el = renderSlide(slides[i], { path, resolve, cls: dir > 0 ? 'enter-next' : dir < 0 ? 'enter-prev' : 'enter' });
     holder.replaceChildren(el);
@@ -175,5 +176,5 @@ export function present(slides, start = 0, { path, resolve }) {
   show();
   overlay.focus();
   if (overlay.requestFullscreen && !isMobile()) overlay.requestFullscreen().then(() => { overlay.dataset.fs = '1'; }).catch(() => {});
-  if (slides.length === 1 && !slides[0].trim()) toast('Présentation vide');
+  if (slides.length === 1 && !slides[0].trim()) toast(T('Présentation vide'));
 }

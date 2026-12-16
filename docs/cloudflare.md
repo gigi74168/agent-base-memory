@@ -18,7 +18,19 @@ L'appli est faite pour ça :
 
    Si tu l'as fermé : **Networking → Tunnels** → ton tunnel → onglet **Overview** → carte **Tunnel token** → affiche-le et copie-le.
 
-## 2. Mettre le jeton dans le docker compose
+## 2. Donner le jeton à l'appli
+
+### Le plus simple : dans l'appli (v0.3)
+
+Colle le jeton à la dernière étape du premier lancement, ou plus tard dans **Réglages → Accès depuis Internet (Cloudflare)**, puis **Enregistrer**. La commande entière (`cloudflared service install eyJ…`) marche aussi : l'appli garde seulement le jeton.
+
+- Le jeton est rangé dans le dossier des données, dans `.agent-base-memory/tunnel.token`, lisible par toi seul (droits `600`). L'appli ne le réaffiche jamais.
+- L'état s'affiche en direct : *Connexion à Cloudflare…*, puis *Connecté à Cloudflare*. Si Cloudflare refuse le jeton, l'appli le dit.
+- **Arrêter le tunnel** coupe le tunnel et efface le jeton. Seul le compte administrateur voit ce réglage, pas les jetons d'agents.
+
+Si `TUNNEL_TOKEN` est aussi rempli dans le compose, c'est lui qui gagne : l'appli l'affiche et ne propose pas de le changer.
+
+### Ou : dans le docker compose
 
 Dans le fichier `.env` à côté de `docker-compose.yml` :
 

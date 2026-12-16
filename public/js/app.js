@@ -1,4 +1,7 @@
 // Agent Base Memory : interface web (sans framework).
+import { T, LANG } from './i18n.js';
+import { renderOnboarding, onboardingPending, langPicker, templatePicker, applyTemplate, remotePanel } from './onboarding.js';
+import { startTour } from './tour.js';
 import { api, ApiError, enc, notes as notesApi, files as filesApi } from './api.js';
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
@@ -84,14 +87,18 @@ async function boot() {
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
   if (!st) return renderFatal();
-  if (!st.configured) return renderSetup();
+  if (!st.configured) return renderOnboarding(onboardingCtx({ notes: st.notes || 0 }));
   if (!st.loggedIn) return renderLogin();
+  if (onboardingPending()) return renderOnboarding(onboardingCtx({ resumeRemote: true }));
   await startApp();
+}
+function onboardingCtx(extra) {
+  return { THEMES, setTheme, themeGrid, startApp, startTour: () => startTour({ force: true }), ...extra };
 }
 function renderFatal() {
   $('#root').replaceChildren(h('div', { class: 'auth-screen' }, h('div', { class: 'auth-card' },
-    h('h1', { text: 'Serveur injoignable' }), h('p', { class: 'sub', text: 'Vérifie que le conteneur tourne, puis recharge la page.' }),
-    h('button', { class: 'btn primary', onclick: () => location.reload() }, 'Réessayer'))));
+    h('h1', { text: T('Serveur injoignable') }), h('p', { class: 'sub', text: T('Vérifie que le conteneur tourne, puis recharge la page.') }),
+    h('button', { class: 'btn primary', onclick: () => location.reload() }, T('Réessayer')))));
 }
 
 // ---------- installation (1re fois) ----------
@@ -101,81 +108,21 @@ function authShell(...kids) {
   return card;
 }
 function errBox() { return h('div', { class: 'msg err hidden', role: 'alert' }); }
-function showErr(box, e) { box.textContent = e?.message || String(e); box.classList.remove('hidden'); box.style.animation = 'none'; void box.offsetWidth; box.style.animation = ''; }
-
-function renderSetup() {
-  const err = errBox();
-  const tokenIn = h('input', { class: 'input', id: 'setup-token', name: 'setup-token', required: true, autocomplete: 'off', placeholder: 'Affiché dans les logs du conteneur' });
-  const userIn = h('input', { class: 'input', id: 'username', name: 'username', required: true, autocomplete: 'username', value: 'paul' });
-  const passIn = h('input', { class: 'input', id: 'password', name: 'password', type: 'password', required: true, minlength: '10', autocomplete: 'new-password' });
-  const pass2 = h('input', { class: 'input', id: 'password2', name: 'password2', type: 'password', required: true, autocomplete: 'new-password' });
-  const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, 'Continuer');
-  const form = authShell(
-    h('div', { class: 'steps' }, h('span', { class: 'on' }), h('span')),
-    h('h1', { text: 'Bienvenue 👋' }),
-    h('p', { class: 'sub', text: 'Crée ton compte. Il y en a un seul : le tien.' }),
-    err,
-    h('div', { class: 'field' }, h('label', { for: 'setup-token', text: 'Code d\'installation' }), tokenIn),
-    h('div', { class: 'field' }, h('label', { for: 'username', text: 'Identifiant' }), userIn),
-    h('div', { class: 'field' }, h('label', { for: 'password', text: 'Mot de passe (10 caractères min.)' }), passIn),
-    h('div', { class: 'field' }, h('label', { for: 'password2', text: 'Confirme le mot de passe' }), pass2),
-    btn,
-  );
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (passIn.value !== pass2.value) return showErr(err, 'Les deux mots de passe ne sont pas pareils.');
-    btn.disabled = true;
-    try {
-      const r = await api('POST', '/api/auth/setup', { body: { setupToken: tokenIn.value.trim(), username: userIn.value.trim(), password: passIn.value } });
-      renderSetup2fa(r);
-    } catch (ex) { showErr(err, ex); } finally { btn.disabled = false; }
-  });
-}
-
-function renderSetup2fa({ qrSvg, secret, otpauth }) {
-  const err = errBox();
-  const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
-  const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, 'Activer et entrer');
-  const qr = h('div', { class: 'qr' });
-  qr.innerHTML = window.DOMPurify.sanitize(qrSvg, { USE_PROFILES: { svg: true } });
-  const form = authShell(
-    h('div', { class: 'steps' }, h('span', { class: 'on' }), h('span', { class: 'on' })),
-    h('h1', { text: 'Double authentification' }),
-    h('p', { class: 'sub', text: 'Scanne ce QR code avec ton appli de codes (Google Authenticator, 2FAS, Aegis, Bitwarden…), puis tape le code à 6 chiffres.' }),
-    qr,
-    h('a', { href: otpauth, class: 'btn ghost only-mobile', style: { width: '100%', marginBottom: '8px' } }, 'Ouvrir dans l\'appli de codes'),
-    h('div', { class: 'secret', title: 'Clé à saisir à la main si le QR ne marche pas', text: secret }),
-    h('div', { style: { height: '14px' } }),
-    err,
-    h('div', { class: 'field' }, h('label', { for: 'code', text: 'Code à 6 chiffres' }), code),
-    btn,
-  );
-  code.focus();
-  code.addEventListener('input', () => { if (/^\d{6}$/.test(code.value)) form.requestSubmit(); });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    btn.disabled = true;
-    try {
-      await api('POST', '/api/auth/setup/confirm', { body: { code: code.value.trim() } });
-      toast('Compte prêt 🎉');
-      await startApp();
-    } catch (ex) { showErr(err, ex); code.select(); } finally { btn.disabled = false; }
-  });
-}
+function showErr(box, e) { box.textContent = T(e?.message || String(e)); box.classList.remove('hidden'); box.style.animation = 'none'; void box.offsetWidth; box.style.animation = ''; }
 
 function renderLogin() {
   const err = errBox();
   const userIn = h('input', { class: 'input', id: 'username', name: 'username', required: true, autocomplete: 'username', autocapitalize: 'none' });
   const passIn = h('input', { class: 'input', id: 'password', name: 'password', type: 'password', required: true, autocomplete: 'current-password' });
   const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
-  const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, 'Se connecter');
+  const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, T('Se connecter'));
   const form = authShell(
-    h('h1', { text: 'Ta mémoire' }),
-    h('p', { class: 'sub', text: 'Connecte-toi pour retrouver tes notes.' }),
+    h('h1', { text: T('Ta mémoire') }),
+    h('p', { class: 'sub', text: T('Connecte-toi pour retrouver tes notes.') }),
     err,
-    h('div', { class: 'field' }, h('label', { for: 'username', text: 'Identifiant' }), userIn),
-    h('div', { class: 'field' }, h('label', { for: 'password', text: 'Mot de passe' }), passIn),
-    h('div', { class: 'field' }, h('label', { for: 'code', text: 'Code à 6 chiffres' }), code),
+    h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
+    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe') }), passIn),
+    h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), code),
     btn,
   );
   userIn.focus();
@@ -196,31 +143,31 @@ function renderLogin() {
 let els = {};
 async function startApp() {
   if (['/login', '/setup'].includes(location.pathname)) history.replaceState({}, '', '/');
-  const left = h('aside', { class: 'sidebar left', 'aria-label': 'Fichiers' },
-    h('div', { class: 'side-head' }, h('h2', { text: 'Fichiers' }),
-      iconBtn('plus', 'Nouveau…', (e) => newMenu(e.currentTarget)),
-      iconBtn('upload', 'Importer des fichiers', () => importFiles()),
-      iconBtn('cross', 'Fermer', () => closeDrawers(), { class: 'icon-btn only-mobile' })),
+  const left = h('aside', { class: 'sidebar left', 'aria-label': T('Fichiers'), 'data-tour': 'files' },
+    h('div', { class: 'side-head' }, h('h2', { text: T('Fichiers') }),
+      iconBtn('plus', T('Nouveau…'), (e) => newMenu(e.currentTarget), { 'data-tour': 'new' }),
+      iconBtn('upload', T('Importer des fichiers'), () => importFiles()),
+      iconBtn('cross', T('Fermer'), () => closeDrawers(), { class: 'icon-btn only-mobile' })),
     h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })));
-  const right = h('aside', { class: 'sidebar right', 'aria-label': 'Liens' },
-    h('div', { class: 'side-head' }, h('h2', { text: 'Liens' }), iconBtn('cross', 'Fermer le panneau', () => (els.app.classList.contains('right-open') ? closeDrawers() : toggleRight()))),
+  const right = h('aside', { class: 'sidebar right', 'aria-label': T('Liens') },
+    h('div', { class: 'side-head' }, h('h2', { text: T('Liens') }), iconBtn('cross', T('Fermer le panneau'), () => (els.app.classList.contains('right-open') ? closeDrawers() : toggleRight()))),
     h('div', { class: 'side-body', id: 'right-body' }));
   const main = h('main', { class: 'main', id: 'main' });
-  const ribbon = h('nav', { class: 'ribbon', 'aria-label': 'Menu' },
-    h('img', { class: 'logo', src: '/img/logo.svg', alt: 'Accueil', style: { cursor: 'pointer' }, onclick: () => go('/') }),
-    iconBtn('sidebar', 'Afficher/masquer les fichiers (Ctrl+B)', () => toggleLeft()),
-    iconBtn('search', 'Rechercher (Ctrl+K)', () => palette()),
-    iconBtn('compass', 'Vue graphe (Ctrl+G)', () => go('/graph'), { 'data-nav': 'graph' }),
-    iconBtn('plus', 'Nouveau… (Ctrl+N : note)', (e) => newMenu(e.currentTarget)),
+  const ribbon = h('nav', { class: 'ribbon', 'aria-label': T('Menu') },
+    h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' }, onclick: () => go('/') }),
+    iconBtn('sidebar', T('Afficher/masquer les fichiers (Ctrl+B)'), () => toggleLeft()),
+    iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
+    iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
+    iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
     h('div', { class: 'spacer' }),
-    iconBtn('palette', 'Changer de thème', () => cycleTheme()),
-    iconBtn('gears', 'Réglages', () => go('/settings'), { 'data-nav': 'settings' }));
-  const nav = h('nav', { class: 'bottom-nav', 'aria-label': 'Navigation' },
-    navBtn('folder', 'Fichiers', () => openLeft(), 'files'),
-    navBtn('search', 'Chercher', () => go('/search'), 'search'),
-    h('button', { class: 'new', type: 'button', 'aria-label': 'Nouveau', onclick: (e) => newMenu(e.currentTarget) }, h('span', { class: 'bubble' }, ico('plus')), 'Nouvelle'),
-    navBtn('compass', 'Graphe', () => go('/graph'), 'graph'),
-    navBtn('gears', 'Réglages', () => go('/settings'), 'settings'));
+    iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
+    iconBtn('gears', T('Réglages'), () => go('/settings'), { 'data-nav': 'settings', 'data-tour': 'settings' }));
+  const nav = h('nav', { class: 'bottom-nav', 'aria-label': T('Navigation') },
+    navBtn('folder', T('Fichiers'), () => openLeft(), 'files'),
+    navBtn('search', T('Chercher'), () => go('/search'), 'search'),
+    h('button', { class: 'new', type: 'button', 'aria-label': T('Nouveau'), 'data-tour': 'new', onclick: (e) => newMenu(e.currentTarget) }, h('span', { class: 'bubble' }, ico('plus')), T('Nouvelle')),
+    navBtn('compass', T('Graphe'), () => go('/graph'), 'graph'),
+    navBtn('gears', T('Réglages'), () => go('/settings'), 'settings'));
   const scrim = h('div', { class: 'scrim', onclick: () => closeDrawers() });
   const app = h('div', { class: `app${LS.get('abm-left-closed', false) ? ' left-closed' : ''}`, id: 'app' }, ribbon, left, main, right, nav, scrim);
   $('#root').replaceChildren(app);
@@ -234,7 +181,7 @@ async function startApp() {
   route();
 }
 function navBtn(icon, label, onclick, key) {
-  return h('button', { type: 'button', 'data-nav': key, onclick }, ico(icon), label);
+  return h('button', { type: 'button', 'data-nav': key, 'data-tour': key, onclick }, ico(icon), label);
 }
 function setNav(key) {
   document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === key));
@@ -257,7 +204,7 @@ function cycleTheme() {
   const i = THEMES.findIndex((t) => t.id === cur);
   const next = THEMES[(i + 1) % THEMES.length];
   setTheme(next.id);
-  toast(`Thème ${next.name}`);
+  toast(T('Thème {name}', { name: next.name }));
 }
 // glisser depuis le bord gauche (mobile) pour ouvrir les fichiers
 function installSwipe(app) {
@@ -274,7 +221,7 @@ function installSwipe(app) {
 }
 function handleAuthError(e) {
   if (e instanceof ApiError && e.status === 401) { clearInterval(state.poll); renderLogin(); return true; }
-  toast(e.message || 'Erreur', { err: true });
+  toast(T(e.message || 'Erreur'), { err: true });
   return false;
 }
 
@@ -292,10 +239,10 @@ async function pollStatus() {
       const fresh = await notesApi.get(c.path);
       if (fresh.version !== c.version) {
         if (c.mode === 'edit' && document.activeElement?.classList.contains('editor')) {
-          showConflict(fresh, 'Cette note a été modifiée ailleurs (agent ou disque).');
+          showConflict(fresh, T('Cette note a été modifiée ailleurs (agent ou disque).'));
         } else { c.data = fresh; c.content = fresh.content; c.version = fresh.version; renderNoteBody(); renderRightPanel(); }
       }
-    } catch (e) { if (e.status === 404) { toast('La note a été supprimée ou déplacée.'); go('/'); } }
+    } catch (e) { if (e.status === 404) { toast(T('La note a été supprimée ou déplacée.')); go('/'); } }
   } else if (state.route === 'graph') loadGraphData();
   else if (state.route === 'home') showHome();
 }
@@ -324,7 +271,7 @@ function renderTree() {
   const activePath = state.current?.path || state.file?.path;
   const make = (node) => {
     const items = [];
-    const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, LANG));
     for (const d of dirs) {
       if (d.name === 'attachments' && !d.dirs.size && d.notes.every((x) => x.kind === 'image')) continue;
       const open = state.openFolders.has(d.path);
@@ -341,7 +288,7 @@ function renderTree() {
       btn.addEventListener('contextmenu', (e) => { e.preventDefault(); newNoteModal(d.path); });
       items.push(h('li', {}, btn, kids));
     }
-    for (const n of node.notes.sort((a, b) => a.name.localeCompare(b.name, 'fr'))) {
+    for (const n of node.notes.sort((a, b) => a.name.localeCompare(b.name, LANG))) {
       const k = n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note');
       const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-kind': k, title: n.path, onclick: () => openPath(n.path) },
         ico(KINDS[k]?.icon || 'paper', 'ic-s'), h('span', { text: n.isFile ? n.name : displayName(n.path) }));
@@ -350,7 +297,7 @@ function renderTree() {
     return items;
   };
   const items = make(buildTree());
-  els.tree.replaceChildren(...(items.length ? items : [h('li', { class: 'empty', text: 'Aucune note pour l\'instant.' })]));
+  els.tree.replaceChildren(...(items.length ? items : [h('li', { class: 'empty', text: T('Aucune note pour l\'instant.') })]));
 }
 function markActiveInTree(path) {
   els.tree?.querySelectorAll('.tree-item.active').forEach((b) => b.classList.remove('active'));
@@ -366,7 +313,7 @@ function markActiveInTree(path) {
 // ---------- vues ----------
 function topbar(...kids) {
   return h('header', { class: 'topbar' },
-    iconBtn('menu', 'Fichiers', () => toggleLeft(), { class: 'icon-btn' }), ...kids);
+    iconBtn('menu', T('Fichiers'), () => toggleLeft(), { class: 'icon-btn' }), ...kids);
 }
 function setView(...nodes) {
   if (state.graph) { state.graph._destructor?.(); state.graph = null; }
@@ -378,24 +325,24 @@ function showHome() {
   renderRightPanel();
   const recent = [...state.notes, ...state.files.filter((f) => f.kind !== 'image').map((f) => ({ ...f, title: f.name, isFile: true }))].sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 8);
   const body = h('div', { class: 'doc stagger' },
-    h('div', { class: 'home-hero' }, h('img', { src: '/img/logo.svg', alt: '' }), h('h1', { text: 'Ta mémoire' }), h('p', { text: 'Les notes que toi et tes agents partagez.' })),
+    h('div', { class: 'home-hero' }, h('img', { src: '/img/logo.svg', alt: '' }), h('h1', { text: T('Ta mémoire') }), h('p', { text: T('Les notes que toi et tes agents partagez.') })),
     h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('b', { text: state.notes.length }), h('span', { text: 'notes' })),
-      h('div', { class: 'stat' }, h('b', { text: state.files.filter((f) => f.kind !== 'image').length }), h('span', { text: 'fichiers' })),
-      h('div', { class: 'stat' }, h('b', { text: state.images.length }), h('span', { text: 'images' })),
-      h('div', { class: 'stat' }, h('b', { text: state.tags.length }), h('span', { text: 'tags' }))),
+      h('div', { class: 'stat' }, h('b', { text: state.notes.length }), h('span', { text: T('notes') })),
+      h('div', { class: 'stat' }, h('b', { text: state.files.filter((f) => f.kind !== 'image').length }), h('span', { text: T('fichiers') })),
+      h('div', { class: 'stat' }, h('b', { text: state.images.length }), h('span', { text: T('images') })),
+      h('div', { class: 'stat' }, h('b', { text: state.tags.length }), h('span', { text: T('tags') }))),
     h('div', { class: 'search-box', style: { marginBottom: '22px' } }, ico('search'),
-      h('input', { class: 'input', placeholder: 'Rechercher dans les notes…', type: 'search', onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) go(`/search?q=${encodeURIComponent(e.target.value.trim())}`); } })),
-    recent.length ? h('h3', { text: 'Modifiées récemment' }) : h('div', { class: 'empty' }, 'Commence par créer une note, ou demande à un agent d\'en écrire une.'),
+      h('input', { class: 'input', placeholder: T('Rechercher dans les notes…'), type: 'search', onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) go(`/search?q=${encodeURIComponent(e.target.value.trim())}`); } })),
+    recent.length ? h('h3', { text: T('Modifiées récemment') }) : h('div', { class: 'empty' }, T('Commence par créer une note, ou demande à un agent d\'en écrire une.')),
     h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', onclick: () => openPath(n.path) },
-      h('b', {}, ico(KINDS[n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note')]?.icon || 'paper', 'ic-s'), ` ${n.title}`), h('div', { class: 'path', text: `${n.folder || 'racine'} · ${fmtDate(n.mtime)}` })))),
-    state.tags.length ? h('h3', { text: 'Tags' }) : null,
+      h('b', {}, ico(KINDS[n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note')]?.icon || 'paper', 'ic-s'), ` ${n.title}`), h('div', { class: 'path', text: `${n.folder || T('racine')} · ${fmtDate(n.mtime)}` })))),
+    state.tags.length ? h('h3', { text: T('Tags') }) : null,
     state.tags.length ? h('div', { class: 'chips', style: { padding: 0 } }, state.tags.slice(0, 40).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag} · ${t.count}`))) : null,
     h('div', { class: 'new-row' },
-      h('button', { class: 'btn primary', onclick: () => newNoteModal() }, ico('plus'), 'Nouvelle note'),
+      h('button', { class: 'btn primary', onclick: () => newNoteModal() }, ico('plus'), T('Nouvelle note')),
       ...['document', 'sheet', 'slides', 'code'].map((k) => h('button', { class: 'btn', onclick: () => newFileModal(k) }, ico(KINDS[k].icon, 'ic-s'), KINDS[k].label)),
-      h('button', { class: 'btn ghost', onclick: () => importFiles() }, ico('upload', 'ic-s'), 'Importer')));
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: 'Accueil' }))), h('div', { class: 'view' }, body));
+      h('button', { class: 'btn ghost', onclick: () => importFiles() }, ico('upload', 'ic-s'), T('Importer'))));
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Accueil') }))), h('div', { class: 'view' }, body));
 }
 
 // ---------- note ----------
@@ -405,16 +352,16 @@ async function openNote(path) {
   let data;
   try { data = await notesApi.get(p); } catch (e) {
     if (e.status === 404) {
-      setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: 'Introuvable' }))),
-        h('div', { class: 'view' }, h('div', { class: 'doc' }, h('h1', { text: 'Note introuvable' }), h('p', { text: `« ${path} » n'existe pas (ou plus).` }),
-          h('button', { class: 'btn primary', onclick: () => createNote(path) }, ico('plus'), 'La créer'))));
+      setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Introuvable') }))),
+        h('div', { class: 'view' }, h('div', { class: 'doc' }, h('h1', { text: T('Note introuvable') }), h('p', { text: T('« {path} » n\'existe pas (ou plus).', { path }) }),
+          h('button', { class: 'btn primary', onclick: () => createNote(path) }, ico('plus'), T('La créer')))));
       return;
     }
     return handleAuthError(e);
   }
   const prevMode = state.current?.path === data.path ? state.current.mode : null;
   state.current = { path: data.path, data, content: data.content, version: data.version, dirty: false, saving: false, mode: prevMode || LS.get('abm-mode', 'read') };
-  document.title = `${data.title} · Mémoire`;
+  document.title = `${data.title} · ${T('Mémoire')}`;
   markActiveInTree(data.path);
   renderNoteShell();
   renderRightPanel();
@@ -429,9 +376,9 @@ function renderNoteShell() {
     crumbs.append(i === parts.length - 1 ? h('b', { text: displayName(part) }) : h('span', { text: part }));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
-  const modeBtn = iconBtn(c.mode === 'edit' ? 'eye' : 'pen', c.mode === 'edit' ? 'Lecture (Ctrl+E)' : 'Modifier (Ctrl+E)', () => toggleMode(), { id: 'mode-btn' });
-  const more = iconBtn('dots-horizontal', 'Plus d\'actions', (e) => noteMenu(e.currentTarget));
-  const linksBtn = iconBtn('link', 'Liens et rétroliens', () => toggleRight());
+  const modeBtn = iconBtn(c.mode === 'edit' ? 'eye' : 'pen', c.mode === 'edit' ? T('Lecture (Ctrl+E)') : T('Modifier (Ctrl+E)'), () => toggleMode(), { id: 'mode-btn' });
+  const more = iconBtn('dots-horizontal', T('Plus d\'actions'), (e) => noteMenu(e.currentTarget));
+  const linksBtn = iconBtn('link', T('Liens et rétroliens'), () => toggleRight());
   setView(topbar(crumbs, saveState, modeBtn, linksBtn, more), h('div', { class: 'view', id: 'note-view' }));
   renderNoteBody();
 }
@@ -442,7 +389,7 @@ function toggleMode() {
   LS.set('abm-mode', c.mode);
   const b = $('#mode-btn');
   b.replaceChildren(ico(c.mode === 'edit' ? 'eye' : 'pen'));
-  b.title = c.mode === 'edit' ? 'Lecture (Ctrl+E)' : 'Modifier (Ctrl+E)';
+  b.title = c.mode === 'edit' ? T('Lecture (Ctrl+E)') : T('Modifier (Ctrl+E)');
   b.setAttribute('aria-label', b.title);
   renderNoteBody();
 }
@@ -483,7 +430,7 @@ function renderNoteBody() {
     return;
   }
   view.ondblclick = null;
-  const ta = h('textarea', { class: 'editor', spellcheck: 'true', 'aria-label': 'Contenu de la note', autocapitalize: 'sentences' });
+  const ta = h('textarea', { class: 'editor', spellcheck: 'true', 'aria-label': T('Contenu de la note'), autocapitalize: 'sentences' });
   ta.value = c.content;
   const preview = h('div', { class: 'preview-pane' });
   const updatePreview = debounce(() => { preview.replaceChildren(h('div', { class: 'doc' }, renderedDoc(ta.value, c.path))); }, 250);
@@ -518,21 +465,21 @@ function editorToolbar(ta, toggleSplit) {
   };
   const file = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: (e) => { [...e.target.files].forEach((f) => uploadImage(f, ta)); e.target.value = ''; } });
   const tb = (label, title, fn, extra = {}) => h('button', { class: 'icon-btn', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn, ...extra }, label);
-  return h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Mise en forme' },
-    tb('B', 'Gras (Ctrl+B)', wrapSel('**', '**', 'gras')),
-    tb(h('i', { text: 'I' }), 'Italique (Ctrl+I)', wrapSel('*', '*', 'italique')),
-    tb('H', 'Titre', linePrefix('## ')),
+  return h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': T('Mise en forme') },
+    tb('B', T('Gras (Ctrl+B)'), wrapSel('**', '**', T('gras')), { 'data-act': 'bold' }),
+    tb(h('i', { text: 'I' }), T('Italique (Ctrl+I)'), wrapSel('*', '*', T('italique')), { 'data-act': 'italic' }),
+    tb('H', T('Titre'), linePrefix('## ')),
     h('span', { class: 'sep' }),
-    tb('•', 'Liste', linePrefix('- ')),
-    tb(ico('check-circle', 'ic-s'), 'Case à cocher', linePrefix('- [ ] ')),
-    tb('❝', 'Citation', linePrefix('> ')),
-    tb(ico('code', 'ic-s'), 'Code', wrapSel('`', '`', 'code')),
+    tb('•', T('Liste'), linePrefix('- ')),
+    tb(ico('check-circle', 'ic-s'), T('Case à cocher'), linePrefix('- [ ] ')),
+    tb('❝', T('Citation'), linePrefix('> ')),
+    tb(ico('code', 'ic-s'), T('Code'), wrapSel('`', '`', 'code')),
     h('span', { class: 'sep' }),
-    tb('[[', 'Lien vers une note', wrapSel('[[', ']]', 'note')),
-    tb(ico('gallery', 'ic-s'), 'Ajouter une image', () => file.click()),
+    tb('[[', T('Lien vers une note'), wrapSel('[[', ']]', 'note')),
+    tb(ico('gallery', 'ic-s'), T('Ajouter une image'), () => file.click()),
     file,
     h('span', { class: 'sep hide-mobile' }),
-    tb(ico('multiples-screens', 'ic-s'), 'Aperçu côte à côte', toggleSplit, { class: 'icon-btn hide-mobile' }),
+    tb(ico('multiples-screens', 'ic-s'), T('Aperçu côte à côte'), toggleSplit, { class: 'icon-btn hide-mobile' }),
   );
 }
 
@@ -543,8 +490,8 @@ function editorKeys(e, ta) {
     if (e.key === 'Escape') { e.preventDefault(); closeSuggest(); return; }
   }
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); e.stopPropagation(); $('.toolbar button[title^="Gras"]')?.click(); }
-  if (mod && e.key.toLowerCase() === 'i') { e.preventDefault(); $('.toolbar button[title^="Italique"]')?.click(); }
+  if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); e.stopPropagation(); $('.toolbar button[data-act="bold"]')?.click(); }
+  if (mod && e.key.toLowerCase() === 'i') { e.preventDefault(); $('.toolbar button[data-act="italic"]')?.click(); }
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(); }
   if (e.key === 'Tab' && !mod) {
     e.preventDefault();
@@ -570,34 +517,34 @@ function editorKeys(e, ta) {
 }
 
 // --- sauvegarde automatique, conflits ---
-function markDirty() { const c = state.current; if (!c) return; c.dirty = true; setSaveState('Modifié…', ''); }
+function markDirty() { const c = state.current; if (!c) return; c.dirty = true; setSaveState(T('Modifié…'), ''); }
 const scheduleSave = debounce(() => saveNow(), 900);
 function setSaveState(text, cls) { const el = $('#save-state'); if (el) { el.textContent = text; el.className = `save-state ${cls}`; } }
 async function saveNow({ force = false } = {}) {
   const c = state.current;
   if (!c || (!c.dirty && !force) || c.saving) return;
-  c.saving = true; setSaveState('Enregistrement…', 'saving');
+  c.saving = true; setSaveState(T('Enregistrement…'), 'saving');
   const content = c.content;
   try {
     const r = await notesApi.put(c.path, content, force ? undefined : c.version);
     c.version = r.version;
     c.dirty = c.content !== content;
-    setSaveState(c.dirty ? 'Modifié…' : 'Enregistré', '');
+    setSaveState(c.dirty ? T('Modifié…') : T('Enregistré'), '');
     if (c.dirty) scheduleSave();
   } catch (e) {
     if (e.status === 409) {
       const fresh = await notesApi.get(c.path).catch(() => null);
-      if (fresh) showConflict(fresh, 'Quelqu\'un (un agent ?) a modifié cette note pendant que tu écrivais.');
-      setSaveState('Conflit', 'err');
+      if (fresh) showConflict(fresh, T('Quelqu\'un (un agent ?) a modifié cette note pendant que tu écrivais.'));
+      setSaveState(T('Conflit'), 'err');
     } else if (e.status === 401) handleAuthError(e);
-    else { setSaveState('Erreur', 'err'); toast(`Pas enregistré : ${e.message}`, { err: true }); }
+    else { setSaveState(T('Erreur'), 'err'); toast(T('Pas enregistré : {msg}', { msg: T(e.message) }), { err: true }); }
   } finally { c.saving = false; }
 }
 function showConflict(fresh, text) {
   const c = state.current; const view = $('#note-view'); if (!c || !view || $('.conflict')) return;
   const box = h('div', { class: 'conflict', role: 'alert' }, ico('alert-triangle'), h('span', { style: { flex: '1 1 200px' }, text }),
-    h('button', { class: 'btn', onclick: () => { c.data = fresh; c.content = fresh.content; c.version = fresh.version; c.dirty = false; box.remove(); setSaveState('À jour', ''); renderNoteBody(); renderRightPanel(); } }, 'Prendre leur version'),
-    h('button', { class: 'btn primary', onclick: () => { c.version = fresh.version; c.dirty = true; box.remove(); saveNow({ force: true }); } }, 'Garder la mienne'));
+    h('button', { class: 'btn', onclick: () => { c.data = fresh; c.content = fresh.content; c.version = fresh.version; c.dirty = false; box.remove(); setSaveState(T('À jour'), ''); renderNoteBody(); renderRightPanel(); } }, T('Prendre leur version')),
+    h('button', { class: 'btn primary', onclick: () => { c.version = fresh.version; c.dirty = true; box.remove(); saveNow({ force: true }); } }, T('Garder la mienne')));
   view.prepend(box);
 }
 window.addEventListener('beforeunload', (e) => { if (state.current?.dirty) { saveNow(); e.preventDefault(); } });
@@ -606,8 +553,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 // --- images : coller, glisser, bouton ---
 async function uploadImage(file, ta) {
   const c = state.current; if (!c) return;
-  if (file.size > 25 * 1024 * 1024) return toast('Image trop lourde.', { err: true });
-  toast('Envoi de l\'image…', { ms: 1200 });
+  if (file.size > 25 * 1024 * 1024) return toast(T('Image trop lourde.'), { err: true });
+  toast(T('Envoi de l\'image…'), { ms: 1200 });
   try {
     const r = await api('POST', `/api/v1/images?note=${encodeURIComponent(c.path)}`, { body: file, headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name || 'image') } });
     state.images.push({ path: r.path });
@@ -617,12 +564,12 @@ async function uploadImage(file, ta) {
     const text = `${before && !before.endsWith('\n') ? '\n' : ''}${r.markdown}\n`;
     ta.setRangeText(text, s, ta.selectionEnd, 'end');
     ta.dispatchEvent(new Event('input'));
-    toast('Image ajoutée');
-  } catch (e) { toast(`Image refusée : ${e.message}`, { err: true }); }
+    toast(T('Image ajoutée'));
+  } catch (e) { toast(T('Image refusée : {msg}', { msg: T(e.message) }), { err: true }); }
 }
 function installDrop(view, ta) {
   let zone = null, depth = 0;
-  view.ondragenter = (e) => { if (![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); depth++; if (!zone) { zone = h('div', { class: 'dropzone' }, 'Lâche l\'image ici'); view.append(zone); } };
+  view.ondragenter = (e) => { if (![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); depth++; if (!zone) { zone = h('div', { class: 'dropzone' }, T('Lâche l\'image ici')); view.append(zone); } };
   view.ondragover = (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); };
   view.ondragleave = () => { if (--depth <= 0) { zone?.remove(); zone = null; depth = 0; } };
   view.ondrop = (e) => {
@@ -657,11 +604,11 @@ function wikiSuggest(ta) {
   const norm = (x) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const nq = norm(q);
   const items = state.notes.filter((n) => !nq || norm(n.title).includes(nq) || norm(n.path).includes(nq))
-    .sort((a, b) => (norm(a.title).startsWith(nq) ? 0 : 1) - (norm(b.title).startsWith(nq) ? 0 : 1) || a.title.localeCompare(b.title, 'fr'))
+    .sort((a, b) => (norm(a.title).startsWith(nq) ? 0 : 1) - (norm(b.title).startsWith(nq) ? 0 : 1) || a.title.localeCompare(b.title, LANG))
     .slice(0, 8);
   const exact = items.some((n) => norm(n.name) === nq);
   suggestState.items = items.map((n) => ({ label: n.title, hint: n.folder, insert: n.name }));
-  if (q && !exact) suggestState.items.push({ label: `Créer « ${m[1]} »`, hint: 'nouvelle note', insert: m[1], create: true });
+  if (q && !exact) suggestState.items.push({ label: T('Créer « {name} »', { name: m[1] }), hint: T('nouvelle note'), insert: m[1], create: true });
   if (!suggestState.items.length) return closeSuggest();
   suggestState.start = s - m[1].length;
   suggestState.sel = 0;
@@ -696,14 +643,14 @@ function closeSuggest() { suggestState.open = false; suggestState.el?.remove(); 
 // --- menu de la note ---
 function noteMenu(anchor) {
   const c = state.current; if (!c) return;
-  modal('Note', (close) => [
+  modal(T('Note'), (close) => [
     h('div', { class: 'palette-list' },
-      menuItem('pen', 'Renommer ou déplacer', () => { close(); moveNoteModal(c.path); }),
-      menuItem('copy', 'Copier le lien [[…]]', () => { navigator.clipboard?.writeText(`[[${stripMd(c.data.name)}]]`); toast('Lien copié'); close(); }),
-      menuItem('clock', 'Historique des versions', () => { close(); historyModal(c.path); }),
-      menuItem('compass', 'Voir dans le graphe', () => { close(); go(`/graph?center=${encodeURIComponent(c.path)}`); }),
-      menuItem('download', 'Télécharger le .md', () => { close(); downloadText(c.data.name, c.content); }),
-      menuItem('trash', 'Supprimer', () => { close(); deleteNoteModal(c.path); }, true)),
+      menuItem('pen', T('Renommer ou déplacer'), () => { close(); moveNoteModal(c.path); }),
+      menuItem('copy', T('Copier le lien [[…]]'), () => { navigator.clipboard?.writeText(`[[${stripMd(c.data.name)}]]`); toast(T('Lien copié')); close(); }),
+      menuItem('clock', T('Historique des versions'), () => { close(); historyModal(c.path); }),
+      menuItem('compass', T('Voir dans le graphe'), () => { close(); go(`/graph?center=${encodeURIComponent(c.path)}`); }),
+      menuItem('download', T('Télécharger le .md'), () => { close(); downloadText(c.data.name, c.content); }),
+      menuItem('trash', T('Supprimer'), () => { close(); deleteNoteModal(c.path); }, true)),
   ]);
   void anchor;
 }
@@ -736,7 +683,7 @@ function formModal(title, fields, submitLabel, onSubmit, { danger = false } = {}
       err,
       fields.map((f, i) => h('div', { class: 'field' }, f.label ? h('label', { for: `f-${f.name}`, text: f.label }) : null, inputs[i])),
       fields.find((f) => f.list) ? h('datalist', { id: 'dl-folders' }, state.folders.map((x) => h('option', { value: x }))) : null,
-      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, 'Annuler'), btn));
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')), btn));
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); btn.disabled = true;
       try { await onSubmit(Object.fromEntries(fields.map((f, i) => [f.name, inputs[i].value.trim()]))); close(); } catch (ex) { showErr(err, ex); } finally { btn.disabled = false; }
@@ -750,19 +697,19 @@ function currentFolder() {
   return state.current?.data?.folder || '';
 }
 function newNoteModal(folder = null) {
-  formModal('Nouvelle note', [
-    { name: 'title', label: 'Titre', placeholder: 'Ma nouvelle note' },
-    { name: 'folder', label: 'Dossier (vide = racine)', value: folder ?? currentFolder(), list: 'dl-folders', placeholder: 'projets/idées' },
-  ], 'Créer', async ({ title, folder: f }) => {
-    if (!title) throw new Error('Donne un titre à la note.');
+  formModal(T('Nouvelle note'), [
+    { name: 'title', label: T('Titre'), placeholder: T('Ma nouvelle note') },
+    { name: 'folder', label: T('Dossier (vide = racine)'), value: folder ?? currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
+  ], T('Créer'), async ({ title, folder: f }) => {
+    if (!title) throw new Error(T('Donne un titre à la note.'));
     await createNote(f ? `${f.replace(/\/+$/, '')}/${title}` : title, { title, edit: true });
   });
 }
 function newFolderModal() {
-  formModal('Nouveau dossier', [{ name: 'folder', label: 'Nom du dossier', placeholder: 'projets/2027' }], 'Créer', async ({ folder }) => {
-    if (!folder) throw new Error('Donne un nom au dossier.');
+  formModal(T('Nouveau dossier'), [{ name: 'folder', label: T('Nom du dossier'), placeholder: 'projets/2027' }], T('Créer'), async ({ folder }) => {
+    if (!folder) throw new Error(T('Donne un nom au dossier.'));
     // un dossier vide n'a pas d'existence dans les notes : on y crée une première note
-    await createNote(`${folder.replace(/\/+$/, '')}/Sans titre`, { title: 'Sans titre', edit: true });
+    await createNote(`${folder.replace(/\/+$/, '')}/${T('Sans titre')}`, { title: T('Sans titre'), edit: true });
   });
 }
 async function createNote(path, { title = null, edit = true } = {}) {
@@ -772,32 +719,32 @@ async function createNote(path, { title = null, edit = true } = {}) {
   await loadIndex();
   if (edit) LS.set('abm-mode', 'edit');
   go(noteUrl(r.path));
-  toast('Note créée');
+  toast(T('Note créée'));
 }
 function moveNoteModal(path) {
-  formModal('Renommer ou déplacer', [{ name: 'to', label: 'Nouveau chemin', value: stripMd(path) }], 'Valider', async ({ to }) => {
-    if (!to) throw new Error('Indique un chemin.');
+  formModal(T('Renommer ou déplacer'), [{ name: 'to', label: T('Nouveau chemin'), value: stripMd(path) }], T('Valider'), async ({ to }) => {
+    if (!to) throw new Error(T('Indique un chemin.'));
     const r = await notesApi.move(path, `${stripMd(to)}.md`);
     await loadIndex();
     go(noteUrl(r.to), { replace: true });
-    toast(r.updatedLinks ? `Déplacée, ${r.updatedLinks} lien(s) mis à jour` : 'Déplacée');
+    toast(r.updatedLinks ? T('Déplacée. Liens mis à jour : {n}', { n: r.updatedLinks }) : T('Déplacée'));
   });
 }
 function deleteNoteModal(path) {
-  modal('Supprimer cette note ?', (close) => [
-    h('p', { text: `« ${stripMd(path)} » sera supprimée. Si l'historique Git est activé, tu peux encore la récupérer depuis le dossier.` }),
-    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Annuler'),
+  modal(T('Supprimer cette note ?'), (close) => [
+    h('p', { text: T('« {name} » sera supprimée. Si l\'historique Git est activé, tu peux encore la récupérer depuis le dossier.', { name: stripMd(path) }) }),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
-        try { await notesApi.remove(path); state.current = null; await loadIndex(); close(); go('/'); toast('Note supprimée'); } catch (e) { toast(e.message, { err: true }); }
-      } }, ico('trash'), 'Supprimer')),
+        try { await notesApi.remove(path); state.current = null; await loadIndex(); close(); go('/'); toast(T('Note supprimée')); } catch (e) { toast(T(e.message), { err: true }); }
+      } }, ico('trash'), T('Supprimer'))),
   ]);
 }
 async function historyModal(path, load = notesApi.history) {
   let hist = [];
-  try { hist = await load(path); } catch (e) { return toast(e.message, { err: true }); }
-  modal('Historique', () => h('div', { class: 'palette-list' },
-    hist.length ? hist.map((x) => h('div', { class: 'palette-item' }, ico('clock', 'ic-s'), h('span', { text: x.message || 'modification' }), h('small', { text: `${x.author || '?'} · ${fmtDate(x.date)}` })))
-      : h('div', { class: 'empty', text: 'Pas d\'historique (Git désactivé ou note jamais modifiée).' })));
+  try { hist = await load(path); } catch (e) { return toast(T(e.message), { err: true }); }
+  modal(T('Historique'), () => h('div', { class: 'palette-list' },
+    hist.length ? hist.map((x) => h('div', { class: 'palette-item' }, ico('clock', 'ic-s'), h('span', { text: x.message || T('modification') }), h('small', { text: `${x.author || '?'} · ${fmtDate(x.date)}` })))
+      : h('div', { class: 'empty', text: T('Pas d\'historique (Git désactivé ou note jamais modifiée).') })));
 }
 
 
@@ -808,12 +755,12 @@ async function renderSlidesBody(c, view) {
   view.ondblclick = null;
   if (c.mode === 'read') {
     const { slides } = mod.splitSlides(c.content);
-    const grid = h('div', { class: 'slides-read' }, slides.map((md, i) => h('button', { class: 'slide-card', type: 'button', 'aria-label': `Présenter à partir de la diapo ${i + 1}`, onclick: () => mod.present(slides, i, { path: c.path, resolve: state.resolve }) },
+    const grid = h('div', { class: 'slides-read' }, slides.map((md, i) => h('button', { class: 'slide-card', type: 'button', 'aria-label': T('Présenter à partir de la diapo {n}', { n: i + 1 }), onclick: () => mod.present(slides, i, { path: c.path, resolve: state.resolve }) },
       mod.renderSlide(md, { path: c.path, resolve: state.resolve, cls: 'mini' }), h('span', { class: 'slide-n', text: i + 1 }))));
     view.replaceChildren(h('div', { class: 'doc wide' },
       h('div', { class: 'slides-read-head' }, h('h1', { text: displayName(c.path) }), h('span', { class: 'muted', text: `${slides.length} diapo${slides.length > 1 ? 's' : ''}` }),
         h('span', { class: 'grow' }),
-        h('button', { class: 'btn primary', type: 'button', onclick: () => mod.present(slides, 0, { path: c.path, resolve: state.resolve }) }, ico('multiples-screens', 'ic-s'), 'Présenter')),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => mod.present(slides, 0, { path: c.path, resolve: state.resolve }) }, ico('multiples-screens', 'ic-s'), T('Présenter'))),
       grid));
     view.ondblclick = (e) => { if (!e.target.closest('button') && !isMobile()) toggleMode(); };
     return;
@@ -831,7 +778,7 @@ async function openFile(path) {
   if (kind === 'note' || kind === 'slides') return go(noteUrl(path), { replace: true });
   const entry = { path, kind, view: null };
   state.file = entry;
-  document.title = `${path.split('/').pop()} · Mémoire`;
+  document.title = `${path.split('/').pop()} · ${T('Mémoire')}`;
   const crumbs = h('div', { class: 'crumbs' });
   const parts = path.split('/');
   parts.forEach((part, i) => {
@@ -840,9 +787,9 @@ async function openFile(path) {
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const extra = h('span', { class: 'topbar-extra' });
-  const more = iconBtn('dots-horizontal', 'Plus d\'actions', () => fileMenu(path, kind));
+  const more = iconBtn('dots-horizontal', T('Plus d\'actions'), () => fileMenu(path, kind));
   const mount = h('div', { class: `file-view kind-${kind}` });
-  setView(topbar(crumbs, saveState, extra, iconBtn('info', 'Infos du fichier', () => toggleRight()), more), h('div', { class: 'view file-scroll', id: 'file-view' }, mount));
+  setView(topbar(crumbs, saveState, extra, iconBtn('info', T('Infos du fichier'), () => toggleRight()), more), h('div', { class: 'view file-scroll', id: 'file-view' }, mount));
   markActiveInTree(path);
   renderRightPanel();
   const { openFileView } = await import('./editors/index.js');
@@ -857,77 +804,77 @@ async function openFile(path) {
           const r = isSlides(target) ? await notesApi.create(target, content) : await filesApi.upload(target, new Blob([content], { type: 'text/plain;charset=utf-8' }));
           await loadIndex();
           openPath(r.path);
-          toast('Copie modifiable créée');
-        } catch (e) { toast(e.message, { err: true }); }
+          toast(T('Copie modifiable créée'));
+        } catch (e) { toast(T(e.message), { err: true }); }
       },
     });
     if (state.file !== entry) { await v.destroy(); return; }
     entry.view = v;
     if (v.toolbar?.length) extra.replaceChildren(...v.toolbar);
-    if (TEXT_KINDS.has(kind)) setSaveState('Enregistré', '');
+    if (TEXT_KINDS.has(kind)) setSaveState(T('Enregistré'), '');
   } catch (e) {
     if (e.status === 404) {
-      mount.replaceChildren(h('div', { class: 'doc' }, h('h1', { text: 'Fichier introuvable' }), h('p', { text: `« ${path} » n'existe pas (ou plus).` })));
+      mount.replaceChildren(h('div', { class: 'doc' }, h('h1', { text: T('Fichier introuvable') }), h('p', { text: T('« {path} » n\'existe pas (ou plus).', { path }) })));
       return;
     }
-    if (!handleAuthError(e)) mount.replaceChildren(h('div', { class: 'doc' }, h('h1', { text: 'Ouverture impossible' }), h('p', { text: e.message })));
+    if (!handleAuthError(e)) mount.replaceChildren(h('div', { class: 'doc' }, h('h1', { text: T('Ouverture impossible') }), h('p', { text: T(e.message) })));
   }
 }
 
 function fileMenu(path, kind) {
   modal(path.split('/').pop(), (close) => [
     h('div', { class: 'palette-list' },
-      menuItem('pen', 'Renommer ou déplacer', () => { close(); moveFileModal(path); }),
-      menuItem('copy', 'Copier le lien [[…]]', () => { navigator.clipboard?.writeText(`[[${path.split('/').pop()}]]`); toast('Lien copié'); close(); }),
-      TEXT_KINDS.has(kind) ? menuItem('clock', 'Historique des versions', () => { close(); historyModal(path, filesApi.history); }) : null,
-      h('a', { class: 'palette-item', href: `/files/${enc(path)}`, download: path.split('/').pop(), onclick: () => close() }, ico('download', 'ic-s'), h('span', { text: 'Télécharger' })),
-      menuItem('trash', 'Supprimer', () => { close(); deleteFileModal(path); }, true)),
+      menuItem('pen', T('Renommer ou déplacer'), () => { close(); moveFileModal(path); }),
+      menuItem('copy', T('Copier le lien [[…]]'), () => { navigator.clipboard?.writeText(`[[${path.split('/').pop()}]]`); toast(T('Lien copié')); close(); }),
+      TEXT_KINDS.has(kind) ? menuItem('clock', T('Historique des versions'), () => { close(); historyModal(path, filesApi.history); }) : null,
+      h('a', { class: 'palette-item', href: `/files/${enc(path)}`, download: path.split('/').pop(), onclick: () => close() }, ico('download', 'ic-s'), h('span', { text: T('Télécharger') })),
+      menuItem('trash', T('Supprimer'), () => { close(); deleteFileModal(path); }, true)),
   ]);
 }
 function moveFileModal(path) {
-  formModal('Renommer ou déplacer', [{ name: 'to', label: 'Nouveau chemin (avec l\'extension)', value: path }], 'Valider', async ({ to }) => {
-    if (!to) throw new Error('Indique un chemin.');
+  formModal(T('Renommer ou déplacer'), [{ name: 'to', label: T('Nouveau chemin (avec l\'extension)'), value: path }], T('Valider'), async ({ to }) => {
+    if (!to) throw new Error(T('Indique un chemin.'));
     await state.file?.view?.saver?.flush();
     const r = await filesApi.move(path, to);
     await loadIndex();
     go(fileUrl(r.to || to), { replace: true });
-    toast('Fichier déplacé');
+    toast(T('Fichier déplacé'));
   });
 }
 function deleteFileModal(path) {
-  modal('Supprimer ce fichier ?', (close) => [
-    h('p', { text: `« ${path} » sera supprimé. Si l'historique Git est activé, tu peux encore le récupérer depuis le dossier.` }),
-    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Annuler'),
+  modal(T('Supprimer ce fichier ?'), (close) => [
+    h('p', { text: T('« {path} » sera supprimé. Si l\'historique Git est activé, tu peux encore le récupérer depuis le dossier.', { path }) }),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
         try {
           if (state.file?.path === path) { state.file.view?.saver?.schedule.cancel(); if (state.file.view?.saver) state.file.view.saver.dirty = false; }
-          await filesApi.remove(path); await loadIndex(); close(); go('/'); toast('Fichier supprimé');
-        } catch (e) { toast(e.message, { err: true }); }
-      } }, ico('trash'), 'Supprimer')),
+          await filesApi.remove(path); await loadIndex(); close(); go('/'); toast(T('Fichier supprimé'));
+        } catch (e) { toast(T(e.message), { err: true }); }
+      } }, ico('trash'), T('Supprimer'))),
   ]);
 }
 
 // menu « Nouveau »
 function newMenu(anchor) {
   popover(anchor, [
-    { label: 'Note', icon: 'paper', hint: 'Ctrl+N', run: () => newNoteModal() },
-    { label: 'Document', icon: KINDS.document.icon, hint: '.html', run: () => newFileModal('document') },
-    { label: 'Tableur', icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet') },
-    { label: 'Présentation', icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides') },
-    { label: 'Code ou texte', icon: KINDS.code.icon, hint: '.js, .py, .txt…', run: () => newFileModal('code') },
+    { label: T('Note'), icon: 'paper', hint: 'Ctrl+N', run: () => newNoteModal() },
+    { label: T('Document'), icon: KINDS.document.icon, hint: '.html', run: () => newFileModal('document') },
+    { label: T('Tableur'), icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet') },
+    { label: T('Présentation'), icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides') },
+    { label: T('Code ou texte'), icon: KINDS.code.icon, hint: '.js, .py, .txt…', run: () => newFileModal('code') },
     '-',
-    { label: 'Dossier', icon: 'folder', run: () => newFolderModal() },
-    { label: 'Importer des fichiers', icon: 'upload', hint: 'Word, Excel…', run: () => importFiles() },
+    { label: T('Dossier'), icon: 'folder', run: () => newFolderModal() },
+    { label: T('Importer des fichiers'), icon: 'upload', hint: T('Word, Excel…'), run: () => importFiles() },
   ]);
 }
 function newFileModal(kind) {
   const isCode = kind === 'code';
   formModal(`Nouveau : ${KINDS[kind].label.toLowerCase()}`, [
-    { name: 'title', label: isCode ? 'Nom du fichier (avec l\'extension)' : 'Titre', placeholder: isCode ? 'script.py' : `Mon ${kind === 'sheet' ? 'tableau' : kind === 'slides' ? 'diaporama' : 'document'}` },
-    { name: 'folder', label: 'Dossier (vide = racine)', value: currentFolder(), list: 'dl-folders', placeholder: 'projets/idées' },
-  ], 'Créer', async ({ title, folder }) => {
-    if (!title) throw new Error('Donne un nom.');
-    if (/[\\/]/.test(title)) throw new Error('Le nom ne doit pas contenir de / (utilise le champ Dossier).');
+    { name: 'title', label: isCode ? T('Nom du fichier (avec l\'extension)') : T('Titre'), placeholder: isCode ? 'script.py' : `Mon ${kind === 'sheet' ? 'tableau' : kind === 'slides' ? 'diaporama' : 'document'}` },
+    { name: 'folder', label: T('Dossier (vide = racine)'), value: currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
+  ], T('Créer'), async ({ title, folder }) => {
+    if (!title) throw new Error(T('Donne un nom.'));
+    if (/[\\/]/.test(title)) throw new Error(T('Le nom ne doit pas contenir de / (utilise le champ Dossier).'));
     const { newDocumentHtml } = await import('./editors/doc.js');
     const { newSlidesMd } = await import('./editors/slides.js');
     let name = title, content = '';
@@ -943,7 +890,7 @@ function newFileModal(kind) {
       const r = await filesApi.upload(target, new Blob([content], { type: 'text/plain;charset=utf-8' }));
       await loadIndex(); go(fileUrl(r.path));
     }
-    toast('Créé');
+    toast(T('Créé'));
   });
 }
 function importFiles(folder = null) {
@@ -954,17 +901,17 @@ function importFiles(folder = null) {
     if (!list.length) return;
     const dest = folder ?? currentFolder();
     let last = null, ok = 0;
-    toast(`Import de ${list.length} fichier${list.length > 1 ? 's' : ''}…`, { ms: 1500 });
+    toast(T('Import en cours ({n})…', { n: list.length }), { ms: 1500 });
     for (const f of list) {
       try {
         const target = joinPath(dest, f.name);
         if (/\.md$/i.test(f.name)) last = (await notesApi.create(target, await f.text())).path;
         else last = (await filesApi.upload(target, f)).path;
         ok++;
-      } catch (e) { toast(`${f.name} : ${e.message}`, { err: true, ms: 5000 }); }
+      } catch (e) { toast(`${f.name} : ${T(e.message)}`, { err: true, ms: 5000 }); }
     }
     await loadIndex();
-    if (ok) { toast(`${ok} fichier${ok > 1 ? 's' : ''} importé${ok > 1 ? 's' : ''}`); if (last) openPath(last); }
+    if (ok) { toast(T('Fichiers importés : {n}', { n: ok })); if (last) openPath(last); }
   });
   document.body.append(input);
   input.click();
@@ -973,16 +920,16 @@ function importFiles(folder = null) {
 // ---------- palette rapide (Ctrl+K) ----------
 function palette() {
   const commands = [
-    { label: 'Nouvelle note', icon: 'plus', run: () => newNoteModal() },
+    { label: T('Nouvelle note'), icon: 'plus', run: () => newNoteModal() },
     ...['document', 'sheet', 'slides', 'code'].map((k) => ({ label: `Nouveau : ${KINDS[k].label.toLowerCase()}`, icon: KINDS[k].icon, run: () => newFileModal(k) })),
-    { label: 'Importer des fichiers', icon: 'upload', run: () => importFiles() },
-    { label: 'Vue graphe', icon: 'compass', run: () => go('/graph') },
-    { label: 'Recherche plein texte', icon: 'search', run: () => go('/search') },
-    { label: 'Réglages', icon: 'gears', run: () => go('/settings') },
-    ...THEMES.map((t) => ({ label: `Thème : ${t.name}`, icon: 'palette', run: () => { setTheme(t.id); toast(`Thème ${t.name}`); } })),
+    { label: T('Importer des fichiers'), icon: 'upload', run: () => importFiles() },
+    { label: T('Vue graphe'), icon: 'compass', run: () => go('/graph') },
+    { label: T('Recherche plein texte'), icon: 'search', run: () => go('/search') },
+    { label: T('Réglages'), icon: 'gears', run: () => go('/settings') },
+    ...THEMES.map((t) => ({ label: T('Thème : {name}', { name: t.name }), icon: 'palette', run: () => { setTheme(t.id); toast(T('Thème {name}', { name: t.name })); } })),
   ];
   modal(null, (close) => {
-    const input = h('input', { class: 'input', placeholder: 'Ouvrir une note ou lancer une commande…', 'aria-label': 'Rechercher', autocomplete: 'off' });
+    const input = h('input', { class: 'input', placeholder: T('Ouvrir une note ou lancer une commande…'), 'aria-label': T('Rechercher'), autocomplete: 'off' });
     const list = h('div', { class: 'palette-list', role: 'listbox' });
     let items = [], sel = 0;
     const norm = (x) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -995,8 +942,8 @@ function palette() {
         .map((f) => ({ label: f.name, hint: f.folder, icon: KINDS[f.kind]?.icon || 'archive', run: () => go(fileUrl(f.path)) }));
       const cmd = commands.filter((c) => !q || norm(c.label).includes(q));
       items = [...noteItems, ...fileItems, ...cmd];
-      if (q && !state.notes.some((n) => norm(n.title) === q)) items.push({ label: `Créer « ${input.value.trim()} »`, icon: 'plus', run: () => createNote(input.value.trim()).catch((e) => toast(e.message, { err: true })) });
-      if (q.length > 2) items.push({ label: `Chercher « ${input.value.trim()} » dans le texte`, icon: 'search', run: () => go(`/search?q=${encodeURIComponent(input.value.trim())}`) });
+      if (q && !state.notes.some((n) => norm(n.title) === q)) items.push({ label: T('Créer « {name} »', { name: input.value.trim() }), icon: 'plus', run: () => createNote(input.value.trim()).catch((e) => toast(T(e.message), { err: true })) });
+      if (q.length > 2) items.push({ label: T('Chercher « {q} » dans le texte', { q: input.value.trim() }), icon: 'search', run: () => go(`/search?q=${encodeURIComponent(input.value.trim())}`) });
       sel = Math.min(sel, Math.max(0, items.length - 1));
       list.replaceChildren(...items.map((it, i) => h('button', { class: `palette-item${i === sel ? ' sel' : ''}`, type: 'button', onclick: () => { close(); it.run(); } },
         ico(it.icon, 'ic-s'), h('span', { text: it.label }), it.hint ? h('small', { text: it.hint }) : null)));
@@ -1015,11 +962,11 @@ function palette() {
 
 // ---------- recherche ----------
 async function showSearch(params) {
-  state.route = 'search'; setNav('search'); document.title = 'Recherche · Mémoire';
+  state.route = 'search'; setNav('search'); document.title = T('Recherche · Mémoire');
   renderRightPanel();
   const q = params.get('q') || '';
   const tag = params.get('tag') || '';
-  const input = h('input', { class: 'input', type: 'search', placeholder: 'Mots à chercher…', value: q, 'aria-label': 'Recherche', enterkeyhint: 'search' });
+  const input = h('input', { class: 'input', type: 'search', placeholder: T('Mots à chercher…'), value: q, 'aria-label': T('Recherche'), enterkeyhint: 'search' });
   const results = h('div', { class: 'results' });
   const run = async () => {
     const v = input.value.trim();
@@ -1029,8 +976,8 @@ async function showSearch(params) {
       if (v) list = (await api('GET', `/api/v1/search?${new URLSearchParams({ q: v, limit: '50', ...(tag ? { tag } : {}) })}`)).results;
       else if (tag) list = (await api('GET', `/api/v1/notes?tag=${encodeURIComponent(tag)}`)).notes;
     } catch (e) { return handleAuthError(e); }
-    if (!v && !tag) return results.replaceChildren(h('div', { class: 'empty', text: 'Tape un mot : titre, contenu, tag…' }));
-    if (!list.length) return results.replaceChildren(h('div', { class: 'empty', text: 'Rien trouvé.' }));
+    if (!v && !tag) return results.replaceChildren(h('div', { class: 'empty', text: T('Tape un mot : titre, contenu, tag…') }));
+    if (!list.length) return results.replaceChildren(h('div', { class: 'empty', text: T('Rien trouvé.') }));
     const terms = v.toLowerCase().split(/\s+/).filter(Boolean);
     results.replaceChildren(...list.map((n, i) => {
       const p = h('p');
@@ -1040,7 +987,7 @@ async function showSearch(params) {
     }));
   };
   input.addEventListener('input', debounce(run, 220));
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: tag ? `Tag #${tag}` : 'Recherche' }))),
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: tag ? `${T('Tag')} #${tag}` : T('Recherche') }))),
     h('div', { class: 'view' }, h('div', { class: 'doc' },
       h('div', { class: 'search-box', style: { marginBottom: '16px' } }, ico('search'), input),
       tag ? h('div', { class: 'chips', style: { padding: '0 0 14px' } }, h('button', { class: 'chip', onclick: () => go(`/search${q ? `?q=${encodeURIComponent(q)}` : ''}`) }, `#${tag} ✕`)) : null,
@@ -1072,19 +1019,19 @@ async function renderRightPanel() {
     const f = state.files.find((x) => x.path === state.file.path);
     const back = state.notes.length ? await notesApi.backlinks(state.file.path).catch(() => []) : [];
     els.right.replaceChildren(
-      h('div', { class: 'panel-section' }, h('h3', { text: 'Fichier' }),
+      h('div', { class: 'panel-section' }, h('h3', { text: T('Fichier') }),
         h('dl', { class: 'file-info' },
-          h('dt', { text: 'Type' }), h('dd', { text: KINDS[state.file.kind]?.label || 'Fichier' }),
-          f ? [h('dt', { text: 'Taille' }), h('dd', { text: fmtSize(f.size) }), h('dt', { text: 'Modifié' }), h('dd', { text: fmtDate(f.mtime) })] : null,
-          h('dt', { text: 'Dossier' }), h('dd', { text: f?.folder || 'racine' }))),
-      h('div', { class: 'panel-section' }, h('h3', { text: `Rétroliens · ${back.length}` }),
+          h('dt', { text: T('Type') }), h('dd', { text: KINDS[state.file.kind]?.label || T('Fichier') }),
+          f ? [h('dt', { text: T('Taille') }), h('dd', { text: fmtSize(f.size) }), h('dt', { text: T('Modifié') }), h('dd', { text: fmtDate(f.mtime) })] : null,
+          h('dt', { text: T('Dossier') }), h('dd', { text: f?.folder || T('racine') }))),
+      h('div', { class: 'panel-section' }, h('h3', { text: `${T('Rétroliens')} · ${back.length}` }),
         back.length ? back.map((b) => h('button', { class: 'link-card', type: 'button', onclick: () => go(noteUrl(b.path)) }, h('span', { text: b.title }), b.context ? h('small', { text: b.context }) : null))
-          : h('div', { class: 'empty', text: 'Aucune note ne pointe ici.' })));
+          : h('div', { class: 'empty', text: T('Aucune note ne pointe ici.') })));
     return;
   }
   if (!c) {
-    els.right.replaceChildren(h('div', { class: 'panel-section' }, h('h3', { text: 'Tags' }),
-      state.tags.length ? h('div', { class: 'chips' }, state.tags.slice(0, 50).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag}`))) : h('div', { class: 'empty', text: 'Aucun tag.' })));
+    els.right.replaceChildren(h('div', { class: 'panel-section' }, h('h3', { text: T('Tags') }),
+      state.tags.length ? h('div', { class: 'chips' }, state.tags.slice(0, 50).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag}`))) : h('div', { class: 'empty', text: T('Aucun tag.') })));
     return;
   }
   const path = c.path;
@@ -1094,16 +1041,16 @@ async function renderRightPanel() {
   const byPath = new Map(state.notes.map((n) => [n.path, n]));
   const mini = h('div', { class: 'mini-graph' });
   els.right.replaceChildren(...[
-    h('div', { class: 'panel-section' }, h('h3', { text: 'Carte locale' }), mini),
-    h('div', { class: 'panel-section' }, h('h3', { text: `Rétroliens · ${back.length}` }),
+    h('div', { class: 'panel-section' }, h('h3', { text: T('Carte locale') }), mini),
+    h('div', { class: 'panel-section' }, h('h3', { text: `${T('Rétroliens')} · ${back.length}` }),
       back.length ? back.map((b) => h('button', { class: 'link-card', type: 'button', onclick: () => go(noteUrl(b.path)) }, h('span', { text: b.title }), b.context ? h('small', { text: b.context }) : null))
-        : h('div', { class: 'empty', text: 'Aucune note ne pointe ici.' })),
-    h('div', { class: 'panel-section' }, h('h3', { text: `Liens sortants · ${(c.data.links || []).length}` }),
+        : h('div', { class: 'empty', text: T('Aucune note ne pointe ici.') })),
+    h('div', { class: 'panel-section' }, h('h3', { text: `${T('Liens sortants')} · ${(c.data.links || []).length}` }),
       (c.data.links || []).length ? c.data.links.map((l) => h('button', { class: 'link-card', type: 'button', onclick: () => go(noteUrl(l)) }, h('span', { text: byPath.get(l)?.title || stripMd(l) })))
-        : h('div', { class: 'empty', text: 'Pas de lien. Écris [[ pour en créer.' })),
-    (c.data.tags || []).length ? h('div', { class: 'panel-section' }, h('h3', { text: 'Tags' }), h('div', { class: 'chips' }, c.data.tags.map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t)}`) }, `#${t}`)))) : null,
-    (c.data.attachments || []).length ? h('div', { class: 'panel-section' }, h('h3', { text: 'Images' }), h('div', { class: 'chips' }, c.data.attachments.map((a) => h('a', { class: 'chip', href: `/files/${enc(a)}`, target: '_blank', rel: 'noopener', text: a.split('/').pop() })))) : null,
-    h('div', { class: 'panel-section' }, h('div', { class: 'empty', text: `Modifiée ${fmtDate(c.data.mtime)}` })),
+        : h('div', { class: 'empty', text: T('Pas de lien. Écris [[ pour en créer.') })),
+    (c.data.tags || []).length ? h('div', { class: 'panel-section' }, h('h3', { text: T('Tags') }), h('div', { class: 'chips' }, c.data.tags.map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t)}`) }, `#${t}`)))) : null,
+    (c.data.attachments || []).length ? h('div', { class: 'panel-section' }, h('h3', { text: T('Images') }), h('div', { class: 'chips' }, c.data.attachments.map((a) => h('a', { class: 'chip', href: `/files/${enc(a)}`, target: '_blank', rel: 'noopener', text: a.split('/').pop() })))) : null,
+    h('div', { class: 'panel-section' }, h('div', { class: 'empty', text: T('Modifiée le {date}', { date: fmtDate(c.data.mtime) }) })),
   ].filter(Boolean));
   // la mini-carte ne se calcule que quand le panneau est vraiment visible (économise la batterie sur téléphone)
   const io = new IntersectionObserver((entries) => {
@@ -1127,7 +1074,7 @@ function nodeColor(n) {
   return folderColor(n.folder);
 }
 function makeGraph(el, { onClick, labels = 'hover', small = false } = {}) {
-  if (!window.ForceGraph) { el.append(h('div', { class: 'empty', text: 'Graphe indisponible.' })); return null; }
+  if (!window.ForceGraph) { el.append(h('div', { class: 'empty', text: T('Graphe indisponible.') })); return null; }
   let hover = null; const neighbors = new Map();
   const g = window.ForceGraph()(el)
     .backgroundColor('rgba(0,0,0,0)')
@@ -1194,18 +1141,18 @@ async function buildMiniGraph(el, path) {
 
 const graphOpts = { unresolved: LS.get('abm-g-unresolved', true), tags: LS.get('abm-g-tags', false), orphans: LS.get('abm-g-orphans', true), filter: '' };
 async function showGraph() {
-  state.route = 'graph'; setNav('graph'); document.title = 'Graphe · Mémoire';
+  state.route = 'graph'; setNav('graph'); document.title = T('Graphe · Mémoire');
   renderRightPanel();
   const center = new URLSearchParams(location.search).get('center');
   const el = h('div', { class: 'graph-view', id: 'graph' });
   const check = (key, label) => h('label', {}, h('input', { type: 'checkbox', checked: graphOpts[key], onchange: (e) => { graphOpts[key] = e.target.checked; LS.set(`abm-g-${key}`, e.target.checked); loadGraphData(); } }), label);
-  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filtrer (titre, dossier, tag)…', value: graphOpts.filter, oninput: debounce((e) => { graphOpts.filter = e.target.value; loadGraphData(); }, 200) });
-  const tools = h('div', { class: `graph-tools${LS.get('abm-g-tools', !isMobile()) ? '' : ' hidden'}` }, filter, check('unresolved', 'Notes pas encore créées'), check('tags', 'Afficher les tags'), check('orphans', 'Notes sans lien'),
-    h('button', { class: 'btn', onclick: () => state.graph?.zoomToFit(500, 40) }, 'Recentrer'));
-  const toggleTools = iconBtn('filter', 'Filtres', () => { tools.classList.toggle('hidden'); LS.set('abm-g-tools', !tools.classList.contains('hidden')); });
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: center ? `Graphe autour de ${stripMd(center.split('/').pop())}` : 'Graphe' })), toggleTools,
-    center ? iconBtn('arrow-left', 'Tout le graphe', () => go('/graph')) : null), el, tools, h('div', { class: 'graph-legend', id: 'graph-legend' }));
-  state.graph = makeGraph(el, { onClick: (n) => { if (n.type === 'note') go(noteUrl(n.id)); else if (n.type === 'tag') go(`/search?tag=${encodeURIComponent(n.id.slice(4))}`); else if (n.type === 'missing') createNote(n.title).catch((e) => toast(e.message, { err: true })); } });
+  const filter = h('input', { class: 'input', type: 'search', placeholder: T('Filtrer (titre, dossier, tag)…'), value: graphOpts.filter, oninput: debounce((e) => { graphOpts.filter = e.target.value; loadGraphData(); }, 200) });
+  const tools = h('div', { class: `graph-tools${LS.get('abm-g-tools', !isMobile()) ? '' : ' hidden'}` }, filter, check('unresolved', T('Notes pas encore créées')), check('tags', T('Afficher les tags')), check('orphans', T('Notes sans lien')),
+    h('button', { class: 'btn', onclick: () => state.graph?.zoomToFit(500, 40) }, T('Recentrer')));
+  const toggleTools = iconBtn('filter', T('Filtres'), () => { tools.classList.toggle('hidden'); LS.set('abm-g-tools', !tools.classList.contains('hidden')); });
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: center ? T('Graphe autour de {name}', { name: stripMd(center.split('/').pop()) }) : T('Graphe') })), toggleTools,
+    center ? iconBtn('arrow-left', T('Tout le graphe'), () => go('/graph')) : null), el, tools, h('div', { class: 'graph-legend', id: 'graph-legend' }));
+  state.graph = makeGraph(el, { onClick: (n) => { if (n.type === 'note') go(noteUrl(n.id)); else if (n.type === 'tag') go(`/search?tag=${encodeURIComponent(n.id.slice(4))}`); else if (n.type === 'missing') createNote(n.title).catch((e) => toast(T(e.message), { err: true })); } });
   state.graphCenter = center;
   await loadGraphData(true);
 }
@@ -1234,88 +1181,106 @@ async function loadGraphData(first = false) {
   const tops = [...new Set(nodes.filter((n) => n.type === 'note').map((n) => (n.folder || '').split('/')[0]))].slice(0, 8);
   const legend = $('#graph-legend');
   if (legend) legend.replaceChildren(h('div', { text: `${nodes.filter((n) => n.type === 'note').length} notes · ${links.length} liens` }),
-    ...tops.map((t) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, h('i', { style: { width: '8px', height: '8px', borderRadius: '50%', background: folderColor(t), display: 'inline-block' } }), t || 'racine')));
+    ...tops.map((t) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, h('i', { style: { width: '8px', height: '8px', borderRadius: '50%', background: folderColor(t), display: 'inline-block' } }), t || T('racine'))));
 }
 
 // ---------- réglages ----------
-async function showSettings() {
-  state.route = 'settings'; setNav('settings'); document.title = 'Réglages · Mémoire';
-  renderRightPanel();
+function themeGrid() {
   const themes = h('div', { class: 'themes' }, THEMES.map((t) => {
-    const card = h('button', { class: `theme-card${document.documentElement.dataset.theme === t.id ? ' on' : ''}`, type: 'button', 'data-theme-id': t.id, onclick: () => {
-      setTheme(t.id); themes.querySelectorAll('.theme-card').forEach((x) => x.classList.toggle('on', x === card));
+    const card = h('button', { class: `theme-card${document.documentElement.dataset.theme === t.id ? ' on' : ''}`, type: 'button', 'data-theme-id': t.id, 'aria-pressed': String(document.documentElement.dataset.theme === t.id), onclick: () => {
+      setTheme(t.id); themes.querySelectorAll('.theme-card').forEach((x) => { x.classList.toggle('on', x === card); x.setAttribute('aria-pressed', String(x === card)); });
     } },
     h('div', { class: 'preview' }, h('i', { style: { background: t.c[0] } }), h('div', { class: 'pv-main', style: { background: t.c[1] } },
       h('b', { style: { background: t.c[3], width: '70%', opacity: '.85' } }), h('b', { style: { background: t.c[3], width: '45%', opacity: '.4' } }), h('b', { style: { background: t.c[2], width: '30%' } }))),
     h('div', { class: 'name', text: t.name }));
     return card;
   }));
+  return themes;
+}
+async function showSettings() {
+  state.route = 'settings'; setNav('settings'); document.title = T('Réglages · Mémoire');
+  renderRightPanel();
+  const themes = themeGrid();
   const tokensBox = h('div', {});
   const secretBox = h('div', {});
+  const tplPicker = templatePicker('agent');
+  const structureBox = h('div', {},
+    h('p', { class: 'empty', style: { padding: 0 }, text: T('Ajoute les dossiers et notes de départ d\'une structure. Rien n\'est remplacé ni supprimé.') }),
+    tplPicker.el,
+    h('button', { class: 'btn', type: 'button', onclick: async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try { await applyTemplate(tplPicker.value()); await loadIndex(); renderTree(); } catch (ex) { toast(T(ex.message), { err: true }); } finally { b.disabled = false; }
+    } }, ico('folder'), T('Ajouter cette structure')));
   const origin = location.origin;
   const loadTokens = async () => {
     let list = [];
     try { list = (await api('GET', '/api/v1/tokens')).tokens; } catch (e) { return handleAuthError(e); }
     tokensBox.replaceChildren(...(list.length ? list.map((t) => h('div', { class: 'token-row' },
-      ico('bolt'), h('div', { class: 'meta' }, h('b', { text: t.name }), h('small', { text: `${t.prefix || 'abm_'}… · créé ${fmtDate(t.createdAt)}${t.lastUsedAt ? ` · utilisé ${fmtDate(t.lastUsedAt)}` : ''}` })),
-      t.via === 'oauth' ? h('span', { class: 'badge', text: 'connecté', title: 'Ajouté par la page de validation (OAuth)' }) : null,
-      h('span', { class: 'badge', text: t.scope === 'read' ? 'lecture' : 'écriture' }),
-      iconBtn('trash', `Révoquer ${t.name}`, () => modal('Révoquer ce jeton ?', (close) => [
-        h('p', { text: `L'agent « ${t.name} » n'aura plus accès.` }),
-        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Annuler'),
-          h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => { await api('DELETE', `/api/v1/tokens/${encodeURIComponent(t.id)}`); close(); loadTokens(); toast('Jeton révoqué'); } }, 'Révoquer')),
-      ])))) : [h('div', { class: 'empty', text: 'Aucun jeton. Crée-en un par agent (Claude, ChatGPT, Open WebUI…).' })]));
+      ico('bolt'), h('div', { class: 'meta' }, h('b', { text: t.name }), h('small', { text: `${t.prefix || 'abm_'}… · ${T('créé le {date}', { date: fmtDate(t.createdAt) })}${t.lastUsedAt ? ` · ${T('utilisé le {date}', { date: fmtDate(t.lastUsedAt) })}` : ''}` })),
+      t.via === 'oauth' ? h('span', { class: 'badge', text: T('connecté'), title: T('Ajouté par la page de validation (OAuth)') }) : null,
+      h('span', { class: 'badge', text: t.scope === 'read' ? T('lecture') : T('écriture') }),
+      iconBtn('trash', T('Révoquer {name}', { name: t.name }), () => modal(T('Révoquer ce jeton ?'), (close) => [
+        h('p', { text: T('L\'agent « {name} » n\'aura plus accès.', { name: t.name }) }),
+        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+          h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => { await api('DELETE', `/api/v1/tokens/${encodeURIComponent(t.id)}`); close(); loadTokens(); toast(T('Jeton révoqué')); } }, T('Révoquer'))),
+      ])))) : [h('div', { class: 'empty', text: T('Aucun jeton. Crée-en un par agent (Claude, ChatGPT, Open WebUI…).') })]));
   };
   const showSecret = (t) => {
-    const copy = (txt) => () => { navigator.clipboard?.writeText(txt).then(() => toast('Copié')); };
+    const copy = (txt) => () => { navigator.clipboard?.writeText(txt).then(() => toast(T('Copié'))); };
     const mcpUrl = `${origin}/mcp`;
     const snippetJson = JSON.stringify({ mcpServers: { 'agent-base-memory': { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${t.token}` } } } }, null, 2);
-    const snip = (title, text) => h('div', { class: 'snippet' }, h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: title }), iconBtn('copy', 'Copier', copy(text))), h('pre', { text }));
+    const snip = (title, text) => h('div', { class: 'snippet' }, h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: title }), iconBtn('copy', T('Copier'), copy(text))), h('pre', { text }));
     secretBox.replaceChildren(h('div', { class: 'secret-box' },
-      h('b', { text: `Jeton « ${t.name} » créé. Copie-le maintenant : il ne sera plus affiché.` }),
+      h('b', { text: T('Jeton « {name} » créé. Copie-le maintenant : il ne sera plus affiché.', { name: t.name }) }),
       h('code', { text: t.token }),
-      h('button', { class: 'btn primary', onclick: copy(t.token) }, ico('copy'), 'Copier le jeton'),
+      h('button', { class: 'btn primary', onclick: copy(t.token) }, ico('copy'), T('Copier le jeton')),
       h('div', { style: { height: '12px' } }),
-      snip('Adresse MCP (avec en-tête Authorization: Bearer)', mcpUrl),
-      snip('Adresse MCP avec le jeton dedans (claude.ai, clients sans en-têtes)', `${origin}/mcp/${t.token}`),
-      snip('Config JSON (Claude Code, Cursor…)', snippetJson),
-      snip('Test rapide de l\'API', `curl -H "Authorization: Bearer ${t.token}" ${origin}/api/v1/notes`)));
+      snip(T('Adresse MCP (avec en-tête Authorization: Bearer)'), mcpUrl),
+      snip(T('Adresse MCP avec le jeton dedans (claude.ai, clients sans en-têtes)'), `${origin}/mcp/${t.token}`),
+      snip(T('Config JSON (Claude Code, Cursor…)'), snippetJson),
+      snip(T('Test rapide de l\'API'), `curl -H "Authorization: Bearer ${t.token}" ${origin}/api/v1/notes`)));
   };
-  const nameIn = h('input', { class: 'input', placeholder: 'Nom de l\'agent (ex : claude)', 'aria-label': 'Nom du jeton', maxlength: '60' });
-  const scopeSel = h('select', { class: 'input', 'aria-label': 'Droits', style: { maxWidth: '170px' } }, h('option', { value: 'write' }, 'Lecture + écriture'), h('option', { value: 'read' }, 'Lecture seule'));
-  const createForm = h('form', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' } }, h('div', { style: { flex: '1 1 200px' } }, nameIn), scopeSel, h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), 'Créer'));
+  const nameIn = h('input', { class: 'input', placeholder: T('Nom de l\'agent (ex : claude)'), 'aria-label': T('Nom du jeton'), maxlength: '60' });
+  const scopeSel = h('select', { class: 'input', 'aria-label': T('Droits'), style: { maxWidth: '170px' } }, h('option', { value: 'write' }, T('Lecture + écriture')), h('option', { value: 'read' }, T('Lecture seule')));
+  const createForm = h('form', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' } }, h('div', { style: { flex: '1 1 200px' } }, nameIn), scopeSel, h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), T('Créer')));
   createForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { const t = await api('POST', '/api/v1/tokens', { body: { name: nameIn.value.trim(), scope: scopeSel.value } }); nameIn.value = ''; showSecret(t); loadTokens(); } catch (ex) { toast(ex.message, { err: true }); }
+    try { const t = await api('POST', '/api/v1/tokens', { body: { name: nameIn.value.trim(), scope: scopeSel.value } }); nameIn.value = ''; showSecret(t); loadTokens(); } catch (ex) { toast(T(ex.message), { err: true }); }
   });
   const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: h('input', { class: 'input', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', id: 'pw-code' }) };
   const pwErr = errBox();
   const pwForm = h('form', { style: { maxWidth: '420px' } }, pwErr,
-    h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: 'Mot de passe actuel' }), pw.cur),
-    h('div', { class: 'field' }, h('label', { for: 'pw-new', text: 'Nouveau mot de passe' }), pw.nw),
-    h('div', { class: 'field' }, h('label', { for: 'pw-code', text: 'Code à 6 chiffres' }), pw.code),
-    h('button', { class: 'btn', type: 'submit' }, ico('password'), 'Changer le mot de passe'));
+    h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), pw.cur),
+    h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), pw.nw),
+    h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pw.code),
+    h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
   pwForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api('POST', '/api/auth/password', { body: { currentPassword: pw.cur.value, newPassword: pw.nw.value, code: pw.code.value.trim() } }); toast('Mot de passe changé'); pwForm.reset(); pwErr.classList.add('hidden'); } catch (ex) { showErr(pwErr, ex); }
+    try { await api('POST', '/api/auth/password', { body: { currentPassword: pw.cur.value, newPassword: pw.nw.value, code: pw.code.value.trim() } }); toast(T('Mot de passe changé')); pwForm.reset(); pwErr.classList.add('hidden'); } catch (ex) { showErr(pwErr, ex); }
   });
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: 'Réglages' }))),
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Réglages') }))),
     h('div', { class: 'view' }, h('div', { class: 'doc settings' },
-      h('h2', { text: 'Thème' }), themes,
-      h('h2', { text: 'Agents IA (jetons API et MCP)' }),
-      h('p', { class: 'empty', style: { padding: 0 }, text: 'Chaque agent a son propre jeton : tu vois qui a écrit quoi dans l\'historique, et tu peux en couper un sans toucher aux autres.' }),
+      h('h2', { text: T('Thème') }), themes,
+      h('h2', { text: T('Langue') }), langPicker(),
+      h('h2', { text: T('Structure de la mémoire') }), structureBox,
+      h('h2', { text: T('Accès depuis Internet (Cloudflare)') }), remotePanel(),
+      h('h2', { text: T('Agents IA (jetons API et MCP)') }),
+      h('p', { class: 'empty', style: { padding: 0 }, text: T('Chaque agent a son propre jeton : tu vois qui a écrit quoi dans l\'historique, et tu peux en couper un sans toucher aux autres.') }),
       h('div', { class: 'snippet mcp-easy' },
-        h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: 'Le plus simple : colle cette adresse dans ton client MCP' }), iconBtn('copy', 'Copier l\'adresse MCP', () => { navigator.clipboard?.writeText(`${origin}/mcp`).then(() => toast('Copié')); })),
+        h('div', { style: { display: 'flex', alignItems: 'center' } }, h('b', { style: { flex: 1, fontSize: '13.5px' }, text: T('Le plus simple : colle cette adresse dans ton client MCP') }), iconBtn('copy', T('Copier l\'adresse MCP'), () => { navigator.clipboard?.writeText(`${origin}/mcp`).then(() => toast(T('Copié'))); })),
         h('pre', { text: `${origin}/mcp` }),
-        h('small', { text: 'Une page de validation s\'ouvre, tu te connectes et tu cliques Autoriser : pas de jeton à copier. Sinon, crée un jeton ci-dessous.' })),
+        h('small', { text: T('Une page de validation s\'ouvre, tu te connectes et tu cliques Autoriser : pas de jeton à copier. Sinon, crée un jeton ci-dessous.') })),
       createForm, secretBox, tokensBox,
-      h('p', {}, h('a', { href: '/api/v1/openapi.json', target: '_blank', rel: 'noopener' }, 'Documentation OpenAPI de l\'API')),
-      h('h2', { text: 'Sécurité' }), pwForm,
+      h('p', {}, h('a', { href: '/api/v1/openapi.json', target: '_blank', rel: 'noopener' }, T('Documentation OpenAPI de l\'API'))),
+      h('h2', { text: T('Sécurité') }), pwForm,
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '18px' } },
-        h('button', { class: 'btn', onclick: logout }, ico('logout'), 'Se déconnecter'),
-        h('button', { class: 'btn danger', onclick: async () => { await api('POST', '/api/auth/logout-all'); location.href = '/'; } }, 'Déconnecter tous les appareils')),
-      h('h2', { text: 'À propos' }),
-      h('p', { class: 'empty', style: { padding: 0 } }, 'Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.'))));
+        h('button', { class: 'btn', onclick: logout }, ico('logout'), T('Se déconnecter')),
+        h('button', { class: 'btn danger', onclick: async () => { await api('POST', '/api/auth/logout-all'); location.href = '/'; } }, T('Déconnecter tous les appareils'))),
+      h('h2', { text: T('Aide') }),
+      h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
+      h('h2', { text: T('À propos') }),
+      h('p', { class: 'empty', style: { padding: 0 } }, T('Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.')))));
   loadTokens();
 }
 async function logout() {

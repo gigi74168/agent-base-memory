@@ -1,5 +1,6 @@
 // Lecture des fichiers Word, Excel et PowerPoint (aperçu) et conversion en copie modifiable.
 // Rien n'est envoyé ailleurs : tout est lu dans le navigateur.
+import { T } from '../i18n.js';
 import { h, ico, fmtSize } from '../ui.js';
 import { enc, files } from '../api.js';
 import { loadVendor, loadMammoth, sanitizeHtml, KINDS, kindOf, stem } from './common.js';
@@ -99,13 +100,13 @@ function card(path, size, { lead, actions = [] }) {
     h('div', { class: 'file-card-ico' }, ico(k.icon)),
     h('div', { class: 'file-card-body' }, h('strong', { text: path.split('/').pop() }), h('small', { text: [k.label, size != null ? fmtSize(size) : ''].filter(Boolean).join(' · ') }), lead ? h('p', { text: lead }) : null,
       h('div', { class: 'file-card-actions' }, ...actions,
-        h('a', { class: 'btn', href: `/files/${enc(path)}`, target: '_blank', rel: 'noopener' }, ico('external-link', 'ic-s'), 'Ouvrir'),
-        h('a', { class: 'btn', href: `/files/${enc(path)}`, download: path.split('/').pop() }, ico('download', 'ic-s'), 'Télécharger'))));
+        h('a', { class: 'btn', href: `/files/${enc(path)}`, target: '_blank', rel: 'noopener' }, ico('external-link', 'ic-s'), T('Ouvrir')),
+        h('a', { class: 'btn', href: `/files/${enc(path)}`, download: path.split('/').pop() }, ico('download', 'ic-s'), T('Télécharger')))));
 }
 
 // Vue d'un fichier qui n'est pas modifiable tel quel. onCopy(nom, contenu) crée une copie modifiable.
 export async function officeView(mount, { path, kind, size, onCopy }) {
-  const loading = h('div', { class: 'editor-loading' }, h('span', { class: 'spinner' }), 'Lecture du fichier…');
+  const loading = h('div', { class: 'editor-loading' }, h('span', { class: 'spinner' }), T('Lecture du fichier…'));
   mount.replaceChildren(loading);
   const base = stem(path);
   try {
@@ -115,14 +116,14 @@ export async function officeView(mount, { path, kind, size, onCopy }) {
     }
     if (kind === 'docx') {
       const { html } = await readDocx(await files.raw(path));
-      const copy = h('button', { class: 'btn primary', type: 'button', onclick: () => onCopy(`${base}.html`, newDocumentHtml(base).replace(/<body>[\s\S]*<\/body>/, `<body>\n${html}\n</body>`)) }, ico('pen', 'ic-s'), 'Modifier une copie');
-      mount.replaceChildren(card(path, size, { lead: 'Aperçu du document Word. Pour le modifier, crée une copie (document .html) : la mise en page fine (marges, polices exactes, en-têtes) n’est pas reprise.', actions: [copy] }),
-        h('article', { class: 'doc-preview doc-page md' }, (() => { const t = document.createElement('template'); t.innerHTML = html || '<p><em>Document vide</em></p>'; return t.content; })()));
+      const copy = h('button', { class: 'btn primary', type: 'button', onclick: () => onCopy(`${base}.html`, newDocumentHtml(base).replace(/<body>[\s\S]*<\/body>/, `<body>\n${html}\n</body>`)) }, ico('pen', 'ic-s'), T('Modifier une copie'));
+      mount.replaceChildren(card(path, size, { lead: T('Aperçu du document Word. Pour le modifier, crée une copie (document .html) : la mise en page fine (marges, polices exactes, en-têtes) n’est pas reprise.'), actions: [copy] }),
+        h('article', { class: 'doc-preview doc-page md' }, (() => { const t = document.createElement('template'); t.innerHTML = html || `<p><em>${T('Document vide')}</em></p>`; return t.content; })()));
       return;
     }
     if (kind === 'xlsx') {
       const sheets = await readXlsx(await files.raw(path));
-      if (!sheets.length) throw new Error('aucune feuille trouvée');
+      if (!sheets.length) throw new Error(T('aucune feuille trouvée'));
       let cur = 0;
       const gridHost = h('div', { class: 'sheet-editor readonly' });
       const tabs = h('div', { class: 'sheet-tabs', role: 'tablist' });
@@ -133,23 +134,23 @@ export async function officeView(mount, { path, kind, size, onCopy }) {
       const copy = h('button', { class: 'btn primary', type: 'button', onclick: () => {
         const s = sheets[cur];
         onCopy(`${base}${sheets.length > 1 ? ` - ${s.name}` : ''}.csv`, toCSV(s.rows, ';', { bom: true }));
-      } }, ico('pen', 'ic-s'), 'Modifier une copie');
-      mount.replaceChildren(card(path, size, { lead: 'Aperçu du classeur Excel (valeurs calculées). Pour le modifier, crée une copie de la feuille affichée en tableur (.csv) : les formules, couleurs et largeurs ne sont pas reprises.', actions: [copy] }), sheets.length > 1 ? tabs : '', gridHost);
+      } }, ico('pen', 'ic-s'), T('Modifier une copie'));
+      mount.replaceChildren(card(path, size, { lead: T('Aperçu du classeur Excel (valeurs calculées). Pour le modifier, crée une copie de la feuille affichée en tableur (.csv) : les formules, couleurs et largeurs ne sont pas reprises.'), actions: [copy] }), sheets.length > 1 ? tabs : '', gridHost);
       draw();
       return;
     }
     if (kind === 'pptx') {
       const slides = await readPptx(await files.raw(path));
-      const copy = h('button', { class: 'btn primary', type: 'button', onclick: () => onCopy(`${base}.slides.md`, joinSlides('type: presentation', slides.length ? slides : [`# ${base}`])) }, ico('pen', 'ic-s'), 'Modifier une copie');
-      mount.replaceChildren(card(path, size, { lead: `Aperçu des textes de la présentation (${slides.length} diapo${slides.length > 1 ? 's' : ''}). Pour la modifier, crée une copie (présentation .slides.md) : les images, couleurs et animations ne sont pas reprises.`, actions: [copy] }),
-        h('div', { class: 'pptx-preview' }, slides.map((md, i) => h('figure', {}, renderSlide(md, { path, resolve: () => null, cls: 'mini' }), h('figcaption', { text: `Diapo ${i + 1}` })))));
+      const copy = h('button', { class: 'btn primary', type: 'button', onclick: () => onCopy(`${base}.slides.md`, joinSlides('type: presentation', slides.length ? slides : [`# ${base}`])) }, ico('pen', 'ic-s'), T('Modifier une copie'));
+      mount.replaceChildren(card(path, size, { lead: T('Aperçu des textes de la présentation (diapos : {n}). Pour la modifier, crée une copie (présentation .slides.md) : les images, couleurs et animations ne sont pas reprises.', { n: slides.length }), actions: [copy] }),
+        h('div', { class: 'pptx-preview' }, slides.map((md, i) => h('figure', {}, renderSlide(md, { path, resolve: () => null, cls: 'mini' }), h('figcaption', { text: T('Diapo {n}', { n: i + 1 }) })))));
       return;
     }
-    const lead = kind === 'pdf' ? 'Le PDF s’ouvre dans un nouvel onglet (lecteur de ton navigateur).'
-      : kind === 'office' ? 'Ce format (OpenDocument ou ancien Office) n’a pas d’aperçu ici. Enregistre-le en .docx, .xlsx ou .pptx pour l’afficher.'
-        : 'Pas d’aperçu pour ce type de fichier.';
+    const lead = kind === 'pdf' ? T('Le PDF s’ouvre dans un nouvel onglet (lecteur de ton navigateur).')
+      : kind === 'office' ? T('Ce format (OpenDocument ou ancien Office) n’a pas d’aperçu ici. Enregistre-le en .docx, .xlsx ou .pptx pour l’afficher.')
+        : T('Pas d’aperçu pour ce type de fichier.');
     mount.replaceChildren(card(path, size, { lead }));
   } catch (e) {
-    mount.replaceChildren(card(path, size, { lead: `Impossible de lire ce fichier (${e.message || 'format inattendu'}). Tu peux toujours l’ouvrir ou le télécharger.` }));
+    mount.replaceChildren(card(path, size, { lead: T('Impossible de lire ce fichier ({msg}). Tu peux toujours l’ouvrir ou le télécharger.', { msg: e.message ? T(e.message) : T('format inattendu') }) }));
   }
 }

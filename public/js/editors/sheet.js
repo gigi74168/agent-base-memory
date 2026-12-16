@@ -1,4 +1,5 @@
 // Tableur (.csv / .tsv) : grille, formules, sélection, copier-coller, annuler, tri, somme automatique.
+import { T, LANG } from '../i18n.js';
 import { h, isMobile, toast } from '../ui.js';
 import { Sheet, parseCSV, toCSV, colName, cellName, shiftFormula, formatNumber, FUNCTION_NAMES, literal } from '../sheet-engine.js';
 import { tool, sep, popover } from './common.js';
@@ -25,11 +26,11 @@ export function sheetEditor(mount, { path, content, onChange }) {
   const widths = [];
 
   const nameBox = h('div', { class: 'name-box', 'aria-live': 'polite' });
-  const fx = h('input', { class: 'fx-input', 'aria-label': 'Contenu de la cellule (formule)', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
+  const fx = h('input', { class: 'fx-input', 'aria-label': T('Contenu de la cellule (formule)'), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
   const status = h('div', { class: 'sheet-status' });
-  const table = h('table', { class: 'grid editable', role: 'grid', 'aria-label': 'Tableur' });
+  const table = h('table', { class: 'grid editable', role: 'grid', 'aria-label': T('Tableur') });
   const scroll = h('div', { class: 'grid-scroll', tabindex: '0' }, table);
-  const cellInput = h('input', { class: 'cell-input hidden', 'aria-label': 'Modifier la cellule', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
+  const cellInput = h('input', { class: 'cell-input hidden', 'aria-label': T('Modifier la cellule'), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
   scroll.append(cellInput);
 
   const dims = () => ({ rows: Math.min(MAX_ROWS, Math.max(sheet.height + 20, isMobile() ? 30 : 50)), cols: Math.max(sheet.width + 4, isMobile() ? 6 : 12) });
@@ -40,10 +41,10 @@ export function sheetEditor(mount, { path, content, onChange }) {
 
   function render() {
     const { rows, cols } = dims();
-    const head = h('tr', {}, h('th', { class: 'corner', title: 'Tout sélectionner', onclick: () => { anchor = { r: 0, c: 0 }; sel = { r: rows - 1, c: cols - 1 }; paintSel(); } }),
+    const head = h('tr', {}, h('th', { class: 'corner', title: T('Tout sélectionner'), onclick: () => { anchor = { r: 0, c: 0 }; sel = { r: rows - 1, c: cols - 1 }; paintSel(); } }),
       Array.from({ length: cols }, (_, c) => {
         const th = h('th', { class: 'col-h', 'data-c': c, style: widths[c] ? { width: `${widths[c]}px`, minWidth: `${widths[c]}px` } : null }, colName(c));
-        const grip = h('span', { class: 'col-grip', title: 'Largeur de la colonne' });
+        const grip = h('span', { class: 'col-grip', title: T('Largeur de la colonne') });
         grip.addEventListener('pointerdown', (e) => startResize(e, c, th));
         th.append(grip);
         th.addEventListener('click', (e) => { if (e.target === grip) return; anchor = { r: 0, c }; sel = { r: rows - 1, c }; paintSel(); });
@@ -56,7 +57,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
         return h('td', { 'data-r': r, 'data-c': c, class: `${d.num ? 'num' : ''}${d.err ? ' err' : ''}${typeof raw === 'string' && raw.startsWith('=') ? ' formula' : ''}`, text: d.text, title: d.err ? errorHelp(d.text) : null });
       })));
     table.replaceChildren(h('thead', {}, head), h('tbody', {}, body));
-    if (sheet.height > MAX_ROWS) table.append(h('caption', { text: `Seules les ${MAX_ROWS} premières lignes sont affichées (${sheet.height} au total). Le fichier reste complet.` }));
+    if (sheet.height > MAX_ROWS) table.append(h('caption', { text: T('Seules les {n} premières lignes sont affichées ({total} au total). Le fichier reste complet.', { n: MAX_ROWS, total: sheet.height }) }));
     paintSel();
   }
   const cellEl = (r, c) => table.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
@@ -89,7 +90,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
       parts.push(`Somme : ${formatNumber(sum)}`, `Moyenne : ${formatNumber(sum / nums.length)}`);
     }
     if (filled > 1) parts.push(`Nombre : ${filled}`);
-    status.replaceChildren(h('span', { text: parts.join('   ·   ') || (delimiter === ';' ? 'CSV séparé par des points-virgules' : delimiter === '\t' ? 'Fichier TSV (tabulations)' : 'CSV séparé par des virgules') }));
+    status.replaceChildren(h('span', { text: parts.join('   ·   ') || (delimiter === ';' ? T('CSV séparé par des points-virgules') : delimiter === '\t' ? T('Fichier TSV (tabulations)') : T('CSV séparé par des virgules')) }));
   }
   function scrollIntoView(r, c) {
     const el = cellEl(r, c); if (!el) return;
@@ -236,7 +237,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
     return { text: toCSV(out, '\t').replace(/\n$/, ''), r1, c1 };
   }
   let clip = null;
-  scroll.addEventListener('copy', (e) => { if (editing) return; const t = rangeTSV(); clip = t; e.clipboardData.setData('text/plain', t.text); e.preventDefault(); toast('Copié', { ms: 1000 }); });
+  scroll.addEventListener('copy', (e) => { if (editing) return; const t = rangeTSV(); clip = t; e.clipboardData.setData('text/plain', t.text); e.preventDefault(); toast(T('Copié'), { ms: 1000 }); });
   scroll.addEventListener('cut', (e) => { if (editing) return; const t = rangeTSV(); clip = t; e.clipboardData.setData('text/plain', t.text); e.preventDefault(); clearRange(); });
   scroll.addEventListener('paste', (e) => {
     if (editing) return;
@@ -299,7 +300,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
     const { c1, r1 } = rangeBox();
     let top = r1 - 1;
     while (top >= 0 && typeof sheet.value(top, c1) === 'number') top--;
-    if (top === r1 - 1) { toast('Place-toi sous une colonne de nombres.'); return; }
+    if (top === r1 - 1) { toast(T('Place-toi sous une colonne de nombres.')); return; }
     snapshot();
     setCell(r1, c1, `=SOMME(${cellName(top + 1, c1)}:${cellName(r1 - 1, c1)})`);
     commitChange();
@@ -309,41 +310,41 @@ export function sheetEditor(mount, { path, content, onChange }) {
     // la 1re ligne est un titre si elle ne contient que du texte
     const header = sheet.height > 1 && sheet.rows[0].some((v) => v !== '') && sheet.rows[0].every((v) => v === '' || typeof literal(v) === 'string') ? 1 : 0;
     const hasFormula = sheet.rows.some((row) => row.some((v) => typeof v === 'string' && v.startsWith('=')));
-    if (hasFormula) { toast('Le tri déplacerait des formules : trie une copie sans formules.', { err: true }); return; }
+    if (hasFormula) { toast(T('Le tri déplacerait des formules : trie une copie sans formules.'), { err: true }); return; }
     snapshot();
     const head = sheet.rows.slice(0, header), rest = sheet.rows.slice(header).filter((row) => row.some((v) => v !== ''));
     const key = (row) => literal(row[c] ?? '');
     rest.sort((a, b) => {
       const x = key(a), y = key(b);
       if (x == null) return 1; if (y == null) return -1;
-      const res = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fr', { numeric: true, sensitivity: 'base' });
+      const res = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), LANG, { numeric: true, sensitivity: 'base' });
       return desc ? -res : res;
     });
     sheet.rows = [...head, ...rest];
     commitChange();
-    toast(header ? 'Trié (la 1re ligne reste en titre)' : 'Trié');
+    toast(header ? T('Trié (la 1re ligne reste en titre)') : T('Trié'));
   }
 
-  const more = tool('i:dots-horizontal', 'Plus d\'actions', (e) => popover(e.currentTarget, [
-    { label: 'Insérer une ligne au-dessus', icon: 'plus', run: () => insertRow(false) },
-    { label: 'Insérer une colonne à gauche', icon: 'plus', run: () => insertCol(false) },
-    { label: 'Recopier vers le bas', hint: 'Ctrl+D', icon: 'arrow-left', run: fillDown },
+  const more = tool('i:dots-horizontal', T('Plus d\'actions'), (e) => popover(e.currentTarget, [
+    { label: T('Insérer une ligne au-dessus'), icon: 'plus', run: () => insertRow(false) },
+    { label: T('Insérer une colonne à gauche'), icon: 'plus', run: () => insertCol(false) },
+    { label: T('Recopier vers le bas'), hint: 'Ctrl+D', icon: 'arrow-left', run: fillDown },
     '-',
-    { label: 'Supprimer la ligne', icon: 'trash', run: deleteRows },
-    { label: 'Supprimer la colonne', icon: 'trash', run: deleteCols },
+    { label: T('Supprimer la ligne'), icon: 'trash', run: deleteRows },
+    { label: T('Supprimer la colonne'), icon: 'trash', run: deleteCols },
     '-',
-    { label: 'Fonctions disponibles', icon: 'info', run: () => toast(`SOMME, MOYENNE, MIN, MAX, NB, NBVAL, SI, SIERREUR, ARRONDI, CONCAT, ET, OU… (noms anglais aussi)`, { ms: 6000 }) },
+    { label: T('Fonctions disponibles'), icon: 'info', run: () => toast(T('SOMME, MOYENNE, MIN, MAX, NB, NBVAL, SI, SIERREUR, ARRONDI, CONCAT, ET, OU… (noms anglais aussi)'), { ms: 6000 }) },
   ]));
-  const toolbar = h('div', { class: 'toolbar sheet-toolbar', role: 'toolbar', 'aria-label': 'Tableur' },
-    tool(h('span', { class: 'tb-txt', text: '↶' }), 'Annuler (Ctrl+Z)', doUndo),
-    tool(h('span', { class: 'tb-txt', text: '↷' }), 'Rétablir (Ctrl+Y)', doRedo),
+  const toolbar = h('div', { class: 'toolbar sheet-toolbar', role: 'toolbar', 'aria-label': T('Tableur') },
+    tool(h('span', { class: 'tb-txt', text: '↶' }), T('Annuler (Ctrl+Z)'), doUndo),
+    tool(h('span', { class: 'tb-txt', text: '↷' }), T('Rétablir (Ctrl+Y)'), doRedo),
     sep(),
-    tool(h('span', { class: 'tb-txt', text: '+ ligne' }), 'Insérer une ligne en dessous', () => insertRow(true), { class: 'icon-btn tb wide' }),
-    tool(h('span', { class: 'tb-txt', text: '+ colonne' }), 'Insérer une colonne à droite', () => insertCol(true), { class: 'icon-btn tb wide' }),
+    tool(h('span', { class: 'tb-txt', text: '+ ligne' }), T('Insérer une ligne en dessous'), () => insertRow(true), { class: 'icon-btn tb wide' }),
+    tool(h('span', { class: 'tb-txt', text: '+ colonne' }), T('Insérer une colonne à droite'), () => insertCol(true), { class: 'icon-btn tb wide' }),
     sep(),
-    tool(h('span', { class: 'tb-txt', text: 'Σ' }), 'Somme automatique', autoSum),
-    tool(h('span', { class: 'tb-txt', text: 'A→Z' }), 'Trier la colonne (croissant)', () => sortBy(false), { class: 'icon-btn tb wide' }),
-    tool(h('span', { class: 'tb-txt', text: 'Z→A' }), 'Trier la colonne (décroissant)', () => sortBy(true), { class: 'icon-btn tb wide' }),
+    tool(h('span', { class: 'tb-txt', text: 'Σ' }), T('Somme automatique'), autoSum),
+    tool(h('span', { class: 'tb-txt', text: 'A→Z' }), T('Trier la colonne (croissant)'), () => sortBy(false), { class: 'icon-btn tb wide' }),
+    tool(h('span', { class: 'tb-txt', text: 'Z→A' }), T('Trier la colonne (décroissant)'), () => sortBy(true), { class: 'icon-btn tb wide' }),
     sep(), more);
 
   mount.replaceChildren(h('div', { class: 'sheet-editor' }, toolbar,
@@ -360,10 +361,10 @@ export function sheetEditor(mount, { path, content, onChange }) {
 }
 
 const ERROR_HELP = {
-  '#DIV/0!': 'Division par zéro', '#NOM?': 'Fonction inconnue', '#REF!': 'Référence de cellule invalide', '#VALEUR!': 'Texte là où un nombre est attendu',
-  '#CYCLE!': 'La formule dépend d\'elle-même', '#ERREUR!': 'Formule mal écrite', '#NOMBRE!': 'Résultat impossible',
+  '#DIV/0!': T('Division par zéro'), '#NOM?': T('Fonction inconnue'), '#REF!': T('Référence de cellule invalide'), '#VALEUR!': T('Texte là où un nombre est attendu'),
+  '#CYCLE!': T('La formule dépend d\'elle-même'), '#ERREUR!': T('Formule mal écrite'), '#NOMBRE!': T('Résultat impossible'),
 };
-const errorHelp = (code) => ERROR_HELP[code] || 'Erreur';
+const errorHelp = (code) => ERROR_HELP[code] || T('Erreur');
 
 // Décale les références quand on insère ou supprime des lignes/colonnes.
 function adjustRefs(raw, kind, at, delta) {
