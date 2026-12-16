@@ -9,7 +9,7 @@ import {
   NOTE_EXT, IMAGE_TYPES, MIME_TO_EXT, cleanRelPath, notePath, resolveInside, baseName, dirName, slugifyFilename,
   fileKind, TEXT_KINDS, OFFICE_TYPES, MODEL_TYPES, textMime,
 } from './paths.js';
-import { badRequest, notFound, conflict } from './errors.js';
+import { badRequest, notFound, conflict, HttpError } from './errors.js';
 
 export const APP_DIR = '.agent-base-memory';
 
@@ -393,6 +393,31 @@ export class NoteStore {
   }
 
   // Applique un modèle de structure : crée les dossiers et les notes qui manquent, ne remplace rien.
+  // Dossiers vides (explorateur) : créer, et supprimer seulement s'il est vide.
+  async createFolder(input) {
+    const rel = cleanRelPath(input);
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, rel);
+      const st = await fs.stat(abs).catch(() => null);
+      if (st && !st.isDirectory()) throw new HttpError(409, 'exists', `« ${rel} » existe déjà (c'est un fichier).`);
+      if (!st) await fs.mkdir(abs, { recursive: true });
+      return { path: rel, created: !st };
+    });
+  }
+
+  async removeFolder(input) {
+    const rel = cleanRelPath(input);
+    return this.withLock(async () => {
+      const abs = resolveInside(this.root, rel);
+      const st = await fs.stat(abs).catch(() => null);
+      if (!st?.isDirectory()) throw new HttpError(404, 'not_found', `Dossier introuvable : ${rel}`);
+      const entries = await fs.readdir(abs);
+      if (entries.length) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
+      await fs.rmdir(abs);
+      return { path: rel, deleted: true };
+    });
+  }
+
   async applyTemplate({ folders = [], files = {} }, { author = 'web', name = 'modèle' } = {}) {
     return this.withLock(async () => {
       const created = { folders: [], files: [], skipped: [] };

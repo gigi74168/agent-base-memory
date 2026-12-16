@@ -51,3 +51,8 @@ export const files = {
     return r.arrayBuffer();
   },
 };
+export const folders = {
+  list: () => api('GET', '/api/v1/folders').then((r) => r.folders),
+  create: (p) => api('POST', '/api/v1/folders', { body: { path: p } }),
+  remove: (p) => api('DELETE', `/api/v1/folders/${enc(p)}`),
+};

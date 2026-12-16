@@ -2,7 +2,7 @@
 import { T, LANG } from './i18n.js';
 import { renderOnboarding, onboardingPending, langPicker, templatePicker, applyTemplate, remotePanel } from './onboarding.js';
 import { startTour } from './tour.js';
-import { api, ApiError, enc, notes as notesApi, files as filesApi } from './api.js';
+import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as foldersApi } from './api.js';
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 
@@ -55,6 +55,7 @@ async function loadIndex() {
   state.notes = n; state.images = imgs; state.files = fls; state.folders = folders; state.tags = tags;
   state.resolve = makeResolver(n.map((x) => x.path), [...new Set([...imgs.map((x) => x.path), ...fls.map((x) => x.path)])]);
   renderTree();
+  state.onIndex?.();
 }
 
 // ---------- routeur ----------
@@ -75,6 +76,7 @@ async function route() {
   if (p.startsWith('/note/')) return openNote(p.slice(6));
   state.current = null;
   if (p.startsWith('/file/')) return openFile(p.slice(6));
+  if (p === '/browse' || p.startsWith('/browse/')) return showExplorer(p.slice(8));
   if (p === '/graph') return showGraph();
   if (p === '/search') return showSearch(new URLSearchParams(location.search));
   if (p === '/settings') return showSettings();
@@ -164,6 +166,7 @@ async function startApp() {
   const ribbon = h('nav', { class: 'ribbon', 'aria-label': T('Menu') },
     h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' }, onclick: () => go('/') }),
     iconBtn('sidebar', T('Afficher/masquer les fichiers (Ctrl+B)'), () => toggleLeft()),
+    iconBtn('folder', T('Explorateur de fichiers (Ctrl+E… ou Ctrl+Maj+E)'), () => go('/browse'), { 'data-nav': 'browse' }),
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
@@ -484,12 +487,13 @@ function renderNoteBody() {
     return;
   }
   view.ondblclick = null;
+  if (LS.get('abm-editor', 'visual') !== 'markdown') return renderLiveEditor(c, view);
   const ta = h('textarea', { class: 'editor', spellcheck: 'true', 'aria-label': T('Contenu de la note'), autocapitalize: 'sentences' });
   ta.value = c.content;
   const preview = h('div', { class: 'preview-pane' });
   const updatePreview = debounce(() => { preview.replaceChildren(h('div', { class: 'doc' }, renderedDoc(ta.value, c.path))); }, 250);
   const split = LS.get('abm-split', false) && !isMobile();
-  const wrap = h('div', { class: 'editor-wrap' }, editorToolbar(ta, () => { LS.set('abm-split', !LS.get('abm-split', false)); renderNoteBody(); }), ta);
+  const wrap = h('div', { class: 'editor-wrap' }, editorToolbar(ta, () => { LS.set('abm-split', !LS.get('abm-split', false)); renderNoteBody(); }, editorSwitch('visual')), ta);
   view.replaceChildren(split ? h('div', { class: 'split' }, wrap, preview) : wrap);
   if (split) updatePreview();
   ta.addEventListener('input', () => { c.content = ta.value; markDirty(); scheduleSave(); if (split) updatePreview(); wikiSuggest(ta); });
@@ -503,7 +507,55 @@ function renderNoteBody() {
   if (!isMobile()) ta.focus({ preventScroll: true });
 }
 
-function editorToolbar(ta, toggleSplit) {
+// Bouton qui passe de l'éditeur visuel au Markdown brut, et inversement (le choix est gardé sur l'appareil).
+function editorSwitch(to) {
+  return h('button', { class: 'btn ghost small editor-switch', type: 'button', 'data-editor-switch': to, title: to === 'visual' ? T('Voir les titres, le gras et les images en écrivant') : T('Écrire le Markdown brut, avec tous les signes'),
+    onmousedown: (e) => e.preventDefault(),
+    onclick: async () => { if (state.current?.dirty) await saveNow(); LS.set('abm-editor', to); renderNoteBody(); } },
+  ico(to === 'visual' ? 'eye' : 'code', 'ic-s'), h('span', { text: to === 'visual' ? T('Éditeur visuel') : T('Markdown brut') }));
+}
+// Éditeur visuel : on voit les titres, le gras, les listes et les images en écrivant (le fichier reste en Markdown).
+async function renderLiveEditor(c, view) {
+  const host = h('div', { class: 'live-host' });
+  const wrap = h('div', { class: 'editor-wrap live' });
+  view.replaceChildren(wrap);
+  const { liveMarkdownEditor } = await import('./editors/livemd.js');
+  if (state.current !== c || !view.isConnected) return;
+  const ed = await liveMarkdownEditor(host, {
+    content: c.content, path: c.path, resolve: state.resolve,
+    notes: () => state.notes.map((n) => n.path),
+    placeholder: T('Écris ici… # pour un titre, - pour une liste, [[ pour un lien'),
+    onChange: (text) => { c.content = text; markDirty(); scheduleSave(); },
+    onSave: () => saveNow(),
+    onImageFiles: (files) => files.forEach((f) => uploadImage(f, ed.shim)),
+    onOpenLink: (target) => { if (!target) return; const p = state.resolve(target, c.path); if (p) openPath(p); else createNote(target); },
+  });
+  c.live = ed;
+  const file = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: (e) => { [...e.target.files].forEach((f) => uploadImage(f, ed.shim)); e.target.value = ''; } });
+  const tb = (label, title, fn, extra = {}) => h('button', { class: 'icon-btn', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn, ...extra }, label);
+  const headMenu = (e) => popover(e.currentTarget, [1, 2, 3].map((n) => ({ label: T('Titre {n}', { n }), icon: 'paper', hint: '#'.repeat(n), run: () => ed.prefix(`${'#'.repeat(n)} `) })), { label: T('Titre') });
+  const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': T('Mise en forme') },
+    tb('H', T('Titre'), headMenu, { 'data-act': 'heading' }),
+    tb('B', T('Gras (Ctrl+B)'), () => ed.bold(), { 'data-act': 'bold' }),
+    tb(h('i', { text: 'I' }), T('Italique (Ctrl+I)'), () => ed.italic(), { 'data-act': 'italic' }),
+    h('span', { class: 'sep' }),
+    tb('•', T('Liste'), () => ed.prefix('- ')),
+    tb('1.', T('Liste numérotée'), () => ed.prefix('1. ')),
+    tb(ico('check-circle', 'ic-s'), T('Case à cocher'), () => ed.prefix('- [ ] ')),
+    tb('❝', T('Citation'), () => ed.prefix('> ')),
+    tb(ico('code', 'ic-s'), T('Code'), () => ed.code()),
+    h('span', { class: 'sep' }),
+    tb('[[', T('Lien vers une note'), () => ed.wiki()),
+    tb(ico('gallery', 'ic-s'), T('Ajouter une image'), () => file.click()),
+    file,
+    h('span', { class: 'grow' }),
+    editorSwitch('markdown'));
+  wrap.append(bar, host);
+  installDrop(view, ed.shim);
+  if (!isMobile()) ed.focus();
+}
+
+function editorToolbar(ta, toggleSplit, extra = null) {
   const wrapSel = (before, after = before, placeholder = '') => () => {
     const { selectionStart: s, selectionEnd: e, value } = ta;
     const sel = value.slice(s, e) || placeholder;
@@ -534,6 +586,8 @@ function editorToolbar(ta, toggleSplit) {
     file,
     h('span', { class: 'sep hide-mobile' }),
     tb(ico('multiples-screens', 'ic-s'), T('Aperçu côte à côte'), toggleSplit, { class: 'icon-btn hide-mobile' }),
+    extra ? h('span', { class: 'grow' }) : null,
+    extra,
   );
 }
 
@@ -1063,7 +1117,7 @@ function newFileModal(kind, folder = null) {
     toast(T('Créé'));
   });
 }
-function importFiles(folder = null) {
+function importFiles(folder = null, { open = true } = {}) {
   const input = h('input', { type: 'file', multiple: true, class: 'hidden' });
   input.addEventListener('change', async () => {
     const list = [...input.files];
@@ -1081,10 +1135,335 @@ function importFiles(folder = null) {
       } catch (e) { toast(`${f.name} : ${T(e.message)}`, { err: true, ms: 5000 }); }
     }
     await loadIndex();
-    if (ok) { toast(T('Fichiers importés : {n}', { n: ok })); if (last) openPath(last); }
+    if (ok) { toast(T('Fichiers importés : {n}', { n: ok })); if (last && open) openPath(last); }
   });
   document.body.append(input);
   input.click();
+}
+
+// ---------- explorateur de fichiers en grand (/browse/dossier) ----------
+// Façon explorateur de Windows : grandes icônes ou liste, tri, filtre, sélection multiple,
+// double-clic pour ouvrir, clic droit et appui long, glisser-déposer pour importer ou déplacer.
+const exp = { dir: '', sel: new Set(), anchor: null, filter: '', items: [], dragging: null };
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const browseUrl = (dir) => (dir ? `/browse/${enc(dir)}` : '/browse');
+function folderIsEmpty(dir) {
+  const inside = (p) => p === dir || p.startsWith(`${dir}/`);
+  return !state.notes.some((n) => inside(n.folder)) && !state.files.some((f) => inside(f.folder)) && !state.folders.some((f) => f !== dir && inside(f));
+}
+function explorerItems(dir) {
+  const folders = state.folders.filter((f) => parentOf(f) === dir).map((f) => ({ type: 'folder', path: f, name: f.split('/').pop(), kind: 'folder' }));
+  const mtimeOf = (f) => [...state.notes, ...state.files].filter((x) => x.folder === f || x.folder.startsWith(`${f}/`)).reduce((m, x) => (x.mtime > m ? x.mtime : m), '');
+  folders.forEach((f) => { f.mtime = mtimeOf(f.path); f.count = state.notes.filter((n) => n.folder === f.path).length + state.files.filter((x) => x.folder === f.path).length + state.folders.filter((x) => parentOf(x) === f.path).length; });
+  const notes = state.notes.filter((n) => n.folder === dir).map((n) => ({ type: 'item', path: n.path, name: displayName(n.path), fullName: n.path.split('/').pop(), kind: isSlides(n.path) ? 'slides' : 'note', mtime: n.mtime, size: n.size }));
+  const files = state.files.filter((f) => f.folder === dir).map((f) => ({ type: 'item', path: f.path, name: f.name, fullName: f.name, kind: f.kind || kindOf(f.path), mtime: f.mtime, size: f.size }));
+  const sort = LS.get('abm-exp-sort', { key: 'name', desc: false });
+  const cmp = {
+    name: (a, b) => a.name.localeCompare(b.name, LANG, { numeric: true }),
+    date: (a, b) => (a.mtime || '').localeCompare(b.mtime || ''),
+    size: (a, b) => (a.size || 0) - (b.size || 0),
+    type: (a, b) => (KINDS[a.kind]?.label || '').localeCompare(KINDS[b.kind]?.label || '', LANG) || a.name.localeCompare(b.name, LANG),
+  }[sort.key] || ((a, b) => a.name.localeCompare(b.name, LANG));
+  const order = (arr) => { arr.sort(cmp); if (sort.desc) arr.reverse(); return arr; };
+  let all = [...order(folders), ...order([...notes, ...files])];
+  const q = exp.filter.trim().toLowerCase();
+  if (q) all = all.filter((x) => x.name.toLowerCase().includes(q));
+  return all;
+}
+function showExplorer(dir) {
+  dir = dir.replace(/\/+$/, '');
+  if (dir && !state.folders.includes(dir)) { toast(T('Dossier introuvable : {path}', { path: dir }), { err: true }); return go('/browse', { replace: true }); }
+  if (exp.dir !== dir) { exp.sel.clear(); exp.anchor = null; exp.filter = ''; }
+  exp.dir = dir;
+  state.route = 'explorer'; setNav('browse');
+  document.title = `${dir ? dir.split('/').pop() : T('Tous les fichiers')} · ${T('Mémoire')}`;
+  const view = LS.get('abm-exp-view', 'grid');
+  // fil d'Ariane : chaque dossier est cliquable, et on peut y déposer des éléments
+  const crumbs = h('div', { class: 'exp-crumbs', role: 'navigation', 'aria-label': T('Emplacement') });
+  const addCrumb = (path, label) => {
+    const b = h('button', { class: 'exp-crumb', type: 'button', 'data-drop-folder': path, onclick: () => go(browseUrl(path)) }, label);
+    if (path) b.dataset.ctxFolder = path;
+    crumbs.append(b);
+  };
+  addCrumb('', h('span', {}, ico('home', 'ic-s'), h('span', { class: 'lbl', text: T('Mémoire') })));
+  let acc = '';
+  for (const part of dir ? dir.split('/') : []) { acc = acc ? `${acc}/${part}` : part; crumbs.append(ico('chevron-right', 'ic-s sep')); addCrumb(acc, part); }
+  const filterIn = h('input', { class: 'input exp-filter', type: 'search', placeholder: T('Filtrer ce dossier…'), 'aria-label': T('Filtrer ce dossier'), value: exp.filter });
+  filterIn.addEventListener('input', debounce(() => { exp.filter = filterIn.value; drawExplorerBody(); }, 120));
+  const tools = h('div', { class: 'exp-tools' },
+    iconBtn('arrow-left', T('Précédent'), () => history.back()),
+    iconBtn('arrow-up', T('Dossier parent (Retour arrière)'), () => go(browseUrl(parentOf(dir))), { disabled: !dir || null }),
+    crumbs,
+    filterIn,
+    iconBtn('filter', T('Trier'), (e) => sortMenu(e.currentTarget)),
+    iconBtn(view === 'grid' ? 'dot-list' : 'grid', view === 'grid' ? T('Afficher en liste') : T('Afficher en grandes icônes'), () => { LS.set('abm-exp-view', view === 'grid' ? 'list' : 'grid'); showExplorer(exp.dir); }, { id: 'exp-view-btn' }),
+    h('button', { class: 'btn primary small exp-new', type: 'button', onclick: (e) => explorerNewMenu(e.currentTarget) }, ico('plus', 'ic-s'), h('span', { text: T('Nouveau') })),
+    iconBtn('upload', T('Importer des fichiers ici'), () => importFiles(exp.dir, { open: false })));
+  const body = h('div', { class: `exp-body ${view}`, id: 'exp-body', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': T('Contenu du dossier'), 'data-ctx-folder': dir, 'data-drop-folder': dir });
+  const status = h('footer', { class: 'exp-status', id: 'exp-status', 'aria-live': 'polite' });
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Explorateur') }))),
+    h('div', { class: 'explorer' }, tools, body, status));
+  installExplorerEvents(body);
+  state.onIndex = () => { if (state.route === 'explorer') drawExplorerBody(); };
+  drawExplorerBody();
+  if (!coarse()) body.focus({ preventScroll: true });
+}
+function sortMenu(anchor) {
+  const cur = LS.get('abm-exp-sort', { key: 'name', desc: false });
+  const set = (key) => { LS.set('abm-exp-sort', { key, desc: cur.key === key ? !cur.desc : key === 'date' || key === 'size' }); drawExplorerBody(); };
+  const mark = (key) => (cur.key === key ? (cur.desc ? '↓' : '↑') : '');
+  popover(anchor, [
+    { label: T('Nom'), icon: 'paper', hint: mark('name'), run: () => set('name') },
+    { label: T('Date de modification'), icon: 'clock', hint: mark('date'), run: () => set('date') },
+    { label: T('Type'), icon: 'tag', hint: mark('type'), run: () => set('type') },
+    { label: T('Taille'), icon: 'archive', hint: mark('size'), run: () => set('size') },
+  ], { label: T('Trier') });
+}
+function explorerNewMenu(anchor) {
+  const d = exp.dir;
+  popover(anchor, [
+    { label: T('Dossier'), icon: 'folder', run: () => newFolderHere(d) },
+    '-',
+    { label: T('Note'), icon: 'paper', run: () => newNoteModal(d) },
+    { label: T('Document'), icon: KINDS.document.icon, hint: '.html', run: () => newFileModal('document', d) },
+    { label: T('Tableur'), icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet', d) },
+    { label: T('Présentation'), icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides', d) },
+    { label: T('Code ou texte'), icon: KINDS.code.icon, run: () => newFileModal('code', d) },
+  ], { label: T('Nouveau') });
+}
+function newFolderHere(dir) {
+  formModal(T('Nouveau dossier'), [{ name: 'name', label: T('Nom du dossier'), value: T('Nouveau dossier') }], T('Créer'), async ({ name }) => {
+    if (!name) throw new Error(T('Donne un nom au dossier.'));
+    if (/[\\/]/.test(name)) throw new Error(T('Le nom ne doit pas contenir de /'));
+    const r = await foldersApi.create(joinPath(dir, name));
+    await loadIndex();
+    if (state.route === 'explorer') { exp.sel = new Set([r.path]); drawExplorerBody(); }
+    toast(T('Dossier créé'));
+  });
+}
+function deleteFolderModal(dir) {
+  if (!folderIsEmpty(dir)) { toast(T('Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.'), { err: true, ms: 4000 }); return; }
+  modal(T('Supprimer ce dossier ?'), (close) => [
+    h('p', { text: T('Le dossier vide « {name} » sera supprimé.', { name: dir }) }),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+        try { await foldersApi.remove(dir); await loadIndex(); close(); if (state.route === 'explorer' && (exp.dir === dir || exp.dir.startsWith(`${dir}/`))) go(browseUrl(parentOf(dir))); toast(T('Dossier supprimé')); } catch (e) { toast(T(e.message), { err: true }); }
+      } }, ico('trash'), T('Supprimer'))),
+  ]);
+}
+function itemIcon(it, big) {
+  if (it.kind === 'image' && big) return h('img', { class: 'exp-thumb', src: `/files/${enc(it.path)}`, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+  return h('span', { class: `exp-ico k-${it.kind}` }, ico(it.type === 'folder' ? 'folder' : (KINDS[it.kind]?.icon || 'paper')));
+}
+function drawExplorerBody() {
+  const body = $('#exp-body'); if (!body) return;
+  const view = body.classList.contains('list') ? 'list' : 'grid';
+  exp.items = explorerItems(exp.dir);
+  const known = new Set(exp.items.map((x) => x.path));
+  exp.sel = new Set([...exp.sel].filter((p) => known.has(p)));
+  const rows = exp.items.map((it, i) => {
+    const typeLabel = it.type === 'folder' ? T('Dossier') : (KINDS[it.kind]?.label || T('Fichier'));
+    const el = h('div', {
+      class: `exp-item${exp.sel.has(it.path) ? ' sel' : ''}`, role: 'option', 'aria-selected': String(exp.sel.has(it.path)), tabindex: '-1',
+      'data-i': i, 'data-path-x': it.path, title: it.type === 'folder' ? it.path : (it.fullName || it.name),
+      draggable: coarse() ? 'false' : 'true',
+    });
+    if (it.type === 'folder') { el.dataset.ctxFolder = it.path; el.dataset.dropFolder = it.path; } else el.dataset.ctxPath = it.path;
+    if (view === 'grid') el.append(itemIcon(it, true), h('span', { class: 'exp-name', text: it.name }));
+    else el.append(h('span', { class: 'exp-cell name' }, itemIcon(it, false), h('span', { class: 'exp-name', text: it.name })),
+      h('span', { class: 'exp-cell type', text: typeLabel }),
+      h('span', { class: 'exp-cell date', text: it.mtime ? fmtDate(it.mtime) : '' }),
+      h('span', { class: 'exp-cell size', text: it.type === 'folder' ? T('{n} éléments', { n: it.count }) : fmtSize(it.size || 0) }));
+    return el;
+  });
+  const head = view === 'list' ? h('div', { class: 'exp-head', 'aria-hidden': 'true' },
+    ...[['name', T('Nom')], ['type', T('Type')], ['date', T('Modifié')], ['size', T('Taille')]].map(([k, l]) => h('button', { class: `exp-cell ${k}`, type: 'button', tabindex: '-1', onclick: () => { const cur = LS.get('abm-exp-sort', { key: 'name', desc: false }); LS.set('abm-exp-sort', { key: k, desc: cur.key === k ? !cur.desc : false }); drawExplorerBody(); } }, l))) : null;
+  const empty = !rows.length ? h('div', { class: 'exp-empty' }, ico('folder'), h('p', { text: exp.filter ? T('Rien ne correspond à « {q} ».', { q: exp.filter }) : T('Ce dossier est vide.') }),
+    exp.filter ? null : h('p', { class: 'muted', text: coarse() ? T('Touche « Nouveau » pour créer, ou importe des fichiers.') : T('Glisse des fichiers ici pour les importer, ou clique sur « Nouveau ».') }),
+    !exp.filter && exp.dir && folderIsEmpty(exp.dir) ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => deleteFolderModal(exp.dir) }, ico('trash', 'ic-s'), T('Supprimer ce dossier vide')) : null) : null;
+  body.replaceChildren(...[head, ...rows, empty].filter(Boolean));
+  drawExplorerStatus();
+}
+function drawExplorerStatus() {
+  const st = $('#exp-status'); if (!st) return;
+  const n = exp.items.length, k = exp.sel.size;
+  const size = exp.items.filter((x) => exp.sel.has(x.path) && x.type !== 'folder').reduce((s, x) => s + (x.size || 0), 0);
+  st.replaceChildren(h('span', { text: T('{n} éléments', { n }) }),
+    k ? h('span', { text: k === 1 ? T('1 élément sélectionné') : T('{n} éléments sélectionnés', { n: k }) }) : null,
+    k && size ? h('span', { text: fmtSize(size) }) : null,
+    k > 1 ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => deleteSelection() }, ico('trash', 'ic-s'), T('Supprimer')) : null);
+}
+function setSelection(paths, anchor = null) {
+  exp.sel = new Set(paths);
+  if (anchor != null) exp.anchor = anchor;
+  $('#exp-body')?.querySelectorAll('.exp-item').forEach((el) => { const on = exp.sel.has(el.dataset.pathX); el.classList.toggle('sel', on); el.setAttribute('aria-selected', String(on)); });
+  drawExplorerStatus();
+}
+function openExplorerItem(it) {
+  if (!it) return;
+  if (it.type === 'folder') go(browseUrl(it.path)); else openPath(it.path);
+}
+function focusItem(i) {
+  const body = $('#exp-body'); const el = body?.querySelector(`.exp-item[data-i="${i}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'nearest' });
+  exp.focus = i;
+  body.querySelectorAll('.exp-item.focus').forEach((x) => x.classList.remove('focus'));
+  el.classList.add('focus');
+}
+function installExplorerEvents(body) {
+  const itemOf = (e) => { const el = e.target.closest('.exp-item'); return el ? { el, it: exp.items[Number(el.dataset.i)] } : null; };
+  body.addEventListener('click', (e) => {
+    const hit = itemOf(e);
+    if (!hit) { if (e.target === body) setSelection([]); return; }
+    const i = Number(hit.el.dataset.i);
+    // téléphone et tablette : un toucher ouvre, comme dans l'explorateur du téléphone
+    if (coarse() && !e.ctrlKey && !e.metaKey && !e.shiftKey && !exp.sel.size) return openExplorerItem(hit.it);
+    if (e.shiftKey && exp.anchor != null) {
+      const [a, b] = [Math.min(exp.anchor, i), Math.max(exp.anchor, i)];
+      setSelection(exp.items.slice(a, b + 1).map((x) => x.path));
+    } else if (e.ctrlKey || e.metaKey || (coarse() && exp.sel.size)) {
+      const s = new Set(exp.sel); if (s.has(hit.it.path)) s.delete(hit.it.path); else s.add(hit.it.path);
+      setSelection(s, i);
+    } else setSelection([hit.it.path], i);
+    focusItem(i);
+  });
+  body.addEventListener('dblclick', (e) => { const hit = itemOf(e); if (hit && !coarse()) openExplorerItem(hit.it); });
+  body.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea')) return;
+    const n = exp.items.length;
+    const cur = exp.focus ?? (exp.anchor ?? -1);
+    const grid = body.classList.contains('grid');
+    const cols = grid ? Math.max(1, Math.round(body.clientWidth / (body.querySelector('.exp-item')?.offsetWidth + 8 || 120))) : 1;
+    const move = (to) => {
+      if (!n) return;
+      const i = Math.max(0, Math.min(n - 1, to));
+      if (e.shiftKey && exp.anchor != null) { const [a, b] = [Math.min(exp.anchor, i), Math.max(exp.anchor, i)]; setSelection(exp.items.slice(a, b + 1).map((x) => x.path)); } else setSelection([exp.items[i].path], i);
+      focusItem(i);
+    };
+    const k = e.key;
+    if (k === 'ArrowRight' && grid) { e.preventDefault(); move(cur + 1); }
+    else if (k === 'ArrowLeft' && grid) { e.preventDefault(); move(cur - 1); }
+    else if (k === 'ArrowDown') { e.preventDefault(); move(cur < 0 ? 0 : cur + cols); }
+    else if (k === 'ArrowUp' && e.altKey) { e.preventDefault(); if (exp.dir) go(browseUrl(parentOf(exp.dir))); }
+    else if (k === 'ArrowUp') { e.preventDefault(); move(cur < 0 ? 0 : cur - cols); }
+    else if (k === 'Home') { e.preventDefault(); move(0); }
+    else if (k === 'End') { e.preventDefault(); move(n - 1); }
+    else if (k === 'Enter') { e.preventDefault(); if (exp.sel.size === 1) openExplorerItem(exp.items.find((x) => exp.sel.has(x.path))); }
+    else if (k === 'Backspace') { e.preventDefault(); if (exp.dir) go(browseUrl(parentOf(exp.dir))); }
+    else if (k === 'Delete') { e.preventDefault(); deleteSelection(); }
+    else if (k === 'F2') { e.preventDefault(); if (exp.sel.size === 1) renameInExplorer([...exp.sel][0]); }
+    else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'a') { e.preventDefault(); setSelection(exp.items.map((x) => x.path)); }
+    else if (k === 'Escape') { if (exp.sel.size) { e.preventDefault(); e.stopPropagation(); setSelection([]); } }
+  });
+  // glisser un élément sur un dossier pour le déplacer ; glisser des fichiers de l'ordinateur pour les importer
+  const root = body.closest('.explorer');
+  root.addEventListener('dragstart', (e) => {
+    const hit = itemOf(e); if (!hit) return;
+    if (!exp.sel.has(hit.it.path)) setSelection([hit.it.path], Number(hit.el.dataset.i));
+    exp.dragging = [...exp.sel];
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', exp.dragging.join('\n'));
+  });
+  root.addEventListener('dragend', () => { exp.dragging = null; root.querySelectorAll('.drop-on').forEach((x) => x.classList.remove('drop-on')); });
+  const dropTarget = (e) => e.target.closest('[data-drop-folder]');
+  root.addEventListener('dragover', (e) => {
+    const t = dropTarget(e); if (!t) return;
+    const files = e.dataTransfer?.types?.includes('Files');
+    if (!files && !exp.dragging) return;
+    const dest = t.dataset.dropFolder;
+    if (exp.dragging && (exp.dragging.includes(dest) || exp.dragging.every((p) => parentOf(p) === dest))) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = files ? 'copy' : 'move';
+    root.querySelectorAll('.drop-on').forEach((x) => x !== t && x.classList.remove('drop-on'));
+    t.classList.add('drop-on');
+  });
+  root.addEventListener('dragleave', (e) => { const t = dropTarget(e); if (t && !t.contains(e.relatedTarget)) t.classList.remove('drop-on'); });
+  root.addEventListener('drop', async (e) => {
+    const t = dropTarget(e); if (!t) return;
+    e.preventDefault();
+    t.classList.remove('drop-on');
+    const dest = t.dataset.dropFolder;
+    if (e.dataTransfer.files?.length) return uploadInto(dest, [...e.dataTransfer.files]);
+    if (exp.dragging) { const list = exp.dragging; exp.dragging = null; await moveInto(list, dest); }
+  });
+}
+async function uploadInto(dest, list) {
+  let ok = 0;
+  toast(T('Import en cours ({n})…', { n: list.length }), { ms: 1500 });
+  for (const f of list) {
+    try {
+      const target = joinPath(dest, f.name);
+      if (/\.md$/i.test(f.name)) await notesApi.create(target, await f.text()); else await filesApi.upload(target, f);
+      ok++;
+    } catch (e) { toast(`${f.name} : ${T(e.message)}`, { err: true, ms: 5000 }); }
+  }
+  await loadIndex();
+  if (ok) toast(T('Fichiers importés : {n}', { n: ok }));
+}
+async function moveInto(paths, dest) {
+  let ok = 0, links = 0;
+  for (const p of paths) {
+    if (state.folders.includes(p)) { toast(T('Pour l\'instant, on ne peut pas déplacer un dossier entier : déplace ce qu\'il contient.'), { err: true, ms: 4500 }); continue; }
+    const to = joinPath(dest, p.split('/').pop());
+    if (to === p) continue;
+    try {
+      if (/\.md$/i.test(p)) { const r = await notesApi.move(p, to); links += r.updatedLinks || 0; } else await filesApi.move(p, to);
+      ok++;
+    } catch (e) { toast(`${p.split('/').pop()} : ${T(e.message)}`, { err: true, ms: 5000 }); }
+  }
+  await loadIndex();
+  if (ok) toast(links ? T('Déplacés : {n}. Liens mis à jour : {k}', { n: ok, k: links }) : T('Déplacés : {n}', { n: ok }));
+}
+function renameInExplorer(path) {
+  if (state.folders.includes(path)) { toast(T('Pour l\'instant, on ne peut pas renommer un dossier : crée-en un autre et déplace ce qu\'il contient.'), { err: true, ms: 4500 }); return; }
+  const isNote = /\.md$/i.test(path);
+  const base = path.split('/').pop();
+  const ext = isNote ? (isSlides(path) ? '.slides.md' : '.md') : (/\.[a-z0-9]{1,8}$/i.exec(base)?.[0] || '');
+  const stem = base.slice(0, base.length - ext.length);
+  formModal(T('Renommer'), [{ name: 'name', label: ext ? T('Nouveau nom (l\'extension {ext} est gardée)', { ext }) : T('Nouveau nom'), value: stem }], T('Renommer'), async ({ name }) => {
+    if (!name) throw new Error(T('Indique un nom.'));
+    if (/[\\/]/.test(name)) throw new Error(T('Le nom ne doit pas contenir de /'));
+    const to = joinPath(parentOf(path), name + ext);
+    if (to === path) return;
+    const r = isNote ? await notesApi.move(path, to) : await filesApi.move(path, to);
+    await loadIndex();
+    exp.sel = new Set([r.to || to]); drawExplorerBody();
+    toast(r.updatedLinks ? T('Renommé. Liens mis à jour : {n}', { n: r.updatedLinks }) : T('Renommé'));
+  });
+}
+function moveSelectionModal(paths) {
+  formModal(T('Déplacer vers…'), [{ name: 'folder', label: T('Dossier (vide = racine)'), value: exp.dir, list: 'dl-folders' }], T('Déplacer'), async ({ folder }) => {
+    await moveInto(paths, folder.replace(/^\/+|\/+$/g, ''));
+  });
+}
+function deleteSelection() {
+  const paths = [...exp.sel];
+  if (!paths.length) return;
+  if (paths.length === 1) {
+    const p = paths[0];
+    if (state.folders.includes(p)) return deleteFolderModal(p);
+    return /\.md$/i.test(p) ? deleteNoteModal(p) : deleteFileModal(p);
+  }
+  modal(T('Supprimer {n} éléments ?', { n: paths.length }), (close) => [
+    h('p', { text: T('Ils seront supprimés. Si l\'historique Git est activé, tu peux encore les récupérer depuis le dossier.') }),
+    h('ul', { class: 'exp-del-list' }, paths.slice(0, 8).map((p) => h('li', { text: p.split('/').pop() })), paths.length > 8 ? h('li', { text: '…' }) : null),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+        let ok = 0;
+        for (const p of paths) {
+          try {
+            if (state.folders.includes(p)) { if (!folderIsEmpty(p)) continue; await foldersApi.remove(p); }
+            else if (/\.md$/i.test(p)) await notesApi.remove(p); else await filesApi.remove(p);
+            ok++;
+          } catch (e) { toast(`${p.split('/').pop()} : ${T(e.message)}`, { err: true, ms: 5000 }); }
+        }
+        exp.sel.clear(); close(); await loadIndex();
+        toast(T('Éléments supprimés : {n}', { n: ok }));
+        if (ok < paths.length) toast(T('Les dossiers qui ne sont pas vides ont été gardés.'), { ms: 4000 });
+      } }, ico('trash'), T('Supprimer'))),
+  ]);
 }
 
 // ---------- palette rapide (Ctrl+K) ----------

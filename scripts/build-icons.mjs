@@ -14,7 +14,7 @@ const WANTED = [
   'ColorTheme', 'Moon', 'Sun', 'Sidebar', 'Menu', 'Cross', 'Check', 'CheckCircle', 'ChevronDown', 'ChevronRight', 'ChevronLeft',
   'ArrowLeft', 'Upload', 'Download', 'Gallery', 'Camera', 'Lock', 'Unlock', 'Logout', 'Login', 'User', 'Users', 'Copy', 'Clock',
   'Info', 'AlertTriangle', 'Sparkles', 'Bolt', 'Code', 'Filter', 'DotsHorizontal', 'Butterfly', 'Books', 'Bookmark', 'Star',
-  'ExternalLink', 'QrCode', 'Password', 'Grid', 'List', 'Compass', 'Lightbulb', 'Archive', 'Home', 'Cloud', 'MultiplesScreens', 'Pillar',
+  'ExternalLink', 'QrCode', 'Password', 'Grid', 'List', 'DotList', 'ArrowUp', 'ArrowRight', 'Compass', 'Lightbulb', 'Archive', 'Home', 'Cloud', 'MultiplesScreens', 'Pillar',
 ];
 
 function toAttrs(props) {

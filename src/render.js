@@ -43,6 +43,7 @@ export class Renderer {
 
   async _shot({ path, slide = null, device = 'ordinateur', width = null, fullPage = true, theme = null }) {
     if (!this.enabled) throw new HttpError(503, 'render_unavailable', 'Les captures d\'écran ne sont pas activées : ajoute le service « rendu » (navigateur sans écran) à ton docker-compose et les variables RENDER_URL et RENDER_APP_URL. Voir docs/captures.md.');
+    if (slide != null && !(Number.isInteger(Number(slide)) && Number(slide) >= 1)) throw new HttpError(400, 'bad_slide', 'slide doit être un numéro de diapo (1, 2, 3…).');
     let wsUrl;
     try { wsUrl = await this._endpoint(); } catch (e) {
       throw new HttpError(503, 'render_unreachable', `Le navigateur de rendu ne répond pas (${this.url}) : ${e.message}. Vérifie que le conteneur « rendu » tourne.`);

@@ -20,6 +20,7 @@ services:
       GIT_HISTORY: "true"
       MAX_IMAGE_MB: "10"
       TUNNEL_TOKEN: ""              # jeton du tunnel Cloudflare (voir docs/cloudflare.md), sinon laisse vide
+      RENDER_URL: ""                # captures d'écran pour les agents : "http://rendu:9222" avec le bloc « rendu » en bas
     volumes:
       - /DATA/AppData/agent-base-memory/donnees:/data
     security_opt:
@@ -40,3 +41,13 @@ services:
       port_map: "3000"
       scheme: http
       index: /
+
+  # Facultatif : captures d'écran pour les agents (outil MCP « screenshot »).
+  # Pour l'activer : enlève les # des lignes ci-dessous et mets RENDER_URL: "http://rendu:9222" plus haut.
+  # rendu:
+  #   image: chromedp/headless-shell:latest
+  #   container_name: agent-base-memory-rendu
+  #   restart: unless-stopped
+  #   shm_size: 256m
+  #   security_opt:
+  #     - no-new-privileges:true

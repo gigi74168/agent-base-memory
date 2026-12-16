@@ -23,6 +23,9 @@ services:
       MAX_IMAGE_MB: ${MAX_IMAGE_MB:-10}
       # Accès depuis Internet avec le tunnel Cloudflare intégré : mets ton jeton dans .env (voir docs/cloudflare.md)
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+      # Captures d'écran pour les agents (facultatif) : http://rendu:9222 avec le service « rendu » plus bas
+      RENDER_URL: ${RENDER_URL:-}
+      UPDATE_CHECK: ${UPDATE_CHECK:-true}
     volumes:
       # TOUTE ta base est ici, en clair : dossiers, fichiers .md, images, dossier caché .agent-base-memory
       - ${DOSSIER_DONNEES:-./donnees}:/data
@@ -35,3 +38,19 @@ services:
       resources:
         limits:
           memory: 512m
+
+  # Facultatif : navigateur sans écran pour que les agents voient le rendu (outil MCP « screenshot »).
+  # Il ne démarre que si .env contient COMPOSE_PROFILES=captures (et RENDER_URL=http://rendu:9222).
+  # Aucun port ouvert vers l'extérieur : seule l'appli lui parle. Voir docs/captures.md.
+  rendu:
+    image: chromedp/headless-shell:latest
+    container_name: agent-base-memory-rendu
+    profiles: ["captures"]
+    restart: unless-stopped
+    shm_size: 256m
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 768m

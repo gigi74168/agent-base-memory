@@ -114,6 +114,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
 
   r.get('/tags', read, ah(async (_req, res) => res.json({ tags: await store.tags() })));
   r.get('/folders', read, ah(async (_req, res) => res.json({ folders: await store.folders() })));
+  r.post('/folders', write, express.json(), ah(async (req, res) => res.status(201).json(await store.createFolder(req.body?.path))));
+  r.delete('/folders/*', write, ah(async (req, res) => res.json(await store.removeFolder(pathParam(req)))));
   r.get('/images', read, ah(async (_req, res) => res.json({ images: await store.listImages() })));
 
   // Upload d'image : corps brut (Content-Type image/*) ou JSON { filename, data_base64 }.
