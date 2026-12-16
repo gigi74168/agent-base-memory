@@ -71,3 +71,28 @@ test('éditeur visuel : un tableau Markdown se modifie comme un tableur', async 
   const scrollW = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(scrollW).toBeLessThanOrEqual(1);
 });
+
+test('liste de gauche : glisser une note sur un dossier, et des fichiers de l\'ordinateur', async ({ page, request }, ti) => {
+  test.skip(ti.project.name !== 'ordinateur', 'glisser-déposer à la souris : ordinateur');
+  const d = `rangement-${uid()}`;
+  for (const p of [`${d}/A trier.md`, `${d}/Classeur/Index.md`]) {
+    const r = await request.put(`/api/v1/notes/${enc(p)}`, { headers: H, data: { content: `# ${p}\n` } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await page.goto(`/note/${enc(`${d}/Classeur/Index.md`)}`);
+  const folder = page.locator(`.tree-item[data-ctx-folder="${d}/Classeur"]`);
+  await expect(folder).toBeVisible();
+  // une note glissée sur un dossier y est déplacée
+  await page.locator(`.tree-item[data-path="${d}/A trier.md"]`).dragTo(folder);
+  await expect(page.locator(`.tree-item[data-path="${d}/Classeur/A trier.md"]`)).toBeVisible();
+  expect((await request.get(`/api/v1/notes/${enc(`${d}/Classeur/A trier.md`)}`, { headers: H })).ok()).toBeTruthy();
+  // des fichiers de l'ordinateur lâchés sur un dossier y sont importés
+  await folder.evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['Nom;Rôle\nCamille;stagiaire\n'], 'equipe.csv', { type: 'text/csv' }));
+    dt.items.add(new File(['# Compte rendu\n'], 'Compte rendu.md', { type: 'text/markdown' }));
+    for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+  });
+  await expect(page.locator(`.tree-item[data-path="${d}/Classeur/equipe.csv"]`)).toBeVisible();
+  await expect(page.locator(`.tree-item[data-path="${d}/Classeur/Compte rendu.md"]`)).toBeVisible();
+});

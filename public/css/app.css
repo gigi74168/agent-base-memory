@@ -411,6 +411,8 @@ a { color: var(--link); }
 .exp-new { flex: none; }
 .exp-body { flex: 1; min-height: 0; overflow: auto; padding: 14px; outline: none; position: relative; user-select: none; -webkit-user-select: none; }
 .exp-body.drop-on { background: var(--accent-soft); }
+.side-body.drop-on { background: var(--accent-soft); }
+.tree-item.drop-on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .exp-body.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; align-content: start; }
 .exp-item { position: relative; border: 1px solid transparent; border-radius: var(--radius-s); cursor: default; color: var(--text); -webkit-touch-callout: none; transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .exp-item:hover { background: var(--hover); }

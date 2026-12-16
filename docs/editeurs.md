@@ -29,6 +29,8 @@ Bouton **Explorateur** dans la barre de gauche (ou `Ctrl+Maj+E`), ou **Ouvrir da
 - Au doigt : un toucher ouvre, un appui long ouvre le menu.
 - Un dossier vide se supprime depuis son menu. Un dossier qui contient encore des fichiers est gardé.
 
+Dans la **liste de gauche** aussi : glisse une note ou un fichier sur un dossier pour l'y ranger, ou lâche des documents de l'ordinateur sur un dossier pour les importer dedans (dans le vide : à la racine). Un dossier fermé s'ouvre si tu restes un instant dessus.
+
 ## Menus du clic droit et de l'appui long
 
 Un clic droit (ou un appui long au doigt) sur un fichier, un dossier ou une diapo ouvre ses options, comme sur un ordinateur : ouvrir, ouvrir dans un nouvel onglet, renommer ou déplacer, dupliquer, copier le lien `[[…]]`, télécharger, historique des versions, voir dans le graphe, supprimer. Sur un dossier : ouvrir dans l'explorateur, nouveau dossier ici, supprimer le dossier. Sur une diapo : paramètres de la diapo, ajouter un titre, une liste, une image ou une citation, couper en deux colonnes, nouvelle diapo après, dupliquer, monter, descendre, masquer, présenter à partir d'ici, supprimer.

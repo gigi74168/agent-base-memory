@@ -187,6 +187,7 @@ async function startApp() {
   els = { app, main, right: $('#right-body'), tree: $('#tree'), nav };
   installSwipe(app);
   installContextMenus();
+  installTreeDrop(els.tree.closest('.side-body'));
   try { await loadIndex(); } catch (e) { return handleAuthError(e); }
   const st = await api('GET', '/api/v1/status').catch(() => null);
   state.revision = st?.revision ?? null;
@@ -335,7 +336,7 @@ function renderTree() {
     }
     for (const n of node.notes.sort((a, b) => a.name.localeCompare(b.name, LANG))) {
       const k = n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note');
-      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-ctx-path': n.path, 'data-kind': k, title: n.path, onclick: () => openPath(n.path) },
+      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-ctx-path': n.path, 'data-kind': k, title: n.path, draggable: coarse() ? 'false' : 'true', onclick: () => openPath(n.path) },
         ico(KINDS[k]?.icon || 'paper', 'ic-s'), h('span', { text: n.isFile ? n.name : displayName(n.path) }));
       items.push(h('li', {}, b));
     }
@@ -343,6 +344,50 @@ function renderTree() {
   };
   const items = make(buildTree());
   els.tree.replaceChildren(...(items.length ? items : [h('li', { class: 'empty', text: T('Aucune note pour l\'instant.') })]));
+}
+// Liste de gauche : glisser une note ou un fichier sur un dossier le déplace ; glisser des fichiers
+// de l'ordinateur sur un dossier les importe dedans (dans le vide : à la racine).
+function installTreeDrop(zone) {
+  if (!zone) return;
+  let dragging = null;
+  let openTimer = null;
+  const clear = () => zone.querySelectorAll('.drop-on').forEach((x) => x.classList.remove('drop-on'));
+  const targetOf = (e) => {
+    const f = e.target.closest('[data-ctx-folder]');
+    return f ? { el: f, dest: f.dataset.ctxFolder } : { el: zone, dest: '' };
+  };
+  zone.addEventListener('dragstart', (e) => {
+    const b = e.target.closest('.tree-item[data-path]'); if (!b) return;
+    dragging = b.dataset.path;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragging);
+  });
+  zone.addEventListener('dragend', () => { dragging = null; clear(); clearTimeout(openTimer); });
+  zone.addEventListener('dragover', (e) => {
+    const files = e.dataTransfer?.types?.includes('Files');
+    if (!files && !dragging) return;
+    const { el, dest } = targetOf(e);
+    if (dragging && parentOf(dragging) === dest) { clear(); return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = files ? 'copy' : 'move';
+    if (!el.classList.contains('drop-on')) {
+      clear(); el.classList.add('drop-on');
+      // un dossier fermé s'ouvre si on reste dessus
+      clearTimeout(openTimer);
+      if (dest && !state.openFolders.has(dest)) openTimer = setTimeout(() => { if (el.classList.contains('drop-on') && !state.openFolders.has(dest)) el.click(); }, 700);
+    }
+  });
+  zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget)) { clear(); clearTimeout(openTimer); } });
+  zone.addEventListener('drop', async (e) => {
+    const files = [...(e.dataTransfer?.files || [])];
+    if (!files.length && !dragging) return;
+    e.preventDefault();
+    clear(); clearTimeout(openTimer);
+    const { dest } = targetOf(e);
+    if (files.length) { await uploadInto(dest, files); if (dest) { state.openFolders.add(dest); LS.set('abm-open', [...state.openFolders]); renderTree(); } return; }
+    const p = dragging; dragging = null;
+    if (parentOf(p) !== dest) await moveInto([p], dest);
+  });
 }
 function markActiveInTree(path) {
   els.tree?.querySelectorAll('.tree-item.active').forEach((b) => b.classList.remove('active'));

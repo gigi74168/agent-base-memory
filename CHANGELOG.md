@@ -4,6 +4,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [0.5.2] - 2026-12-16
 
+### Fichiers
+- **Glisser-déposer dans la liste de gauche** : une note ou un fichier glissé sur un dossier y est rangé (liens mis à jour), et des documents lâchés depuis l'ordinateur sur un dossier y sont importés.
+
 ### Éditeurs
 - **Tableaux dans l'éditeur visuel des notes** : un tableau Markdown s'affiche en vrai tableau et se modifie case par case, comme un tableur (`Tab`, `Entrée`, ajouter ou supprimer des lignes et des colonnes, aligner). Un bouton de la barre d'outils insère un nouveau tableau. Le fichier garde un tableau Markdown aux colonnes alignées.
 - Les `\` d'échappement (comme `\~`) ne s'affichent plus dans l'éditeur visuel, sauf sur la ligne du curseur.
