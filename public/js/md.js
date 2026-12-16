@@ -4,6 +4,11 @@ import { enc } from './api.js';
 
 const IMG_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 const TAG_RE = /(^|[\s(,;])#([\p{L}\p{N}_][\p{L}\p{N}_\-/]*)/gu;
+const WEB_EXT = /\.html?$/i;
+const MODEL_EXT = /\.(glb|gltf|obj|stl|3mf|ply)$/i;
+// Un nombre pur (#12) ou une couleur (#fff, #4a6fa5) n'est pas un tag ; #cafe (sans chiffre) en reste un.
+// Même règle que le serveur (src/markdown.js) : ni nombre, ni couleur hexadécimale.
+export const isRealTag = (t) => !/^\d+$/.test(t) && !(/^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) && (/\d/.test(t) || /^(.)\1+$/i.test(t)));
 
 export function splitFrontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
@@ -59,7 +64,7 @@ function markedInstance() {
   return _marked;
 }
 
-export function renderMarkdown(text, { path = '', resolve }) {
+export function renderMarkdown(text, { path = '', resolve, allowStyle = false }) {
   const { fm, body } = splitFrontmatter(text);
   let src = outsideCode(body, (part) => part
     .replace(/!\[\[([^\[\]\n|]+?)(?:\|([^\]\n]*))?\]\]/g, (_m, target, size) => {
@@ -67,6 +72,10 @@ export function renderMarkdown(text, { path = '', resolve }) {
       if (r && IMG_EXT.test(r)) {
         const w = size && /^\d+$/.test(size.trim()) ? ` width="${size.trim()}"` : '';
         return `<img src="/files/${enc(r)}" alt="${esc(target)}"${w} loading="lazy">`;
+      }
+      if (r && (WEB_EXT.test(r) || MODEL_EXT.test(r))) {
+        const hgt = size && /^\d+$/.test(size.trim()) ? size.trim() : '';
+        return `\n\n<div class="abm-embed" data-embed="${WEB_EXT.test(r) ? 'web' : 'model'}" data-target="${esc(r)}" data-size="${hgt}"></div>\n\n`;
       }
       if (r) return `<a class="wikilink" data-target="${esc(r)}">${esc(target)}</a>`;
       return `<span class="callout-missing">${esc(target)} (${esc(T('introuvable'))})</span>`;
@@ -80,14 +89,15 @@ export function renderMarkdown(text, { path = '', resolve }) {
         ? `<a class="wikilink" data-target="${esc(r)}">${esc(label)}</a>`
         : `<a class="wikilink missing" data-create="${esc(target)}" title="${esc(T('Cette note n\'existe pas encore : clique pour la créer'))}">${esc(label)}</a>`;
     })
-    .replace(TAG_RE, (_m, pre, tag) => (/^\d+$/.test(tag) ? _m : `${pre}<a class="tag" data-tag="${esc(tag)}">#${esc(tag)}</a>`)));
+    .replace(TAG_RE, (_m, pre, tag) => (!isRealTag(tag) ? _m : `${pre}<a class="tag" data-tag="${esc(tag)}">#${esc(tag)}</a>`)));
 
   const html = markedInstance().parse(src);
   const clean = window.DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
-    ADD_ATTR: ['data-target', 'data-create', 'data-tag', 'data-checked', 'loading'],
+    ADD_ATTR: ['data-target', 'data-create', 'data-tag', 'data-checked', 'data-embed', 'data-size', 'loading'],
     FORBID_TAGS: ['style', 'foreignObject', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed'],
-    FORBID_ATTR: ['style'],
+    // Les diapos acceptent l'attribut style (mise en page libre) : elles sont enfermées dans leur cadre (contain).
+    FORBID_ATTR: allowStyle ? [] : ['style'],
     ALLOW_DATA_ATTR: false,
   });
   // marked produit des cases à cocher : on les remet après le nettoyage, sans attribut dangereux
@@ -112,6 +122,37 @@ export function renderMarkdown(text, { path = '', resolve }) {
     let decoded = h; try { decoded = decodeURIComponent(h.split('#')[0]); } catch { /* garde */ }
     const r = resolve(decoded.replace(/\.md$/i, ''), path);
     if (r) { a.classList.add('wikilink'); a.dataset.target = r; a.removeAttribute('href'); }
+  });
+  // pages web et modèles 3D intégrés : construits ici, après le nettoyage
+  root.querySelectorAll('div.abm-embed[data-embed][data-target]').forEach((div) => {
+    const target = div.dataset.target;
+    const px = Math.min(Math.max(Number(div.dataset.size) || 0, 160), 1600);
+    const fig = document.createElement('figure');
+    fig.className = `embed-${div.dataset.embed}`;
+    const cap = document.createElement('figcaption');
+    const link = document.createElement('a');
+    link.className = 'wikilink';
+    link.dataset.target = target;
+    link.textContent = target.split('/').pop();
+    cap.append(link);
+    if (div.dataset.embed === 'web') {
+      const frame = document.createElement('iframe');
+      frame.className = 'web-preview';
+      frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-forms allow-pointer-lock');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.setAttribute('loading', 'lazy');
+      frame.title = target.split('/').pop();
+      frame.src = `/view/${enc(target)}`;
+      if (div.dataset.size) frame.style.height = `${px}px`;
+      fig.append(frame, cap);
+    } else {
+      const holder = document.createElement('div');
+      holder.className = 'model-embed';
+      if (div.dataset.size) holder.style.height = `${px}px`;
+      fig.append(holder, cap);
+      import('./editors/model.js').then(({ embedModel }) => embedModel(holder, target)).catch(() => {});
+    }
+    div.replaceWith(fig);
   });
   // tâches : marked pose un repère, on le remplace par une vraie case (gérée par l'appli)
   root.querySelectorAll('span.abm-task').forEach((span, i) => {

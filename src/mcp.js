@@ -1,10 +1,10 @@
 // Serveur MCP (Streamable HTTP, sans état) : les agents IA lisent, cherchent, écrivent et ajoutent des images.
+import { VERSION } from './version.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { HttpError } from './errors.js';
 
-const VERSION = '0.3.0';
 
 const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
 const fail = (err) => ({ isError: true, content: [{ type: 'text', text: err instanceof HttpError ? `${err.code}: ${err.message}${err.currentVersion ? ` (version actuelle : ${err.currentVersion})` : ''}` : `Erreur : ${err.message}` }] });
@@ -15,7 +15,7 @@ function wrap(fn) {
   };
 }
 
-export function buildMcpServer(store, principal) {
+export function buildMcpServer(store, principal, { renderer = null } = {}) {
   const canWrite = principal.scope === 'write' || principal.scope === 'admin';
   const author = principal.name || 'agent';
   const server = new McpServer(
@@ -26,8 +26,10 @@ export function buildMcpServer(store, principal) {
         'Avant d\'écrire : cherche (search_notes) si une note existe déjà, et complète-la plutôt que d\'en créer une en double.',
         'Pour modifier une note : lis-la (read_note), puis write_note avec expected_version pour ne pas écraser le travail d\'un autre agent.',
         'Relie les sujets avec des [[liens]] : ils forment la carte des notes. Range tes notes dans des dossiers parlants.',
-        'Les images : upload_image renvoie le Markdown à coller dans la note.',
+        'Les images : upload_image avec insert_into les place directement dans une note, une présentation (paramètre slide) ou un document .html.',
         'Autres fichiers : documents .html, tableurs .csv, code (list_files, read_file, write_file). Présentations : notes .slides.md, une diapo par bloc séparé par ---.',
+        'Pages web : écris une page .html complète (avec ses scripts et styles dedans) via write_file ; l\'appli l\'affiche en direct, isolée. Mets tout dans un seul fichier : les fichiers voisins (css, images) ne sont pas chargés, les ressources https le sont.',
+        'Modèles 3D (.glb, .gltf, .obj, .stl, .3mf, .ply) et autres fichiers binaires (docx, xlsx, pptx, pdf) : upload_file en base64. Pour les montrer dans une note : ![[nom-du-fichier.glb]] ou ![[page.html]].',
         'Au début d\'une tâche, si la note agents/Règles.md existe, lis-la : ce sont les règles de rangement de l\'utilisateur.',
         'Si write_note répond version_conflict, relis la note et refais ta modification. Pour ajouter une entrée, préfère append_to_note.',
         'À la fin d\'un travail utile, ajoute une ligne datée dans agents/Journal de <ton nom>.md (append_to_note).',
@@ -85,7 +87,7 @@ export function buildMcpServer(store, principal) {
 
   server.registerTool('list_files', {
     title: 'Lister les fichiers',
-    description: 'Liste les fichiers qui ne sont pas des notes : documents (.html), tableurs (.csv), code, texte, images, Word/Excel/PowerPoint, PDF. Champ kind : document, sheet, code, text, image, docx, xlsx, pptx, pdf, office, other. Les présentations sont des notes qui finissent par .slides.md.',
+    description: 'Liste les fichiers qui ne sont pas des notes : documents (.html), tableurs (.csv), code, texte, images, Word/Excel/PowerPoint, PDF. Champ kind : document (pages .html), sheet, code, text, image, model (3D), docx, xlsx, pptx, pdf, office, other. Les présentations sont des notes qui finissent par .slides.md.',
     inputSchema: { kind: z.string().optional(), folder: z.string().optional() },
     annotations: ro,
   }, wrap(async ({ kind, folder }) => json({ files: await store.listFiles({ kind: kind || null, folder: folder ?? null }) })));
@@ -96,6 +98,27 @@ export function buildMcpServer(store, principal) {
     inputSchema: { path: z.string().min(1) },
     annotations: ro,
   }, wrap(async ({ path }) => json(await store.readText(path))));
+
+  server.registerTool('screenshot', {
+    title: 'Voir le rendu (capture d\'écran)',
+    description: 'Prend une capture d\'écran PNG du rendu d\'une note, d\'une présentation (une diapo avec slide, ou toutes à la suite), d\'un document .html, d\'un tableur, d\'un modèle 3D… pour vérifier à quoi ça ressemble après l\'avoir écrit. Nécessite le service facultatif « rendu » (navigateur sans écran) ; sinon, l\'erreur explique comment l\'activer.',
+    inputSchema: {
+      path: z.string().min(1).describe('ex : cours/oral.slides.md, documents/rapport.html, notes/idee.md'),
+      slide: z.number().int().min(1).optional().describe('Présentation : numéro de la diapo (1 = la première). Sans lui, toutes les diapos visibles à la suite'),
+      device: z.enum(['ordinateur', 'tablette', 'telephone']).optional().describe('Largeur d\'écran simulée (par défaut : ordinateur, 1280 px)'),
+      width: z.number().int().min(320).max(2560).optional().describe('Largeur en pixels (remplace device)'),
+      full_page: z.boolean().optional().describe('Toute la hauteur de la page (par défaut : oui). Non : seulement le premier écran'),
+      theme: z.enum(['obsidian', 'paul', 'basique', 'oled', 'github', 'galet']).optional(),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap(async ({ path, slide, device, width, full_page, theme }) => {
+    if (!renderer) throw new HttpError(503, 'render_unavailable', 'Captures d\'écran indisponibles.');
+    const shot = await renderer.screenshot({ path, slide, device, width, fullPage: full_page !== false, theme });
+    return { content: [
+      { type: 'image', data: shot.png.toString('base64'), mimeType: 'image/png' },
+      { type: 'text', text: `Rendu de ${path}${slide ? ` (diapo ${slide})` : ''} : ${shot.width}×${shot.height} px.` },
+    ] };
+  }));
 
   if (!canWrite) return server;
 
@@ -134,20 +157,26 @@ export function buildMcpServer(store, principal) {
 
   server.registerTool('upload_image', {
     title: 'Ajouter une image',
-    description: 'Enregistre une image (png, jpg, gif, webp, avif, svg) encodée en base64 dans le dossier des pièces jointes et renvoie le Markdown à insérer dans la note (champ "markdown"). Passe note_path pour un lien relatif correct.',
+    description: 'Enregistre une image (png, jpg, gif, webp, avif, svg) encodée en base64 dans le dossier des pièces jointes. Avec insert_into, la place directement dans une note, une présentation (.slides.md, à la diapo « slide », avant les notes de l\'orateur) ou un document .html. Sinon, renvoie le Markdown (champ "markdown") et le HTML (champ "html") à coller toi-même.',
     inputSchema: {
       filename: z.string().min(1).describe('ex : schema-reseau.png'),
       data_base64: z.string().min(1).describe('Contenu de l\'image en base64 (sans préfixe data:)'),
       mime_type: z.string().optional(),
-      note_path: z.string().optional().describe('Note où l\'image sera insérée'),
-      append_to_note: z.boolean().optional().describe('Si vrai, ajoute directement l\'image à la fin de note_path'),
+      insert_into: z.string().optional().describe('Note .md, présentation .slides.md ou document .html où placer l\'image'),
+      slide: z.number().int().min(1).optional().describe('Présentation : numéro de la diapo (1 = la première). Par défaut, la dernière'),
+      caption: z.string().max(300).optional().describe('Texte de remplacement / légende de l\'image'),
+      note_path: z.string().optional().describe('Note pour calculer un lien relatif (si tu colles le Markdown toi-même)'),
+      append_to_note: z.boolean().optional().describe('Ancien réglage : ajoute l\'image à la fin de note_path (préfère insert_into)'),
     },
     annotations: { destructiveHint: false, openWorldHint: false },
-  }, wrap(async ({ filename, data_base64, mime_type, note_path, append_to_note }) => {
+  }, wrap(async ({ filename, data_base64, mime_type, insert_into, slide, caption, note_path, append_to_note }) => {
     const b64 = data_base64.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
     const data = Buffer.from(b64, 'base64');
-    const img = await store.saveImage({ filename, data, mimeType: mime_type, notePath: note_path, author });
-    if (append_to_note && note_path) await store.append(note_path, img.markdown, { author });
+    const target = insert_into || (append_to_note && note_path ? note_path : null);
+    const forNote = note_path || (target && !/\.html?$/i.test(target) ? target : null);
+    const img = await store.saveImage({ filename, data, mimeType: mime_type, notePath: forNote, author });
+    img.html = `<img src="${img.url}" alt="">`;
+    if (target) img.inserted = await store.insertImage(img, target, { slide, caption, author });
     return json(img);
   }));
 
@@ -165,9 +194,9 @@ export function buildMcpServer(store, principal) {
 
   server.registerTool('upload_file', {
     title: 'Déposer un fichier',
-    description: 'Dépose un fichier encodé en base64 (docx, xlsx, pptx, pdf, csv…) dans la base. Ne remplace jamais un fichier existant : ajoute (2), (3)… au nom.',
+    description: 'Dépose un fichier encodé en base64 dans la base : Word/Excel/PowerPoint, PDF, modèles 3D (glb, gltf, obj, stl, 3mf, ply)… Ne remplace jamais un fichier existant : ajoute (2), (3)… au nom. Pour l\'afficher dans une note : ![[nom-du-fichier]].',
     inputSchema: {
-      path: z.string().min(1).describe('ex : documents/rapport.docx'),
+      path: z.string().min(1).describe('ex : documents/rapport.docx, 3d/support-camera.stl'),
       data_base64: z.string().min(1),
     },
     annotations: { destructiveHint: false, openWorldHint: false },
@@ -180,13 +209,13 @@ export function buildMcpServer(store, principal) {
 }
 
 // Gestionnaire Express : un serveur MCP neuf par requête (mode sans état, idéal derrière Cloudflare).
-export function mcpHandler(store) {
+export function mcpHandler(store, opts = {}) {
   return async (req, res) => {
     if (req.method !== 'POST') {
       res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', error: { code: -32000, message: 'Méthode non autorisée : ce serveur MCP est sans état (POST uniquement).' }, id: null });
       return;
     }
-    const server = buildMcpServer(store, req.principal);
+    const server = buildMcpServer(store, req.principal, opts);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
     try {

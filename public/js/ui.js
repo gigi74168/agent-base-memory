@@ -1,5 +1,5 @@
 // Petits outils d'interface partagés (sans framework).
-import { LOCALE } from './i18n.js';
+import { LOCALE, T } from './i18n.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const ICONS = '/vendor/papicons.svg';
 export function ico(name, cls = '') {
@@ -50,4 +50,23 @@ export function toast(text, { err = false, ms = 2600 } = {}) {
 export function downloadBlob(name, blob) {
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Champ mot de passe avec le petit œil pour l'afficher ou le cacher.
+export function passwordField(input) {
+  const btn = h('button', { class: 'pw-eye', type: 'button', 'aria-pressed': 'false' });
+  const sync = () => {
+    const shown = input.type === 'text';
+    const label = shown ? T('Cacher le mot de passe') : T('Afficher le mot de passe');
+    btn.replaceChildren(ico(shown ? 'eye-off' : 'eye'));
+    btn.title = label; btn.setAttribute('aria-label', label); btn.setAttribute('aria-pressed', String(shown));
+  };
+  // pointerdown sans perdre le focus : le clavier reste ouvert sur mobile.
+  btn.addEventListener('pointerdown', (e) => e.preventDefault());
+  btn.addEventListener('click', () => { input.type = input.type === 'password' ? 'text' : 'password'; sync(); input.focus({ preventScroll: true }); });
+  // Toujours recaché à l'envoi du formulaire, pour que le navigateur l'enregistre comme mot de passe.
+  // (le champ n'est dans son formulaire qu'après l'affichage, d'où le délai)
+  queueMicrotask(() => input.form?.addEventListener('submit', () => { input.type = 'password'; sync(); }));
+  sync();
+  return h('div', { class: 'pw-wrap' }, input, btn);
 }

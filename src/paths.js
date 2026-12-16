@@ -12,6 +12,16 @@ export const IMAGE_TYPES = {
   '.avif': 'image/avif',
   '.svg': 'image/svg+xml',
 };
+// Modèles 3D : aperçu dans l'appli (glTF, OBJ, STL des imprimantes 3D, 3MF, PLY).
+export const MODEL_TYPES = {
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.obj': 'model/obj',
+  '.mtl': 'model/mtl',
+  '.stl': 'model/stl',
+  '.3mf': 'model/3mf',
+  '.ply': 'application/octet-stream',
+};
 export const MIME_TO_EXT = {
   'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif',
   'image/webp': '.webp', 'image/avif': '.avif', 'image/svg+xml': '.svg',
@@ -74,6 +84,7 @@ export const KIND_BY_EXT = {
   docx: 'docx', xlsx: 'xlsx', pptx: 'pptx', pdf: 'pdf', odt: 'office', ods: 'office', odp: 'office', doc: 'office', xls: 'office', ppt: 'office',
   ...Object.fromEntries(CODE_EXT.map((e) => [e, 'code'])),
   ...Object.fromEntries(Object.keys(IMAGE_TYPES).map((e) => [e.slice(1), 'image'])),
+  ...Object.fromEntries(Object.keys(MODEL_TYPES).filter((e) => e !== '.mtl').map((e) => [e.slice(1), 'model'])),
 };
 // Fichiers sans extension reconnus par leur nom
 const KIND_BY_NAME = { dockerfile: 'code', makefile: 'code', 'docker-compose.yml': 'code' };

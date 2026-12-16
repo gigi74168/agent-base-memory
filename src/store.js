@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { analyzeNote } from './markdown.js';
 import {
   NOTE_EXT, IMAGE_TYPES, MIME_TO_EXT, cleanRelPath, notePath, resolveInside, baseName, dirName, slugifyFilename,
-  fileKind, TEXT_KINDS, OFFICE_TYPES, textMime,
+  fileKind, TEXT_KINDS, OFFICE_TYPES, MODEL_TYPES, textMime,
 } from './paths.js';
 import { badRequest, notFound, conflict } from './errors.js';
 
@@ -550,6 +550,46 @@ export class NoteStore {
     });
   }
 
+  // Place une image déjà enregistrée dans une note, une présentation (.slides.md, diapo n° slide)
+  // ou un document .html. Relit puis réécrit avec la version lue : rien n'est écrasé en route.
+  async insertImage(img, target, { slide = null, caption = '', author = 'web' } = {}) {
+    const ext = path.extname(String(target)).toLowerCase();
+    const alt = String(caption || img.path.split('/').pop().replace(/\.[^.]+$/, '')).replace(/[\[\]\n]/g, ' ').trim();
+    if (ext === '.html' || ext === '.htm') {
+      const doc = await this.readText(target);
+      const esc = (t) => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const tag = `<figure><img src="${img.url}" alt="${esc(alt)}">${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
+      const content = /<\/body\s*>/i.test(doc.content) ? doc.content.replace(/(\s*)<\/body\s*>/i, `\n${tag}$1</body>`) : `${doc.content.replace(/\s*$/, '')}\n${tag}\n`;
+      const out = await this.writeText(doc.path, content, { expectedVersion: doc.version, author });
+      return { target: doc.path, html: tag, version: out.version };
+    }
+    const note = await this.get(target);
+    const fromDir = dirName(note.path);
+    const link = relPosix(fromDir, img.path).split('/').map(encodeURIComponent).join('/');
+    const md = `![${alt}](${link})`;
+    let content;
+    let where = 'fin';
+    if (/\.slides\.md$/i.test(note.path)) {
+      const text = note.content.replace(/\r/g, '');
+      const fmMatch = text.match(/^---\n[\s\S]*?\n---\n/);
+      const fm = fmMatch ? fmMatch[0] : '';
+      const parts = `\n${text.slice(fm.length)}\n`.split(/\n[ \t]*-{3,}[ \t]*\n/).map((x) => x.replace(/^\n+|\n+$/g, ''));
+      if (parts.length > 1 && parts[0] === '' && !fm) parts.shift();
+      const n = slide == null ? parts.length : Number(slide);
+      if (!Number.isInteger(n) || n < 1 || n > parts.length) throw badRequest(`Diapo ${slide} introuvable : la présentation en a ${parts.length}.`, 'bad_slide');
+      // avant les notes de l'orateur (« Note : … ») s'il y en a
+      const cur = parts[n - 1];
+      const m = cur.match(/(^|\n)[ \t]*(?:Notes?|Note de l['’]orateur|Speaker notes?)[ \t]*:/i);
+      parts[n - 1] = m ? `${cur.slice(0, m.index).replace(/\s*$/, '')}\n\n${md}\n\n${cur.slice(m.index).replace(/^\n+/, '')}` : `${cur.replace(/\s*$/, '')}${cur.trim() ? '\n\n' : ''}${md}`;
+      content = `${fm ? `${fm}\n` : ''}${parts.map((x) => x.trim()).join('\n\n---\n\n')}\n`;
+      where = `diapo ${n}`;
+    } else {
+      content = `${note.content.replace(/\s*$/, '')}\n\n${md}\n`;
+    }
+    const out = await this.write(note.path, content, { expectedVersion: note.version, author });
+    return { target: note.path, markdown: md, where, version: out.version };
+  }
+
   async readFile(input) {
     const rel = cleanRelPath(input);
     const ext = path.extname(rel).toLowerCase();
@@ -557,7 +597,7 @@ export class NoteStore {
     const st = await fs.stat(abs).catch(() => null);
     if (!st || !st.isFile()) throw notFound('Fichier introuvable', 'file_not_found');
     const kind = fileKind(rel);
-    const type = IMAGE_TYPES[ext] || OFFICE_TYPES[ext] || (ext === NOTE_EXT ? 'text/markdown; charset=utf-8' : TEXT_KINDS.has(kind) ? textMime(kind, ext) : 'application/octet-stream');
+    const type = IMAGE_TYPES[ext] || OFFICE_TYPES[ext] || MODEL_TYPES[ext] || (ext === NOTE_EXT ? 'text/markdown; charset=utf-8' : TEXT_KINDS.has(kind) ? textMime(kind, ext) : 'application/octet-stream');
     return { abs, type, size: st.size, mtime: st.mtime };
   }
 
@@ -633,6 +673,8 @@ export class NoteStore {
       throw badRequest('Ce fichier n\'est pas un document Office valide', 'unsupported_type');
     }
     if (kind === 'pdf' && data.slice(0, 5).toString('latin1') !== '%PDF-') throw badRequest('Ce fichier n\'est pas un PDF valide', 'unsupported_type');
+    if (/\.glb$/i.test(p) && data.slice(0, 4).toString('latin1') !== 'glTF') throw badRequest('Ce fichier n\'est pas un modèle .glb valide', 'unsupported_type');
+    if (/\.3mf$/i.test(p) && !(data[0] === 0x50 && data[1] === 0x4b)) throw badRequest('Ce fichier n\'est pas un modèle .3mf valide', 'unsupported_type');
     return this.withLock(async () => {
       let abs = resolveInside(this.root, p);
       if (!overwrite) {

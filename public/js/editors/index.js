@@ -1,13 +1,18 @@
 // Ouvre un fichier dans le bon éditeur. Les fichiers texte (document, tableur, code, txt) s'enregistrent seuls.
 import { T } from '../i18n.js';
 import { h, ico, isMobile, LS } from '../ui.js';
-import { files } from '../api.js';
+import { files, enc } from '../api.js';
 import { AutoSaver, conflictBanner, TEXT_KINDS } from './common.js';
 
 // mount : élément qui reçoit l'éditeur. setState(texte, classe) : indicateur « Enregistré ».
 // opts : { prompt, onCopy, size } — prompt ouvre une petite fenêtre (lien), onCopy crée une copie modifiable.
 export async function openFileView(mount, { path, kind, size, setState, prompt, onCopy, data }) {
   mount.replaceChildren(h('div', { class: 'editor-loading' }, h('span', { class: 'spinner' }), T('Ouverture…')));
+  if (kind === 'model') {
+    const { modelView } = await import('./model.js');
+    const v = await modelView(mount, { path, size });
+    return { saver: null, toolbar: v.toolbar, destroy() { v.destroy(); }, refresh() {} };
+  }
   if (!TEXT_KINDS.has(kind)) {
     const { officeView } = await import('./office.js');
     await officeView(mount, { path, kind, size, onCopy });
@@ -38,9 +43,16 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
     if (kind === 'sheet') {
       const { sheetEditor } = await import('./sheet.js');
       editor = sheetEditor(host, { path, content, onChange });
+    } else if (kind === 'document' && mode == null) {
+      // une vraie page web (scripts, styles…) s'ouvre en aperçu ; un document simple en mise en page
+      const { hasActiveContent } = await import('./doc.js');
+      mode = hasActiveContent(content) ? 'web' : 'doc';
+      syncModes();
+      return build();
+    } else if (kind === 'document' && mode === 'web') {
+      editor = webPreview(host, path, () => saver.version);
     } else if (kind === 'document' && mode !== 'code') {
-      const { docEditor, hasActiveContent } = await import('./doc.js');
-      if (mode == null && hasActiveContent(content)) { mode = 'code'; return build(); }
+      const { docEditor } = await import('./doc.js');
       editor = docEditor(host, { path, content, onChange, prompt });
     } else {
       const { codeEditor } = await import('./code.js');
@@ -50,16 +62,28 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
   }
 
   const bar = [];
+  const modeBtns = {};
+  let openTab = null;
+  function syncModes() {
+    for (const [m, b] of Object.entries(modeBtns)) { b.classList.toggle('on', m === mode); b.setAttribute('aria-pressed', String(m === mode)); }
+    if (openTab) openTab.hidden = mode !== 'web';
+  }
   if (kind === 'document') {
-    const label = () => (mode === 'code' ? T('Mise en page') : T('Code HTML'));
-    const btn = h('button', { class: 'btn ghost small mode-switch', type: 'button', title: T('Changer de mode'), onclick: async () => {
-      await saver.flush();
-      mode = mode === 'code' ? 'doc' : 'code';
-      LS.set(`abm-docmode:${path}`, mode);
-      btn.lastChild.textContent = label();
-      await build();
-    } }, ico(mode === 'code' ? 'pen' : 'code', 'ic-s'), h('span', { text: label() }));
-    bar.push(btn);
+    const group = h('div', { class: 'mode-group', role: 'group', 'aria-label': T('Changer de mode') });
+    for (const [m, icon, label] of [['web', 'eye', T('Aperçu')], ['doc', 'pen', T('Mise en page')], ['code', 'code', T('Code HTML')]]) {
+      modeBtns[m] = h('button', { class: 'btn ghost small mode-switch', type: 'button', 'data-mode': m, title: label, 'aria-label': label, onclick: async () => {
+        if (mode === m) return;
+        await saver.flush();
+        mode = m;
+        LS.set(`abm-docmode:${path}`, mode);
+        syncModes();
+        await build();
+      } }, ico(icon, 'ic-s'), h('span', { text: label }));
+      group.append(modeBtns[m]);
+    }
+    openTab = h('a', { class: 'btn ghost small', href: `/view/${enc(path)}`, target: '_blank', rel: 'noopener', title: T('Ouvrir la page dans un nouvel onglet'), 'aria-label': T('Ouvrir la page dans un nouvel onglet') }, ico('external-link', 'ic-s'), h('span', { text: T('Onglet') }));
+    bar.push(group, openTab);
+    syncModes();
   }
   mount.replaceChildren(host);
   await build();
@@ -81,4 +105,18 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
     },
     async destroy() { await saver.flush().catch(() => {}); editor?.destroy?.(); },
   };
+}
+
+// Aperçu en direct d'une page .html : elle tourne isolée (bac à sable, origine à part),
+// sans accès à tes notes ni à ta session. Les scripts et polices https marchent.
+export function webPreview(host, path, version = () => '') {
+  const frame = h('iframe', {
+    class: 'web-preview', title: T('Aperçu de la page'),
+    sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-forms allow-pointer-lock',
+    referrerpolicy: 'no-referrer', loading: 'lazy',
+  });
+  const load = () => { frame.src = `/view/${enc(path)}?v=${encodeURIComponent(version() || Date.now())}`; };
+  load();
+  host.append(h('div', { class: 'web-preview-wrap' }, frame));
+  return { setContent: load, destroy() { frame.remove(); }, focus() {} };
 }

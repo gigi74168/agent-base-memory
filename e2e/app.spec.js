@@ -170,4 +170,19 @@ test('mobile : barre du bas, tiroir des fichiers et zones tactiles', async ({ pa
   await expect(page).toHaveURL(/Projet%20Grafana/);
   await expect(drawer).not.toBeInViewport();
   await noHorizontalScroll(page);
+  // l'accueil est toujours à un toucher, sans recharger
+  await page.evaluate(() => { window.__pasRecharge = true; });
+  await nav.locator('[data-nav="home"]').tap();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('.home-hero')).toBeVisible();
+  await expect(nav.locator('[data-nav="home"]')).toHaveClass(/on/);
+  // les réglages : en haut à droite de l'accueil
+  await page.locator('.topbar [data-nav="settings"]').tap();
+  await expect(page).toHaveURL(/\/settings$/);
+  expect(await page.evaluate(() => window.__pasRecharge), 'aucun rechargement de page').toBe(true);
+  // un dossier du fil d'Ariane ouvre les fichiers à cet endroit
+  await page.goto('/note/projets/Projet%20Grafana.md');
+  await page.locator('.crumbs .crumb-dir', { hasText: 'projets' }).tap();
+  await expect(drawer).toBeInViewport();
+  await expect(page.locator('.sidebar.left .tree-item', { hasText: 'Projet Grafana' })).toBeVisible();
 });

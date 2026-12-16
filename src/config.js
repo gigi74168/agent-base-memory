@@ -23,5 +23,10 @@ export function loadConfig(env = process.env) {
     // Autorise le jeton dans l'URL du MCP (/mcp/<jeton>) pour les clients qui ne savent pas envoyer d'en-tête
     mcpTokenInUrl: bool(env.MCP_TOKEN_IN_URL, true),
     logLevel: env.LOG_LEVEL || 'info',
+    // Cherche toutes les 6 h si une nouvelle version est sortie (affiche un bandeau dans l'appli)
+    updateCheck: bool(env.UPDATE_CHECK, true),
+    updateUrl: env.UPDATE_URL || null,
+    renderUrl: env.RENDER_URL || null,
+    renderAppUrl: env.RENDER_APP_URL || (env.RENDER_URL ? `http://memory:${int(env.PORT, 3000)}` : null),
   };
 }

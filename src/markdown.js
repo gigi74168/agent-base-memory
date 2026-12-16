@@ -54,6 +54,16 @@ export function extractMarkdownLinks(body) {
   return out;
 }
 
+// Un nombre pur (#12) ou une couleur (#fff, #4a6fa5, #4a6fa5cc) n'est pas un tag.
+// Un mot en lettres a-f sans chiffre (#cafe, #bad) reste un tag.
+// Un « tag » qui n'est qu'un nombre (#12) ou une couleur (#4a6fa5, #fff, #000000) n'en est pas un.
+// Un mot fait de lettres a-f (#cafe, #facade) reste un tag, sauf une seule lettre répétée (#fff, #aaaaaa).
+export function isRealTag(t) {
+  if (/^\d+$/.test(t)) return false;
+  if (/^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) && (/\d/.test(t) || /^(.)\1+$/i.test(t))) return false;
+  return true;
+}
+
 function normalizeTag(t) {
   return String(t).trim().replace(/^#/, '');
 }
@@ -65,8 +75,7 @@ export function extractTags(data, body) {
   if (Array.isArray(fm)) for (const t of fm) if (t != null && normalizeTag(t)) tags.add(normalizeTag(t));
   const text = stripCode(body).replace(/^#{1,6}\s.*$/gm, (line) => line.replace(/^#{1,6}\s/, ''));
   for (const m of text.matchAll(TAG_RE)) {
-    // ignore les ancres de couleur type #fff et les nombres purs
-    if (/^\d+$/.test(m[2])) continue;
+    if (!isRealTag(m[2])) continue;
     tags.add(m[2]);
   }
   return [...tags].sort((a, b) => a.localeCompare(b, 'fr'));

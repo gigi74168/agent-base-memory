@@ -7,8 +7,8 @@ import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 
 // ---------- petits outils ----------
-import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob } from './ui.js';
-import { popover } from './editors/common.js';
+import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
+import { popover, contextMenu } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
 const isSlides = (p) => /\.slides\.md$/i.test(p);
 const displayName = (p) => p.split('/').pop().replace(/\.slides\.md$/i, '').replace(/\.md$/i, '');
@@ -83,6 +83,8 @@ async function route() {
 
 // ---------- démarrage ----------
 async function boot() {
+  // page de rendu pour les captures d'écran des agents : seulement le contenu
+  if (location.pathname === '/render') return (await import('./render.js')).renderPage();
   setTheme(document.documentElement.dataset.theme || 'obsidian');
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
@@ -116,13 +118,17 @@ function renderLogin() {
   const passIn = h('input', { class: 'input', id: 'password', name: 'password', type: 'password', required: true, autocomplete: 'current-password' });
   const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
   const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, T('Se connecter'));
+  // « Rester connecté » : cochée par défaut, sauf si on l'a décochée la dernière fois sur cet appareil.
+  const remember = h('input', { type: 'checkbox', id: 'remember', name: 'remember' });
+  remember.checked = localStorage.getItem('abm.remember') !== '0';
   const form = authShell(
     h('h1', { text: T('Ta mémoire') }),
     h('p', { class: 'sub', text: T('Connecte-toi pour retrouver tes notes.') }),
     err,
     h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
-    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe') }), passIn),
+    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe') }), passwordField(passIn)),
     h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), code),
+    h('label', { class: 'remember-row', for: 'remember' }, remember, h('span', { text: T('Rester connecté') })),
     btn,
   );
   userIn.focus();
@@ -130,7 +136,8 @@ function renderLogin() {
     e.preventDefault();
     btn.disabled = true;
     try {
-      await api('POST', '/api/auth/login', { body: { username: userIn.value.trim(), password: passIn.value, code: code.value.trim() } });
+      await api('POST', '/api/auth/login', { body: { username: userIn.value.trim(), password: passIn.value, code: code.value.trim(), remember: remember.checked } });
+      try { localStorage.setItem('abm.remember', remember.checked ? '1' : '0'); } catch {}
       // Connexion demandée par un client MCP (OAuth) : on retourne sur sa page de validation.
       const next = new URLSearchParams(location.search).get('next');
       if (next && /^\/oauth\/authorize\?/.test(next)) { location.replace(next); return; }
@@ -147,6 +154,7 @@ async function startApp() {
     h('div', { class: 'side-head' }, h('h2', { text: T('Fichiers') }),
       iconBtn('plus', T('Nouveau…'), (e) => newMenu(e.currentTarget), { 'data-tour': 'new' }),
       iconBtn('upload', T('Importer des fichiers'), () => importFiles()),
+      iconBtn('gears', T('Réglages'), () => { closeDrawers(); go('/settings'); }, { class: 'icon-btn only-mobile' }),
       iconBtn('cross', T('Fermer'), () => closeDrawers(), { class: 'icon-btn only-mobile' })),
     h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })));
   const right = h('aside', { class: 'sidebar right', 'aria-label': T('Liens') },
@@ -162,23 +170,57 @@ async function startApp() {
     h('div', { class: 'spacer' }),
     iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
     iconBtn('gears', T('Réglages'), () => go('/settings'), { 'data-nav': 'settings', 'data-tour': 'settings' }));
+  // Téléphone : l'accueil est toujours à un toucher ; les réglages sont en haut à droite de l'accueil et dans le tiroir des fichiers.
   const nav = h('nav', { class: 'bottom-nav', 'aria-label': T('Navigation') },
-    navBtn('folder', T('Fichiers'), () => openLeft(), 'files'),
-    navBtn('search', T('Chercher'), () => go('/search'), 'search'),
+    navBtn('home', T('Accueil'), () => { closeDrawers(); go('/'); }, 'home'),
+    navBtn('folder', T('Fichiers'), () => (els.app.classList.contains('left-open') ? closeDrawers() : openLeft()), 'files'),
     h('button', { class: 'new', type: 'button', 'aria-label': T('Nouveau'), 'data-tour': 'new', onclick: (e) => newMenu(e.currentTarget) }, h('span', { class: 'bubble' }, ico('plus')), T('Nouvelle')),
-    navBtn('compass', T('Graphe'), () => go('/graph'), 'graph'),
-    navBtn('gears', T('Réglages'), () => go('/settings'), 'settings'));
+    navBtn('search', T('Chercher'), () => go('/search'), 'search'),
+    navBtn('compass', T('Graphe'), () => go('/graph'), 'graph'));
   const scrim = h('div', { class: 'scrim', onclick: () => closeDrawers() });
   const app = h('div', { class: `app${LS.get('abm-left-closed', false) ? ' left-closed' : ''}`, id: 'app' }, ribbon, left, main, right, nav, scrim);
   $('#root').replaceChildren(app);
   els = { app, main, right: $('#right-body'), tree: $('#tree'), nav };
   installSwipe(app);
+  installContextMenus();
   try { await loadIndex(); } catch (e) { return handleAuthError(e); }
   const st = await api('GET', '/api/v1/status').catch(() => null);
   state.revision = st?.revision ?? null;
   clearInterval(state.poll);
   state.poll = setInterval(pollStatus, 5000);
   route();
+  checkUpdate();
+  clearInterval(state.updPoll);
+  state.updPoll = setInterval(checkUpdate, 3 * 3600000);
+}
+
+// ---------- mise à jour disponible ----------
+async function checkUpdate() {
+  const v = await api('GET', '/api/v1/version').catch(() => null);
+  state.version = v;
+  if (v?.updateAvailable) showUpdateBanner(v);
+}
+function showUpdateBanner(v) {
+  if (LS.get('abm-update-dismissed', '') === v.latest || document.querySelector('.update-banner')) return;
+  const bar = h('div', { class: 'update-banner', role: 'status' },
+    ico('sparkles', 'ic-s'),
+    h('span', { class: 'txt', text: T('La version {v} est disponible.', { v: v.latest }) }),
+    h('button', { class: 'btn primary small', type: 'button', onclick: () => updateModal(v) }, T('Voir')),
+    iconBtn('cross', T('Plus tard'), () => { LS.set('abm-update-dismissed', v.latest); bar.remove(); }));
+  document.body.append(bar);
+}
+function updateModal(v) {
+  const cmd = 'docker compose pull && docker compose up -d';
+  modal(T('Mise à jour disponible'), (close) => [
+    h('p', { text: T('Tu as la version {cur}, la {v} est sortie.', { cur: v.version, v: v.latest }) }),
+    h('p', { text: T('Dans le dossier de ton docker-compose.yml, lance :') }),
+    h('div', { class: 'cmd-box' }, h('code', { text: cmd }),
+      iconBtn('copy', T('Copier'), () => { navigator.clipboard?.writeText(cmd); toast(T('Commande copiée')); })),
+    h('p', { class: 'muted', text: T('Sur un NAS (UGREEN, ZimaOS, Portainer…) : recrée le conteneur en retéléchargeant l’image. Tes notes ne bougent pas, elles sont dans ton dossier de données.') }),
+    h('div', { class: 'actions' },
+      h('a', { class: 'btn ghost', href: v.changelog, target: '_blank', rel: 'noopener' }, ico('external-link'), T('Nouveautés')),
+      h('button', { class: 'btn primary', type: 'button', onclick: close }, T('OK'))),
+  ]);
 }
 function navBtn(icon, label, onclick, key) {
   return h('button', { type: 'button', 'data-nav': key, 'data-tour': key, onclick }, ico(icon), label);
@@ -276,7 +318,7 @@ function renderTree() {
       if (d.name === 'attachments' && !d.dirs.size && d.notes.every((x) => x.kind === 'image')) continue;
       const open = state.openFolders.has(d.path);
       const kids = h('div', { class: `tree-children${open ? '' : ' closed'}` }, h('ul', { class: 'tree', role: 'group' }, make(d)));
-      const btn = h('button', { class: `tree-item${open ? ' open' : ''}`, type: 'button', role: 'treeitem', 'aria-expanded': String(open), title: d.path },
+      const btn = h('button', { class: `tree-item${open ? ' open' : ''}`, type: 'button', role: 'treeitem', 'aria-expanded': String(open), title: d.path, 'data-ctx-folder': d.path },
         ico('chevron-right', 'ic-s chev'), ico('folder', 'ic-s'), h('span', { text: d.name }));
       btn.addEventListener('click', () => {
         const nowOpen = !state.openFolders.has(d.path);
@@ -285,12 +327,11 @@ function renderTree() {
         btn.classList.toggle('open', nowOpen); btn.setAttribute('aria-expanded', String(nowOpen));
         kids.classList.toggle('closed', !nowOpen);
       });
-      btn.addEventListener('contextmenu', (e) => { e.preventDefault(); newNoteModal(d.path); });
       items.push(h('li', {}, btn, kids));
     }
     for (const n of node.notes.sort((a, b) => a.name.localeCompare(b.name, LANG))) {
       const k = n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note');
-      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-kind': k, title: n.path, onclick: () => openPath(n.path) },
+      const b = h('button', { class: `tree-item${n.path === activePath ? ' active' : ''}${n.isFile ? ' is-file' : ''}`, type: 'button', role: 'treeitem', 'data-path': n.path, 'data-ctx-path': n.path, 'data-kind': k, title: n.path, onclick: () => openPath(n.path) },
         ico(KINDS[k]?.icon || 'paper', 'ic-s'), h('span', { text: n.isFile ? n.name : displayName(n.path) }));
       items.push(h('li', {}, b));
     }
@@ -315,6 +356,18 @@ function topbar(...kids) {
   return h('header', { class: 'topbar' },
     iconBtn('menu', T('Fichiers'), () => toggleLeft(), { class: 'icon-btn' }), ...kids);
 }
+// Un dossier du fil d'Ariane : un toucher ouvre les fichiers sur ce dossier.
+function crumbFolder(dir, label) {
+  return h('button', { class: 'crumb-dir', type: 'button', 'data-ctx-folder': dir, title: T('Voir le dossier {name}', { name: label }), onclick: () => revealFolder(dir) }, label);
+}
+function revealFolder(dir) {
+  let acc = '';
+  for (const part of dir.split('/')) { acc = acc ? `${acc}/${part}` : part; state.openFolders.add(acc); }
+  LS.set('abm-open', [...state.openFolders]);
+  renderTree();
+  if (isMobile()) openLeft(); else els.app.classList.remove('left-closed');
+  requestAnimationFrame(() => els.tree?.querySelector(`[data-ctx-folder="${CSS.escape(dir)}"]`)?.scrollIntoView({ block: 'center' }));
+}
 function setView(...nodes) {
   if (state.graph) { state.graph._destructor?.(); state.graph = null; }
   els.main.replaceChildren(...nodes);
@@ -334,7 +387,7 @@ function showHome() {
     h('div', { class: 'search-box', style: { marginBottom: '22px' } }, ico('search'),
       h('input', { class: 'input', placeholder: T('Rechercher dans les notes…'), type: 'search', onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) go(`/search?q=${encodeURIComponent(e.target.value.trim())}`); } })),
     recent.length ? h('h3', { text: T('Modifiées récemment') }) : h('div', { class: 'empty' }, T('Commence par créer une note, ou demande à un agent d\'en écrire une.')),
-    h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', onclick: () => openPath(n.path) },
+    h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', 'data-ctx-path': n.path, onclick: () => openPath(n.path) },
       h('b', {}, ico(KINDS[n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note')]?.icon || 'paper', 'ic-s'), ` ${n.title}`), h('div', { class: 'path', text: `${n.folder || T('racine')} · ${fmtDate(n.mtime)}` })))),
     state.tags.length ? h('h3', { text: T('Tags') }) : null,
     state.tags.length ? h('div', { class: 'chips', style: { padding: 0 } }, state.tags.slice(0, 40).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag} · ${t.count}`))) : null,
@@ -342,7 +395,8 @@ function showHome() {
       h('button', { class: 'btn primary', onclick: () => newNoteModal() }, ico('plus'), T('Nouvelle note')),
       ...['document', 'sheet', 'slides', 'code'].map((k) => h('button', { class: 'btn', onclick: () => newFileModal(k) }, ico(KINDS[k].icon, 'ic-s'), KINDS[k].label)),
       h('button', { class: 'btn ghost', onclick: () => importFiles() }, ico('upload', 'ic-s'), T('Importer'))));
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Accueil') }))), h('div', { class: 'view' }, body));
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Accueil') })),
+    iconBtn('gears', T('Réglages'), () => go('/settings'), { class: 'icon-btn only-mobile', 'data-nav': 'settings' })), h('div', { class: 'view' }, body));
 }
 
 // ---------- note ----------
@@ -373,7 +427,7 @@ function renderNoteShell() {
   const parts = c.path.split('/');
   parts.forEach((part, i) => {
     if (i) crumbs.append(ico('chevron-right', 'ic-s'));
-    crumbs.append(i === parts.length - 1 ? h('b', { text: displayName(part) }) : h('span', { text: part }));
+    crumbs.append(i === parts.length - 1 ? h('b', { text: displayName(part), 'data-ctx-path': c.path }) : crumbFolder(parts.slice(0, i + 1).join('/'), part));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const modeBtn = iconBtn(c.mode === 'edit' ? 'eye' : 'pen', c.mode === 'edit' ? T('Lecture (Ctrl+E)') : T('Modifier (Ctrl+E)'), () => toggleMode(), { id: 'mode-btn' });
@@ -558,7 +612,7 @@ async function uploadImage(file, ta) {
   try {
     const r = await api('POST', `/api/v1/images?note=${encodeURIComponent(c.path)}`, { body: file, headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name || 'image') } });
     state.images.push({ path: r.path });
-    state.resolve = makeResolver(state.notes.map((x) => x.path), state.images.map((x) => x.path));
+    state.resolve = makeResolver(state.notes.map((x) => x.path), [...state.images.map((x) => x.path), ...state.files.map((x) => x.path)]);
     const s = ta.selectionStart;
     const before = ta.value.slice(0, s);
     const text = `${before && !before.endsWith('\n') ? '\n' : ''}${r.markdown}\n`;
@@ -566,6 +620,29 @@ async function uploadImage(file, ta) {
     ta.dispatchEvent(new Event('input'));
     toast(T('Image ajoutée'));
   } catch (e) { toast(T('Image refusée : {msg}', { msg: T(e.message) }), { err: true }); }
+}
+// Choisir une image (fichier, photo ou appareil photo sur téléphone) et l'envoyer près de la note.
+function pickAndUploadImage(notePath) {
+  return new Promise((resolve) => {
+    const input = h('input', { type: 'file', accept: 'image/*', class: 'hidden' });
+    const done = (v) => { input.remove(); resolve(v); };
+    input.addEventListener('cancel', () => done(null));
+    input.addEventListener('change', async () => {
+      const f = input.files[0];
+      if (!f) return done(null);
+      if (f.size > 25 * 1024 * 1024) { toast(T('Image trop lourde.'), { err: true }); return done(null); }
+      toast(T('Envoi de l\'image…'), { ms: 1200 });
+      try {
+        const r = await api('POST', `/api/v1/images?note=${encodeURIComponent(notePath)}`, { body: f, headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name || 'image') } });
+        state.images.push({ path: r.path });
+        state.resolve = makeResolver(state.notes.map((x) => x.path), [...state.images.map((x) => x.path), ...state.files.map((x) => x.path)]);
+        toast(T('Image ajoutée'));
+        done(r);
+      } catch (e) { toast(T('Image refusée : {msg}', { msg: T(e.message) }), { err: true }); done(null); }
+    });
+    document.body.append(input);
+    input.click();
+  });
 }
 function installDrop(view, ta) {
   let zone = null, depth = 0;
@@ -735,7 +812,14 @@ function deleteNoteModal(path) {
     h('p', { text: T('« {name} » sera supprimée. Si l\'historique Git est activé, tu peux encore la récupérer depuis le dossier.', { name: stripMd(path) }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
-        try { await notesApi.remove(path); state.current = null; await loadIndex(); close(); go('/'); toast(T('Note supprimée')); } catch (e) { toast(T(e.message), { err: true }); }
+        try {
+          await notesApi.remove(path);
+          const here = state.current?.path === path;
+          if (here) state.current = null;
+          await loadIndex(); close();
+          if (here) go('/');
+          toast(T('Note supprimée'));
+        } catch (e) { toast(T(e.message), { err: true }); }
       } }, ico('trash'), T('Supprimer'))),
   ]);
 }
@@ -767,7 +851,15 @@ async function renderSlidesBody(c, view) {
   }
   const mount = h('div', { class: 'slides-mount' });
   view.replaceChildren(mount);
-  c.slidesEditor = mod.slidesEditor(mount, { path: c.path, content: c.content, resolve: state.resolve, onChange: (text) => { c.content = text; markDirty(); scheduleSave(); } });
+  c.slidesEditor = mod.slidesEditor(mount, {
+    path: c.path, content: c.content,
+    resolve: (...a) => state.resolve(...a), // suit les images ajoutées entre-temps
+    onChange: (text) => { c.content = text; markDirty(); scheduleSave(); },
+    pickImage: () => pickAndUploadImage(c.path),
+    dialog: (title, body, okLabel, onOk) => modal(title, (close) => [...body,
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { onOk(); close(); } }, okLabel))], { cls: 'slide-settings' }),
+  });
 }
 
 // ---------- fichiers : documents, tableurs, code, Office ----------
@@ -783,7 +875,7 @@ async function openFile(path) {
   const parts = path.split('/');
   parts.forEach((part, i) => {
     if (i) crumbs.append(ico('chevron-right', 'ic-s'));
-    crumbs.append(i === parts.length - 1 ? h('b', {}, ico(KINDS[kind]?.icon || 'archive', 'ic-s'), h('span', { text: part })) : h('span', { text: part }));
+    crumbs.append(i === parts.length - 1 ? h('b', { 'data-ctx-path': path }, ico(KINDS[kind]?.icon || 'archive', 'ic-s'), h('span', { text: part })) : crumbFolder(parts.slice(0, i + 1).join('/'), part));
   });
   const saveState = h('span', { class: 'save-state', id: 'save-state', 'aria-live': 'polite' });
   const extra = h('span', { class: 'topbar-extra' });
@@ -848,10 +940,88 @@ function deleteFileModal(path) {
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
         try {
           if (state.file?.path === path) { state.file.view?.saver?.schedule.cancel(); if (state.file.view?.saver) state.file.view.saver.dirty = false; }
-          await filesApi.remove(path); await loadIndex(); close(); go('/'); toast(T('Fichier supprimé'));
+          await filesApi.remove(path); await loadIndex(); close();
+          if (state.file?.path === path) go('/');
+          toast(T('Fichier supprimé'));
         } catch (e) { toast(T(e.message), { err: true }); }
       } }, ico('trash'), T('Supprimer'))),
   ]);
+}
+
+// ---------- clic droit et appui long : menus des notes, fichiers et dossiers ----------
+function installContextMenus() {
+  contextMenu(document.body, (_e, el) => {
+    if (el.dataset.ctxFolder != null) return folderMenuItems(el.dataset.ctxFolder);
+    return itemMenuItems(el.dataset.ctxPath);
+  }, { selector: '[data-ctx-path], [data-ctx-folder]', label: T('Actions') });
+}
+function itemMenuItems(path) {
+  if (!path) return null;
+  const isNote = /\.md$/i.test(path);
+  const name = path.split('/').pop();
+  const meta = isNote ? null : state.files.find((f) => f.path === path);
+  const kind = isNote ? (isSlides(path) ? 'slides' : 'note') : (meta?.kind || kindOf(path));
+  const url = isNote ? noteUrl(path) : fileUrl(path);
+  return [
+    { label: T('Ouvrir'), icon: KINDS[kind]?.icon || 'paper', run: () => openPath(path) },
+    isMobile() ? null : { label: T('Ouvrir dans un nouvel onglet'), icon: 'external-link', run: () => window.open(url, '_blank', 'noopener') },
+    kind === 'document' && /\.html?$/i.test(path) ? { label: T('Voir la page seule'), icon: 'eye', run: () => window.open(`/view/${enc(path)}`, '_blank', 'noopener') } : null,
+    '-',
+    { label: T('Renommer ou déplacer'), icon: 'pen', run: () => (isNote ? moveNoteModal(path) : moveFileModal(path)) },
+    { label: T('Dupliquer'), icon: 'copy', run: () => duplicatePath(path) },
+    { label: T('Copier le lien [[…]]'), icon: 'link', run: () => { navigator.clipboard?.writeText(`[[${isNote ? stripMd(name) : name}]]`); toast(T('Lien copié')); } },
+    { label: T('Télécharger'), icon: 'download', run: () => downloadPath(path) },
+    isNote || TEXT_KINDS.has(kind) ? { label: T('Historique des versions'), icon: 'clock', run: () => historyModal(path, isNote ? notesApi.history : filesApi.history) } : null,
+    isNote ? { label: T('Voir dans le graphe'), icon: 'compass', run: () => go(`/graph?center=${encodeURIComponent(path)}`) } : null,
+    '-',
+    { label: T('Supprimer'), icon: 'trash', danger: true, run: () => (isNote ? deleteNoteModal(path) : deleteFileModal(path)) },
+  ];
+}
+function folderMenuItems(dir) {
+  return [
+    { label: T('Nouvelle note ici'), icon: 'paper', run: () => newNoteModal(dir) },
+    { label: T('Nouveau document ici'), icon: KINDS.document.icon, run: () => newFileModal('document', dir) },
+    { label: T('Nouveau tableur ici'), icon: KINDS.sheet.icon, run: () => newFileModal('sheet', dir) },
+    { label: T('Nouvelle présentation ici'), icon: KINDS.slides.icon, run: () => newFileModal('slides', dir) },
+    { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(dir) },
+    '-',
+    { label: T('Copier le chemin du dossier'), icon: 'copy', run: () => { navigator.clipboard?.writeText(dir); toast(T('Chemin copié')); } },
+  ];
+}
+// « Rapport.html » → « Rapport (copie).html », puis « (copie 2) »… sans jamais écraser.
+function copyPath(path) {
+  const taken = new Set([...state.notes, ...state.files].map((x) => x.path.toLowerCase()));
+  const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+  const base = path.slice(dir.length);
+  const ext = (/\.slides\.md$/i.exec(base) || /\.[a-z0-9]{1,8}$/i.exec(base) || [''])[0];
+  const stem = base.slice(0, base.length - ext.length);
+  for (let i = 1; i < 500; i++) {
+    const cand = `${dir}${stem} (${i === 1 ? T('copie') : T('copie {n}', { n: i })})${ext}`;
+    if (!taken.has(cand.toLowerCase())) return cand;
+  }
+  return `${dir}${stem} (${Date.now()})${ext}`;
+}
+async function duplicatePath(path) {
+  try {
+    if (state.current?.path === path && state.current.dirty) await saveNow();
+    await state.file?.view?.saver?.flush?.();
+    const to = copyPath(path);
+    let r;
+    if (/\.md$/i.test(path)) r = await notesApi.create(to, (await notesApi.get(path)).content);
+    else {
+      r = await filesApi.upload(to, new Blob([await filesApi.raw(path)], { type: 'application/octet-stream' }));
+    }
+    await loadIndex();
+    toast(T('Copie créée : {name}', { name: r.path.split('/').pop() }));
+  } catch (e) { toast(T(e.message), { err: true }); }
+}
+async function downloadPath(path) {
+  if (/\.md$/i.test(path)) {
+    try { downloadText(path.split('/').pop(), (await notesApi.get(path)).content); } catch (e) { toast(T(e.message), { err: true }); }
+    return;
+  }
+  const a = h('a', { href: `/files/${enc(path)}`, download: path.split('/').pop(), class: 'hidden' });
+  document.body.append(a); a.click(); a.remove();
 }
 
 // menu « Nouveau »
@@ -867,11 +1037,11 @@ function newMenu(anchor) {
     { label: T('Importer des fichiers'), icon: 'upload', hint: T('Word, Excel…'), run: () => importFiles() },
   ]);
 }
-function newFileModal(kind) {
+function newFileModal(kind, folder = null) {
   const isCode = kind === 'code';
   formModal(`Nouveau : ${KINDS[kind].label.toLowerCase()}`, [
     { name: 'title', label: isCode ? T('Nom du fichier (avec l\'extension)') : T('Titre'), placeholder: isCode ? 'script.py' : `Mon ${kind === 'sheet' ? 'tableau' : kind === 'slides' ? 'diaporama' : 'document'}` },
-    { name: 'folder', label: T('Dossier (vide = racine)'), value: currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
+    { name: 'folder', label: T('Dossier (vide = racine)'), value: folder ?? currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
   ], T('Créer'), async ({ title, folder }) => {
     if (!title) throw new Error(T('Donne un nom.'));
     if (/[\\/]/.test(title)) throw new Error(T('Le nom ne doit pas contenir de / (utilise le champ Dossier).'));
@@ -982,7 +1152,7 @@ async function showSearch(params) {
     results.replaceChildren(...list.map((n, i) => {
       const p = h('p');
       if (n.snippet) highlight(p, n.snippet, terms);
-      return h('button', { class: 'result', type: 'button', style: { animationDelay: `${Math.min(i, 10) * 25}ms` }, onclick: () => go(noteUrl(n.path)) },
+      return h('button', { class: 'result', type: 'button', 'data-ctx-path': n.path, style: { animationDelay: `${Math.min(i, 10) * 25}ms` }, onclick: () => go(noteUrl(n.path)) },
         h('b', { text: n.title }), h('div', { class: 'path', text: n.path }), n.snippet ? p : null);
     }));
   };
@@ -1251,8 +1421,8 @@ async function showSettings() {
   const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: h('input', { class: 'input', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', id: 'pw-code' }) };
   const pwErr = errBox();
   const pwForm = h('form', { style: { maxWidth: '420px' } }, pwErr,
-    h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), pw.cur),
-    h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), pw.nw),
+    h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), passwordField(pw.cur)),
+    h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), passwordField(pw.nw)),
     h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pw.code),
     h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
   pwForm.addEventListener('submit', async (e) => {
@@ -1280,8 +1450,30 @@ async function showSettings() {
       h('h2', { text: T('Aide') }),
       h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
       h('h2', { text: T('À propos') }),
+      versionBox(),
       h('p', { class: 'empty', style: { padding: 0 } }, T('Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.')))));
   loadTokens();
+}
+function versionBox() {
+  const line = h('p', { class: 'version-line' });
+  const btn = h('button', { class: 'btn', type: 'button' }, ico('download'), T('Chercher une mise à jour'));
+  const show = (v) => {
+    if (!v) { line.textContent = ''; return; }
+    const parts = [T('Version {v}', { v: v.version })];
+    if (!v.enabled) parts.push(T('recherche de mise à jour désactivée (UPDATE_CHECK=false)'));
+    else if (v.updateAvailable) parts.push(T('la {v} est disponible', { v: v.latest }));
+    else if (v.error) parts.push(T('impossible de vérifier pour l’instant'));
+    else if (v.checkedAt) parts.push(T('à jour'));
+    line.replaceChildren(h('span', { text: parts.join(' · ') }));
+    if (v.updateAvailable) line.append(' ', h('button', { class: 'btn small', type: 'button', onclick: () => updateModal(v) }, T('Comment mettre à jour')));
+    btn.hidden = !v.enabled;
+  };
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { const v = await api('POST', '/api/v1/version/check'); state.version = v; show(v); if (v.updateAvailable) { LS.set('abm-update-dismissed', ''); showUpdateBanner(v); } } catch (ex) { toast(T(ex.message), { err: true }); } finally { btn.disabled = false; }
+  });
+  if (state.version) show(state.version); else api('GET', '/api/v1/version').then((v) => { state.version = v; show(v); }).catch(() => {});
+  return h('div', { class: 'version-box' }, line, btn);
 }
 async function logout() {
   await api('POST', '/api/auth/logout').catch(() => {});

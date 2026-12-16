@@ -10,7 +10,7 @@ import { seed } from './seed.mjs';
 const PORT = Number(process.env.E2E_PORT || 3399);
 const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'abm-e2e-'));
 await seed(dataDir);
-const config = loadConfig({ ...process.env, DATA_DIR: dataDir, SETUP_TOKEN: 'e2e-setup', PORT: String(PORT), HOST: '127.0.0.1' });
+const config = loadConfig({ UPDATE_CHECK: 'false', ...process.env, DATA_DIR: dataDir, SETUP_TOKEN: 'e2e-setup', PORT: String(PORT), HOST: '127.0.0.1' });
 const quiet = { log() {}, info() {}, warn: console.warn, error: console.error };
 const ctx = await createApp(config, { log: quiet });
 await fs.rm('e2e/.auth', { recursive: true, force: true });
