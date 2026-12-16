@@ -16,9 +16,9 @@
   <img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-a3c498">
 </p>
 
-![Démo : ouvrir une note, suivre un lien, le graphe, une formule dans le tableur, un document, une présentation en plein écran et les thèmes](docs/demo/demo.gif)
+![Démo : notes, liens et rétroliens, écriture avec aperçu, recherche, graphe, menu Nouveau, tableur, document, aperçu Word, présentation, code, jetons des agents et thèmes](docs/demo/demo.gif)
 
-*En 45 secondes : notes et liens, graphe, tableur, document, présentation et thèmes.*
+*En 1 minute : notes, liens et rétroliens, écriture avec aperçu, recherche, graphe, tableur, document, fichier Word, présentation, code, jetons des agents IA et thèmes.*
 
 ## Ce que ça fait
 
@@ -59,24 +59,30 @@ Sur téléphone :
 
 ## Installation rapide
 
-Il faut Docker et Docker Compose.
+Il faut Docker. L'image est téléchargée toute prête depuis GitHub (amd64 et arm64) : rien à construire.
+
+| Ta machine | Fichier à coller |
+|---|---|
+| NAS UGREEN (Docker → Projet → Créer) | [`compose/ugreen.yml`](compose/ugreen.yml) |
+| ZimaOS / CasaOS (App Store → Installer une application personnalisée) | [`compose/zimaos.yml`](compose/zimaos.yml) |
+| Portainer, Dockge, Linux, Raspberry Pi, autre NAS | [`docker-compose.yml`](docker-compose.yml) + `.env` facultatif |
+
+Sur un Linux en ligne de commande :
 
 ```bash
 mkdir agent-base-memory && cd agent-base-memory
-curl -fsSLO https://raw.githubusercontent.com/gigi74168/agent-base-memory/main/docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/gigi74168/agent-base-memory/main/.env.example -o .env
-# ouvre .env et mets ton PUID/PGID (commande : id) et le dossier des données
+nano docker-compose.yml        # colle le fichier
 docker compose up -d
-docker compose logs memory   # affiche le code d'installation
+docker compose logs memory     # affiche le code d'installation
 ```
 
 Ouvre `http://IP-DE-TA-MACHINE:3000`, entre le code d'installation, choisis ton identifiant et ton mot de passe, puis scanne le QR code avec ton appli 2FA (Google Authenticator, Aegis, 2FAS, Bitwarden…).
 
-> Tant que le dépôt est privé, l'image GHCR l'est aussi : fais d'abord `docker login ghcr.io` (voir [installation sur NAS](docs/installation-nas.md#image-privee)).
+> L'étiquette `latest` arrive avec la première version GitHub. Avant, ou pour avoir les dernières nouveautés, mets `edge` à la fin de la ligne `image:`. Si l'image est privée, voir [installation sur NAS](docs/installation-nas.md#image).
 
 Guides détaillés :
 
-- [Installation sur NAS UGREEN, ZimaOS et autres](docs/installation-nas.md)
+- [Installation pas à pas : UGREEN, ZimaOS, Portainer, Dockge, ligne de commande](docs/installation-nas.md)
 - [Accès depuis Internet avec Cloudflare](docs/cloudflare.md)
 - [Brancher tes agents IA (MCP)](docs/mcp.md)
 - [API REST](docs/api.md)

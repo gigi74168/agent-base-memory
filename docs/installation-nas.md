@@ -6,65 +6,106 @@ Besoin minimum : 1 cœur, ~60 Mo de RAM au repos (limite conseillée 512 Mo), qu
 
 ## Sommaire
 
-1. [Image privée : se connecter à GHCR](#image-privee)
+1. [L'image toute prête](#image)
 2. [NAS UGREEN (UGOS Pro)](#nas-ugreen-ugos-pro)
 3. [ZimaOS / CasaOS](#zimaos--casaos)
-4. [N'importe quel Linux avec Docker](#nimporte-quel-linux-avec-docker)
-5. [Première connexion](#premiere-connexion)
-6. [Mettre à jour, sauvegarder, dépanner](#mettre-a-jour)
+4. [Portainer](#portainer)
+5. [Dockge](#dockge)
+6. [N'importe quel Linux avec Docker](#nimporte-quel-linux-avec-docker)
+7. [Première connexion](#premiere-connexion)
+8. [Mettre à jour, sauvegarder, dépanner](#mettre-a-jour)
 
-<a id="image-privee"></a>
-## 1. Image privée : se connecter à GHCR
+<a id="image"></a>
+## 1. L'image toute prête
 
-Tant que le dépôt GitHub est privé, l'image l'est aussi. Il faut que la machine se connecte une fois à GHCR :
+Rien à construire ni à copier sur la machine : Docker télécharge l'image `ghcr.io/gigi74168/agent-base-memory` depuis GitHub. Il suffit de coller un fichier compose.
 
-1. Sur GitHub : **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token**.
-2. Coche seulement **`read:packages`**, mets une date d'expiration, génère, copie le jeton.
-3. Sur la machine (en SSH) :
+| Fichier | Pour qui | Besoin d'un `.env` ? |
+|---|---|---|
+| [`compose/ugreen.yml`](../compose/ugreen.yml) | NAS UGREEN | Non, tout est dedans |
+| [`compose/zimaos.yml`](../compose/zimaos.yml) | ZimaOS, CasaOS | Non, tout est dedans |
+| [`docker-compose.yml`](../docker-compose.yml) | Portainer, Dockge, Linux, Raspberry Pi, autre NAS | Facultatif (modèle : [`.env.example`](../.env.example)) |
 
-   ```bash
-   docker login ghcr.io -u gigi74168
-   # colle le jeton quand il demande le mot de passe
-   ```
+**Quelle version ?** Dans chaque fichier, la ligne `image:` finit par :
 
-Si un jour tu rends le dépôt public, tu peux aussi rendre le paquet public (GitHub → ton profil → Packages → agent-base-memory → Package settings) et cette étape disparaît.
+| Étiquette | Ce que c'est |
+|---|---|
+| `latest` | La dernière version stable (créée à chaque version GitHub sans « -beta »). |
+| `edge` | La dernière version de la branche `main`, mise à jour à chaque fusion. Contient les nouveautés en test. |
+| `0.2.0-beta`, `0.1.0`… | Une version précise, qui ne bouge plus. |
 
+> `latest` n'existe qu'à partir de la première version GitHub (v0.1.0). En attendant, mets `edge`.
+
+**Image publique ou privée.** Le dépôt est privé, mais l'image peut être publique : GitHub → ton profil → **Packages → agent-base-memory → Package settings → Change visibility → Public**. Tout le monde peut alors télécharger l'appli (jamais tes notes, qui restent sur ta machine). Si tu la laisses privée, la machine doit se connecter une fois :
+
+```bash
+# jeton GitHub « classic » avec seulement read:packages
+docker login ghcr.io -u gigi74168
+```
+
+<a id="nas-ugreen-ugos-pro"></a>
 ## 2. NAS UGREEN (UGOS Pro)
 
-1. **Crée le dossier de la base** dans l'appli *Fichiers*, par exemple `/volume1/docker/agent-base-memory/donnees`. C'est là que seront toutes tes notes.
-2. **Trouve ton PUID/PGID** : active SSH (*Panneau de configuration → Terminal*), connecte-toi et tape `id`. Note `uid=` (PUID) et `gid=` (PGID).
-3. **Connecte GHCR** (section 1), en SSH.
-4. Dans l'appli **Docker → Projet → Créer** :
+1. Dans l'appli **Fichiers**, crée le dossier `/volume1/docker/agent-base-memory/donnees`. C'est là que seront toutes tes notes.
+2. Vérifie ton PUID/PGID : active SSH (*Panneau de configuration → Terminal*), connecte-toi et tape `id`. Le fichier met `PUID 1000` et `PGID 10` : change-les si `uid=` ou `gid=` sont différents.
+3. Dans l'appli **Docker → Projet → Créer** :
    - Nom : `agent-base-memory`
    - Chemin : `/volume1/docker/agent-base-memory`
-   - Colle le contenu de [`docker-compose.yml`](../docker-compose.yml), puis remplace les variables ou crée le fichier `.env` à côté (modèle : [`.env.example`](../.env.example)) avec :
+   - Colle tout le contenu de [`compose/ugreen.yml`](../compose/ugreen.yml).
+4. **Déployer.** Docker télécharge l'image tout seul. Ouvre ensuite le conteneur → *Journal* pour lire le code d'installation.
 
-     ```ini
-     DOSSIER_DONNEES=/volume1/docker/agent-base-memory/donnees
-     PUID=1000
-     PGID=10
-     PORT_HOTE=3000
-     ```
-5. **Déployer.** Ouvre ensuite le conteneur → *Journal* pour lire le code d'installation.
+Si ton volume n'est pas `volume1`, change le chemin dans la ligne `volumes:`.
 
+<a id="zimaos--casaos"></a>
 ## 3. ZimaOS / CasaOS
 
-1. Dans *Fichiers*, crée `/DATA/AppData/agent-base-memory/donnees`.
-2. Connecte GHCR en SSH (section 1). Sur ZimaOS, l'utilisateur est souvent `PUID=1000`, `PGID=1000` (vérifie avec `id`).
-3. **App Store → ⋯ → Installer une application personnalisée → Importer** et colle le `docker-compose.yml`. Remplace :
-   - `${DOSSIER_DONNEES:-./donnees}` par `/DATA/AppData/agent-base-memory/donnees`
-   - `${PUID:-1000}` et `${PGID:-1000}` par tes valeurs.
-4. Installe, puis ouvre les logs du conteneur pour le code d'installation.
+1. Dans **Fichiers**, crée `/DATA/AppData/agent-base-memory/donnees`.
+2. Vérifie ton PUID/PGID avec `id` (souvent `1000` et `1000` sur ZimaOS, déjà mis dans le fichier).
+3. **App Store → ⋯ → Installer une application personnalisée → Importer**, et colle tout le contenu de [`compose/zimaos.yml`](../compose/zimaos.yml).
+4. Installe. L'appli apparaît sur le tableau de bord ; ouvre ses logs pour le code d'installation.
 
-Si l'interface refuse le bloc `deploy:`, supprime-le : il est facultatif. Pour l'accès depuis Internet, le tunnel Cloudflare est déjà dans l'image : il suffit d'ajouter `TUNNEL_TOKEN` (voir [cloudflare.md](cloudflare.md)).
+Pour l'accès depuis Internet, le tunnel Cloudflare est déjà dans l'image : mets ton jeton dans la ligne `TUNNEL_TOKEN` (voir [cloudflare.md](cloudflare.md)).
 
-## 4. N'importe quel Linux avec Docker
+<a id="portainer"></a>
+## 4. Portainer
+
+1. Crée le dossier des données sur la machine, par exemple `/srv/agent-base-memory/donnees` (ou un dossier partagé de ton NAS).
+2. Dans Portainer : **Stacks → Add stack**.
+   - Name : `agent-base-memory`
+   - Build method : **Web editor**, et colle [`docker-compose.yml`](../docker-compose.yml).
+3. En bas, **Environment variables → Add an environment variable** (ou *Advanced mode* pour tout coller d'un coup) :
+
+   ```ini
+   DOSSIER_DONNEES=/srv/agent-base-memory/donnees
+   PUID=1000
+   PGID=1000
+   VERSION=latest
+   ```
+
+   Ajoute `TUNNEL_TOKEN=…` ici si tu utilises le tunnel Cloudflare : Portainer le garde hors du fichier.
+4. **Deploy the stack.** Ensuite : **Containers → agent-base-memory → Logs** pour le code d'installation.
+
+Mise à jour : *Stacks → agent-base-memory → Update the stack*, coche **Re-pull image and redeploy**.
+
+<a id="dockge"></a>
+## 5. Dockge
+
+1. Dans Dockge : **+ Compose**, nom de la pile `agent-base-memory`.
+2. Colle [`docker-compose.yml`](../docker-compose.yml) dans l'éditeur de gauche.
+3. Dans la case **.env** juste en dessous, colle [`.env.example`](../.env.example) et adapte `DOSSIER_DONNEES`, `PUID`, `PGID` (et `TUNNEL_TOKEN` si besoin). Un chemin relatif comme `./donnees` va dans le dossier de la pile (souvent `/opt/stacks/agent-base-memory/donnees`).
+4. **Déployer.** Le terminal en bas de la page affiche le code d'installation.
+
+Mise à jour : bouton **Mettre à jour** de la pile (télécharge l'image et redémarre).
+
+<a id="nimporte-quel-linux-avec-docker"></a>
+## 6. N'importe quel Linux avec Docker
+
+Crée un dossier, mets-y le fichier [`docker-compose.yml`](../docker-compose.yml) (copier-coller dans `nano docker-compose.yml`, ou téléchargement si le dépôt est public), puis :
 
 ```bash
 mkdir -p ~/agent-base-memory && cd ~/agent-base-memory
-curl -fsSLO https://raw.githubusercontent.com/gigi74168/agent-base-memory/main/docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/gigi74168/agent-base-memory/main/.env.example -o .env
-nano .env            # PUID, PGID, dossier
+nano docker-compose.yml   # colle le fichier
+nano .env                 # facultatif : colle .env.example et adapte PUID, PGID, dossier, VERSION
 docker compose up -d
 docker compose logs memory
 ```
@@ -79,7 +120,7 @@ docker run -d --name agent-base-memory --restart unless-stopped \
 ```
 
 <a id="premiere-connexion"></a>
-## 5. Première connexion
+## 7. Première connexion
 
 1. Ouvre `http://IP-DU-NAS:3000`.
 2. Entre le **code d'installation** affiché dans les logs. Il protège la création du compte : sans lui, personne d'autre sur ton réseau ne peut prendre la place.
@@ -89,7 +130,7 @@ docker run -d --name agent-base-memory --restart unless-stopped \
 5. Dans **Réglages → Jetons pour les agents**, crée un jeton par agent (voir [mcp.md](mcp.md)).
 
 <a id="mettre-a-jour"></a>
-## 6. Mettre à jour, sauvegarder, dépanner
+## 8. Mettre à jour, sauvegarder, dépanner
 
 **Mettre à jour**
 
@@ -97,7 +138,9 @@ docker run -d --name agent-base-memory --restart unless-stopped \
 docker compose pull && docker compose up -d
 ```
 
-Pour rester sur une version précise, remplace `:latest` par `:0.1` (correctifs seulement) ou `:0.1.0`.
+Sur UGREEN : *Docker → Projet → agent-base-memory → Recréer* (avec « télécharger l'image »). Sur ZimaOS : *Paramètres de l'appli → Mettre à jour*.
+
+Pour rester sur une version précise, remplace `latest` par `0.1` (correctifs seulement) ou `0.1.0`.
 
 **Sauvegarder** : copie le dossier des données (par exemple avec Hyper Backup / la sauvegarde du NAS). Il contient tout, historique compris. Le fichier `.agent-base-memory/auth.json` contient ton compte et les jetons (hachés) : garde la sauvegarde en lieu sûr.
 
@@ -105,10 +148,12 @@ Pour rester sur une version précise, remplace `:latest` par `:0.1` (correctifs 
 
 | Problème | Solution |
 |---|---|
-| `denied` ou `unauthorized` au téléchargement de l'image | Fais `docker login ghcr.io` (section 1). |
+| `denied` ou `unauthorized` au téléchargement de l'image | L'image est encore privée : rends-la publique ou fais `docker login ghcr.io` (section 1). |
+| `manifest unknown` ou `not found` | L'étiquette n'existe pas encore (par exemple `latest` avant la première version) : mets `edge`. |
 | `permission denied` sur `/data` dans les logs | Mets le bon PUID/PGID, ou donne le dossier à ton utilisateur : `sudo chown -R 1000:1000 donnees`. |
 | Code 2FA toujours refusé | Vérifie l'heure du NAS et du téléphone (synchro automatique). |
 | Mot de passe ou téléphone perdu | `docker exec -it agent-base-memory abm reset-account` puis redémarre le conteneur : un nouveau code d'installation s'affiche. Les notes et les jetons sont gardés. |
 | Créer un jeton sans l'interface | `docker exec -it agent-base-memory abm create-token "Mon agent" write` (marche sans redémarrer). |
 | Le port 3000 est déjà pris | Change `PORT_HOTE` dans `.env`. |
 | Le NAS refuse `read_only` | Enlève les lignes `read_only: true` et `tmpfs`. L'appli marche pareil, un peu moins protégée. |
+| Le NAS refuse le bloc `deploy:` | Supprime-le : il ne fait que limiter la mémoire à 512 Mo. |
