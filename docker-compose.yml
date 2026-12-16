@@ -8,7 +8,7 @@
 # Fichiers prêts à coller sans .env : compose/ugreen.yml, compose/zimaos.yml.
 services:
   memory:
-    # latest = dernière version stable ; edge = dernière version de développement ; ou un numéro : 0.2.0-beta
+    # latest = dernière version testée (conseillé) ; ou un numéro figé : 0.3.0
     image: ghcr.io/gigi74168/agent-base-memory:${VERSION:-latest}
     container_name: agent-base-memory
     restart: unless-stopped
