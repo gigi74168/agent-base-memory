@@ -120,7 +120,7 @@ docker run -d --name agent-base-memory --restart unless-stopped \
    - Pour choisir le code toi-même, ajoute `SETUP_TOKEN=ton-code` dans l'environnement.
 3. Choisis un identifiant et un mot de passe (10 caractères minimum).
 4. Scanne le QR code avec ton appli 2FA et tape le code à 6 chiffres. Garde aussi la clé texte affichée dans un endroit sûr : c'est elle qui te permet de recréer le 2FA sur un nouveau téléphone.
-5. Dans **Réglages → Jetons pour les agents**, crée un jeton par agent (voir [mcp.md](mcp.md)).
+5. Dans **Réglages → Agents IA → Jetons API**, crée un jeton par agent (voir [mcp.md](mcp.md)).
 
 <a id="mettre-a-jour"></a>
 ## 8. Mettre à jour, sauvegarder, dépanner

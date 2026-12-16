@@ -22,6 +22,14 @@ export class Renderer {
 
   status() { return { enabled: this.enabled }; }
 
+  // Pour les Réglages : le navigateur de rendu répond-il ? (sans jamais lever d'erreur)
+  async check() {
+    if (!this.enabled) return { enabled: false };
+    try { await this._endpoint(2500); return { enabled: true, reachable: true }; } catch (e) {
+      return { enabled: true, reachable: false, error: String(e?.message || e).slice(0, 200) };
+    }
+  }
+
   // Une capture à la fois : le navigateur sans écran reste léger.
   screenshot(opts) {
     const run = this.queue.then(() => this._shot(opts));
@@ -29,11 +37,11 @@ export class Renderer {
     return run;
   }
 
-  async _endpoint() {
+  async _endpoint(timeoutMs = 5000) {
     // Chrome refuse un en-tête Host qui n'est pas une IP : on résout le nom nous-mêmes.
     const u = new URL(this.url.replace(/^ws/, 'http'));
     if (!net.isIP(u.hostname) && u.hostname !== 'localhost') u.hostname = (await dns.lookup(u.hostname)).address;
-    const res = await fetch(`${u.origin}/json/version`, { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(`${u.origin}/json/version`, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { webSocketDebuggerUrl } = await res.json();
     const ws = new URL(webSocketDebuggerUrl);

@@ -4,7 +4,7 @@ Base : `https://memoire.ton-domaine.fr/api/v1`. La description complète (OpenAP
 
 ## Authentification
 
-Chaque requête envoie un jeton créé dans **Réglages → Jetons pour les agents** :
+Chaque requête envoie un jeton créé dans **Réglages → Agents IA → Jetons API** :
 
 ```
 Authorization: Bearer abm_...
@@ -23,7 +23,7 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `GET /version` | Version installée, dernière version publiée et `update_available` (voir `UPDATE_CHECK`). |
 | `POST /version/check` | Relance la recherche de mise à jour tout de suite (administrateur). |
 | `GET /screenshot?path=&slide=&device=&width=&full_page=&theme=` | Capture PNG du rendu d'une note, d'une diapo, d'un document, d'une page web… `device` : `ordinateur`, `tablette` ou `telephone`. `503` si le service de rendu n'est pas activé (voir [captures.md](captures.md)). |
-| `GET /render` | Le service de rendu est-il activé et joignable. |
+| `GET /render` | Le service de rendu est-il activé ; avec `?check=1`, répond-il (`reachable`). |
 | `GET /status` | État : nombre de notes, fichiers, liens, numéro de révision (change à chaque modification). |
 | `GET /notes?folder=&tag=` | Liste des notes (chemin, titre, tags, taille, date, version). |
 | `GET /notes/{chemin}` | Une note : contenu, frontmatter, liens, rétroliens, images, version. En-tête `ETag` = version. Avec `Accept: text/markdown`, renvoie le Markdown brut. |

@@ -48,7 +48,11 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     });
     res.type('png').set('Cache-Control', 'no-store').send(shot.png);
   }));
-  r.get('/render', read, (_req, res) => res.json(renderer ? renderer.status() : { enabled: false }));
+  // ?check=1 : vérifie aussi que le navigateur de rendu répond (bouton « Tester » des Réglages)
+  r.get('/render', read, ah(async (req, res) => {
+    if (!renderer) return res.json({ enabled: false });
+    res.json(/^(1|true|oui)$/i.test(String(req.query.check ?? '')) ? await renderer.check() : renderer.status());
+  }));
 
   r.get('/status', read, ah(async (_req, res) => res.json({ ok: true, ...(await store.stats()) })));
 

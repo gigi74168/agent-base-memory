@@ -60,7 +60,7 @@ test('coller /mcp dans un client : connexion, page de validation, retour au clie
   expect(tok.access_token).toMatch(/^abm_/);
 
   // il apparaît dans les réglages, marqué « connecté »
-  await page.goto(base + '/settings');
+  await page.goto(base + '/settings/agents');
   await expect(page.locator('.token-row', { hasText: 'Claude' }).locator('.badge', { hasText: 'connecté' })).toBeVisible();
   await expect(page.locator('.mcp-easy pre')).toHaveText(`${base}/mcp`);
 });

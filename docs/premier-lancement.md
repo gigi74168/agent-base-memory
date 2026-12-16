@@ -11,7 +11,7 @@ Au premier lancement, l'appli te guide en 6 étapes. Tout se refait plus tard da
 | 5. Double authentification | QR code à scanner, puis le code à 6 chiffres. |
 | 6. Accès depuis Internet | Facultatif : colle ton jeton de tunnel Cloudflare (voir [cloudflare.md](cloudflare.md)). Bouton **Passer** sinon. |
 
-Ensuite, une **visite guidée** montre où sont les fichiers, la création, la recherche, le graphe et les réglages. Le bouton **Tout passer** la ferme, `Échap` aussi. Elle se relance dans **Réglages → Aide → Revoir la visite guidée**.
+Ensuite, une **visite guidée** montre où sont les fichiers, la création, la recherche, le graphe et les réglages. Le bouton **Tout passer** la ferme, `Échap` aussi. Elle se relance dans **Réglages → À propos → Revoir la visite guidée**.
 
 | Bienvenue | Structure de la mémoire |
 |---|---|
@@ -58,12 +58,12 @@ Pas besoin de `.index/memory.db` : l'appli tient déjà son propre index (recher
 
 ### Changer ou ajouter une structure plus tard
 
-**Réglages → Structure de la mémoire → Ajouter cette structure.** L'appli crée seulement ce qui manque : aucune note n'est remplacée ni supprimée. Tu peux donc ajouter la structure pour agents à une base qui existe déjà.
+**Réglages → Mémoire → Ajouter cette structure.** L'appli crée seulement ce qui manque : aucune note n'est remplacée ni supprimée. Tu peux donc ajouter la structure pour agents à une base qui existe déjà.
 
 Par l'API (compte administrateur seulement, pas les jetons d'agents) : `GET /api/v1/templates` puis `POST /api/v1/templates/agent/apply` avec `{ "lang": "fr" }`. Voir [api.md](api.md).
 
 ## Langues
 
-L'appli suit la langue de ton navigateur (anglais si elle n'est pas dans la liste). Pour la changer : le sélecteur de l'écran de bienvenue, ou **Réglages → Langue**. Le choix est gardé dans ce navigateur, et la page de validation MCP (OAuth) le suit aussi.
+L'appli suit la langue de ton navigateur (anglais si elle n'est pas dans la liste). Pour la changer : le sélecteur de l'écran de bienvenue, ou **Réglages → Apparence → Langue**. Le choix est gardé dans ce navigateur, et la page de validation MCP (OAuth) le suit aussi.
 
 Les notes déjà écrites ne sont jamais traduites : seule l'interface change.

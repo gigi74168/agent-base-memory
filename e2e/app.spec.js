@@ -127,13 +127,14 @@ test('la vue graphe dessine les notes et ouvre les filtres', async ({ page }, te
 });
 
 test('changer de thème et créer un jeton pour un agent', async ({ page }) => {
-  await page.goto('/settings');
+  await page.goto('/settings/apparence');
   await page.locator('.theme-card[data-theme-id="paul"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'paul');
   const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
   expect(accent.toLowerCase()).toBe('#ff9500');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'paul');
+  await page.goto('/settings/agents');
   await page.getByLabel('Nom du jeton').fill(`agent-${uid()}`);
   await page.getByRole('button', { name: 'Créer' }).click();
   await expect(page.locator('.secret-box code').first()).toHaveText(/^abm_/);
