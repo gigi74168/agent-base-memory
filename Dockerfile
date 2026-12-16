@@ -2,7 +2,9 @@
 # Agent Base Memory : image légère multi-architecture (amd64 pour ZimaOS/PC, arm64 pour NAS ARM et Raspberry Pi).
 
 # --- étape 1 : dépendances de production seulement ---
-FROM node:22-alpine AS deps
+# Elles sont en JavaScript pur : on les installe sur la machine qui construit (sans émulation),
+# puis on les copie dans l'image arm64. Plus rapide, et évite les plantages de Node émulé.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \

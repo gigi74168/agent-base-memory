@@ -2,6 +2,18 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié] (sortira en 0.2.1)
+
+### Installation
+- Fichiers compose prêts à coller qui téléchargent l'image toute prête : `compose/ugreen.yml` (NAS UGREEN), `compose/zimaos.yml` (ZimaOS, CasaOS) et `docker-compose.yml` (Portainer, Dockge, ligne de commande), avec le choix de la version (`latest`, `edge` ou un numéro).
+- Tutos pas à pas pour l'appli Docker du NAS UGREEN, ZimaOS, Portainer, Dockge et la ligne de commande.
+
+### Corrections
+- Image arm64 : les dépendances s'installent sans émulation, ce qui corrige l'échec de publication sur GHCR.
+
+### Documentation
+- Nouvelle vidéo de démo d'1 minute qui montre toutes les fonctions.
+
 ## [0.2.0-beta] - 2026-12-15
 
 Pré-version : les éditeurs intégrés, activés par défaut. Détails et limites dans [docs/editeurs.md](docs/editeurs.md).

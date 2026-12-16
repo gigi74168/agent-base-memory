@@ -1,0 +1,32 @@
+# Agent Base Memory sur NAS UGREEN (UGOS Pro), à coller dans Docker → Projet → Créer.
+# Aucun fichier .env nécessaire. Avant de déployer :
+#   1. crée le dossier /volume1/docker/agent-base-memory/donnees dans l'appli Fichiers ;
+#   2. vérifie PUID/PGID avec la commande « id » en SSH (uid= et gid=) et change-les plus bas si besoin.
+# Ensuite : conteneur agent-base-memory → Journal pour lire le code d'installation, puis http://IP-DU-NAS:3000
+services:
+  memory:
+    # latest = dernière version stable ; edge = dernière version de développement ; ou un numéro : 0.2.0-beta
+    image: ghcr.io/gigi74168/agent-base-memory:latest
+    container_name: agent-base-memory
+    restart: unless-stopped
+    ports:
+      - "3000:3000"                 # à gauche : le port sur le NAS, change-le s'il est déjà pris
+    environment:
+      PUID: "1000"
+      PGID: "10"                    # groupe « admin » sur UGOS ; mets ton gid= si c'est différent
+      TZ: Europe/Paris
+      PUBLIC_URL: ""                # ex : https://memoire.mondomaine.fr si tu passes par Cloudflare
+      GIT_HISTORY: "true"
+      MAX_IMAGE_MB: "10"
+      TUNNEL_TOKEN: ""              # jeton du tunnel Cloudflare (voir docs/cloudflare.md), sinon laisse vide
+    volumes:
+      - /volume1/docker/agent-base-memory/donnees:/data
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          memory: 512m

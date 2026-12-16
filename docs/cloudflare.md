@@ -34,12 +34,15 @@ docker compose up -d
 docker compose logs memory   # tu dois voir « [tunnel] démarrage de Cloudflare Tunnel »
 ```
 
-Le compose fourni passe déjà `TUNNEL_TOKEN` au conteneur. Si tu écris ton compose à la main (interface du NAS), ajoute juste la variable :
+Selon ton gestionnaire Docker :
 
-```yaml
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
-```
+| Gestionnaire | Où mettre le jeton |
+|---|---|
+| Ligne de commande, Dockge | Dans `.env` (Dockge : la case `.env` sous le compose), comme ci-dessus. |
+| Portainer | *Stack → Environment variables* : `TUNNEL_TOKEN`. |
+| NAS UGREEN, ZimaOS | Dans la ligne `TUNNEL_TOKEN: ""` de [`compose/ugreen.yml`](../compose/ugreen.yml) ou [`compose/zimaos.yml`](../compose/zimaos.yml), entre les guillemets. Ne partage plus ce fichier ensuite. |
+
+Puis redéploie le projet ou la pile.
 
 `PUBLIC_URL` sert à afficher les bonnes adresses MCP et API dans les réglages.
 

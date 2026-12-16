@@ -1,14 +1,21 @@
-# Agent Base Memory : à copier sur ton NAS (UGREEN, ZimaOS, Synology, PC Linux…).
-# Démarrer : docker compose up -d   puis lire le code d'installation : docker compose logs memory
+# Agent Base Memory : installation sur n'importe quelle machine avec Docker (NAS, PC Linux, Raspberry Pi…).
+# L'image est téléchargée toute prête depuis GitHub (amd64 et arm64) : rien à construire.
+#
+#   docker compose up -d
+#   docker compose logs memory      ← affiche le code d'installation
+#
+# Les réglages viennent du fichier .env à côté (modèle : .env.example). Sans .env, les valeurs après « :- » servent.
+# Fichiers prêts à coller sans .env : compose/ugreen.yml, compose/zimaos.yml.
 services:
   memory:
-    image: ghcr.io/gigi74168/agent-base-memory:latest
+    # latest = dernière version stable ; edge = dernière version de développement ; ou un numéro : 0.2.0-beta
+    image: ghcr.io/gigi74168/agent-base-memory:${VERSION:-latest}
     container_name: agent-base-memory
     restart: unless-stopped
     ports:
       - "${PORT_HOTE:-3000}:3000"
     environment:
-      PUID: ${PUID:-1000}          # ton utilisateur sur le NAS (commande : id)
+      PUID: ${PUID:-1000}          # ton utilisateur sur la machine (commande : id)
       PGID: ${PGID:-1000}
       TZ: ${TZ:-Europe/Paris}
       PUBLIC_URL: ${PUBLIC_URL:-}  # ex : https://memoire.mondomaine.fr (utile derrière Cloudflare)
@@ -28,4 +35,3 @@ services:
       resources:
         limits:
           memory: 512m
-
