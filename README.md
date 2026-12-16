@@ -59,7 +59,7 @@ Sur téléphone :
 
 ## Installation rapide
 
-Il faut Docker. L'image est téléchargée toute prête depuis GitHub (amd64 et arm64) : rien à construire.
+Il faut Docker. L'image est téléchargée toute prête depuis GitHub (amd64 et arm64) : rien à construire. 64 Mo de mémoire vive suffisent pour 1 000 notes ([configuration requise](docs/configuration-requise.md)).
 
 | Ta machine | Fichier à coller |
 |---|---|
@@ -82,6 +82,7 @@ Ouvre `http://IP-DE-TA-MACHINE:3000`, entre le code d'installation, choisis ton 
 
 Guides détaillés :
 
+- [Configuration requise (mémoire, processeur, disque mesurés)](docs/configuration-requise.md)
 - [Installation pas à pas : UGREEN, ZimaOS, Portainer, Dockge, ligne de commande](docs/installation-nas.md)
 - [Accès depuis Internet avec Cloudflare](docs/cloudflare.md)
 - [Brancher tes agents IA (MCP)](docs/mcp.md)

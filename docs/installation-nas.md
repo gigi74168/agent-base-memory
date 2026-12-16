@@ -2,7 +2,7 @@
 
 L'image `ghcr.io/gigi74168/agent-base-memory` existe pour **amd64** (PC, NAS Intel/AMD, ZimaOS, ZimaBoard) et **arm64** (NAS ARM, Raspberry Pi 4/5, Mac M1+ via Docker Desktop). Docker choisit tout seul la bonne version.
 
-Besoin minimum : 1 cœur, ~60 Mo de RAM au repos (limite conseillée 512 Mo), quelques Mo de disque en plus de tes notes.
+Besoin minimum : 1 cœur, 64 Mo de RAM pour ~1 000 notes (128 Mo pour ~10 000), ~340 Mo de disque pour l'image en plus de tes notes. Tous les chiffres mesurés : [configuration requise](configuration-requise.md).
 
 ## Sommaire
 
