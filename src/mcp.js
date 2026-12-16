@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { HttpError } from './errors.js';
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 
 const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
 const fail = (err) => ({ isError: true, content: [{ type: 'text', text: err instanceof HttpError ? `${err.code}: ${err.message}${err.currentVersion ? ` (version actuelle : ${err.currentVersion})` : ''}` : `Erreur : ${err.message}` }] });

@@ -1,4 +1,5 @@
 // Petits outils d'interface partagés (sans framework).
+import { LOCALE } from './i18n.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const ICONS = '/vendor/papicons.svg';
 export function ico(name, cls = '') {
@@ -35,7 +36,7 @@ export const debounce = (fn, ms) => {
   return d;
 };
 export const isMobile = () => matchMedia('(max-width: 760px)').matches;
-export const fmtDate = (iso) => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const fmtDate = (iso) => new Date(iso).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const fmtSize = (n) => (n < 1024 ? `${n} o` : n < 1048576 ? `${(n / 1024).toFixed(0)} Ko` : `${(n / 1048576).toFixed(1).replace('.', ',')} Mo`);
 export const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },

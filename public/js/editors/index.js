@@ -1,4 +1,5 @@
 // Ouvre un fichier dans le bon éditeur. Les fichiers texte (document, tableur, code, txt) s'enregistrent seuls.
+import { T } from '../i18n.js';
 import { h, ico, isMobile, LS } from '../ui.js';
 import { files } from '../api.js';
 import { AutoSaver, conflictBanner, TEXT_KINDS } from './common.js';
@@ -6,7 +7,7 @@ import { AutoSaver, conflictBanner, TEXT_KINDS } from './common.js';
 // mount : élément qui reçoit l'éditeur. setState(texte, classe) : indicateur « Enregistré ».
 // opts : { prompt, onCopy, size } — prompt ouvre une petite fenêtre (lien), onCopy crée une copie modifiable.
 export async function openFileView(mount, { path, kind, size, setState, prompt, onCopy, data }) {
-  mount.replaceChildren(h('div', { class: 'editor-loading' }, h('span', { class: 'spinner' }), 'Ouverture…'));
+  mount.replaceChildren(h('div', { class: 'editor-loading' }, h('span', { class: 'spinner' }), T('Ouverture…')));
   if (!TEXT_KINDS.has(kind)) {
     const { officeView } = await import('./office.js');
     await officeView(mount, { path, kind, size, onCopy });
@@ -22,8 +23,8 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
     onState: setState,
     onConflict: (fresh) => {
       if (mount.querySelector('.conflict')) return;
-      mount.prepend(conflictBanner('Quelqu\'un (un agent ?) a modifié ce fichier pendant que tu travaillais.', {
-        onTheirs: () => { saver.content = fresh.content; saver.version = fresh.version; saver.dirty = false; editor?.setContent(fresh.content); setState('À jour', ''); },
+      mount.prepend(conflictBanner(T('Quelqu\'un (un agent ?) a modifié ce fichier pendant que tu travaillais.'), {
+        onTheirs: () => { saver.content = fresh.content; saver.version = fresh.version; saver.dirty = false; editor?.setContent(fresh.content); setState(T('À jour'), ''); },
         onMine: () => { saver.version = fresh.version; saver.dirty = true; saver.save({ force: true }); },
       }));
     },
@@ -50,8 +51,8 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
 
   const bar = [];
   if (kind === 'document') {
-    const label = () => (mode === 'code' ? 'Mise en page' : 'Code HTML');
-    const btn = h('button', { class: 'btn ghost small mode-switch', type: 'button', title: 'Changer de mode', onclick: async () => {
+    const label = () => (mode === 'code' ? T('Mise en page') : T('Code HTML'));
+    const btn = h('button', { class: 'btn ghost small mode-switch', type: 'button', title: T('Changer de mode'), onclick: async () => {
       await saver.flush();
       mode = mode === 'code' ? 'doc' : 'code';
       LS.set(`abm-docmode:${path}`, mode);

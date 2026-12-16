@@ -4,6 +4,25 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
+## [0.3.0] - 2026-12-16
+
+### Premier lancement guidé
+- Un assistant remplace l'ancien écran d'installation : bonjour avec les fonctionnalités, choix de la langue, du thème, de la structure de la mémoire, création du compte, 2FA, puis tunnel Cloudflare (facultatif, bouton **Passer**).
+- Visite guidée de l'appli juste après, avec **Suivant** et **Tout passer** (ou `Échap`). Elle se relance dans Réglages → Aide.
+
+### Structures de mémoire
+- 5 modèles au choix : **Mémoire pour agents** (`memory/core.md`, `facts/` avec `preferences.md`, `materiel.md` et `infra.md`, `projects/`, `journal/` du jour, `inbox/`, `archive/`), **PARA**, **Zettelkasten**, **Simple** et **Vide**.
+- Chaque modèle écrit `agents/Règles.md` pour dire aux agents où ranger quoi.
+- Réglages → Structure de la mémoire : ajoute une structure à une base existante, sans rien remplacer ni supprimer.
+- API : `GET /templates` et `POST /templates/{id}/apply` (administrateur seulement).
+
+### Langues
+- L'interface existe en **français, anglais, espagnol, italien et russe**. Elle suit le navigateur, et se change à l'écran de bienvenue ou dans Réglages → Langue. La page de validation MCP suit aussi.
+
+### Cloudflare
+- Le jeton du tunnel se colle directement dans l'appli (premier lancement ou Réglages), avec l'état en direct. Il est gardé dans le dossier des données en `600` et jamais réaffiché. `TUNNEL_TOKEN` dans le compose marche toujours et reste prioritaire.
+- API : `GET`, `PUT` et `DELETE /tunnel` (administrateur seulement).
+
 ### Agents IA
 - Nouveau skill `skills/agent-base-memory` : une fiche que Claude (appli ou Claude Code) charge tout seul pour savoir utiliser la base (chercher avant d'écrire, éviter les conflits, liens et tags, journal de l'agent, images et fichiers). Mode d'emploi dans [docs/mcp.md](docs/mcp.md#6-apprendre-à-tes-agents-à-sen-servir-skill).
 - Le serveur MCP donne un mode d'emploi plus complet aux agents : lire `agents/Règles.md`, que faire en cas de conflit, tenir son journal, pas de secrets dans les notes.

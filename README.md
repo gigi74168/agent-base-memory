@@ -29,11 +29,20 @@
 - **Sécurisé** : mot de passe + **code à 6 chiffres (2FA)**, cookies sécurisés, protection CSRF, limite d'essais, jetons révocables.
 - **Pensé pour le téléphone** : barre du bas, tiroir de fichiers au doigt, zones tactiles de 44 px, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **Éditeurs intégrés** (v0.2, activés par défaut) : document façon traitement de texte, **tableur** avec formules en français, **présentations** avec mode plein écran, **éditeur de code** coloré. Les fichiers **Word, Excel et PowerPoint** s'affichent en aperçu et se transforment en copie modifiable en un clic. Voir [docs/editeurs.md](docs/editeurs.md).
+- **Premier lancement guidé** (v0.3) : présentation, langue, thème, **structure de la mémoire**, compte et 2FA, tunnel Cloudflare, puis une visite guidée (avec **Tout passer**). Voir [docs/premier-lancement.md](docs/premier-lancement.md).
+- **Structures de mémoire prêtes** : « Mémoire pour agents » (`memory/core.md`, `facts/`, `projects/`, `journal/`, `inbox/`, `archive/`), PARA, Zettelkasten, Simple ou Vide. Ajoutables plus tard sans rien écraser.
+- **5 langues** : français, anglais, espagnol, italien et russe.
 - **6 thèmes** : Obsidian (noir et violet), Paul (orange), Basique, OLED, GitHub et Galet.
 - **Docker léger multi-architecture** (amd64 + arm64) : NAS UGREEN, ZimaOS, Raspberry Pi, serveur, PC.
-- **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans `.env` et l'appli est en ligne en HTTPS, sans ouvrir de port. Compatible Cloudflare Access.
+- **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli (ou dans `.env`) et elle est en ligne en HTTPS, sans ouvrir de port. Compatible Cloudflare Access.
 
 ## Captures
+
+Le premier lancement (v0.3) :
+
+| Bienvenue | Structure de la mémoire | Visite guidée |
+|---|---|---|
+| ![Écran de bienvenue](docs/screenshots/ordi-assistant-bienvenue.png) | ![Choix de la structure de la mémoire](docs/screenshots/ordi-assistant-structure.png) | ![Visite guidée](docs/screenshots/ordi-visite-guidee.png) |
 
 | Carte des notes (Obsidian) | Éditeur avec aperçu (Paul) |
 |---|---|
@@ -126,7 +135,7 @@ donnees/
 
 Chaque version a son tag git, sa page de version GitHub, son image Docker (`ghcr.io/gigi74168/agent-base-memory:0.1.0`, `:0.1`, `:latest`) et sa ligne dans le [CHANGELOG](CHANGELOG.md). L'image `:edge` suit la branche `main`.
 
-La version 0.2.1 est la première version stable avec les éditeurs intégrés (arrivés en pré-version 0.2.0-beta) et la connexion MCP par page de validation. Elle devient `:latest` une fois publiée. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
+La version 0.3.0 ajoute le premier lancement guidé, les structures de mémoire, les 5 langues et le réglage du tunnel Cloudflare dans l'appli. Elle devient `:latest` une fois publiée. Ce qui est prévu plus tard est dans la [ROADMAP](ROADMAP.md).
 
 ## Licence
 

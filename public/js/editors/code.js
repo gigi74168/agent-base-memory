@@ -1,4 +1,5 @@
 // Éditeur de code et de texte (CodeMirror 6) : coloration, numéros de ligne, recherche, complétion simple.
+import { T } from '../i18n.js';
 import { h } from '../ui.js';
 import { loadVendor } from './common.js';
 
@@ -81,7 +82,7 @@ export async function codeEditor(mount, { path, content, onChange, onSave, wrap 
     ]),
     V.EditorState.readOnly.of(readOnly),
     V.EditorView.updateListener.of((u) => { if (u.docChanged) onChange?.(u.state.doc.toString()); }),
-    V.EditorView.contentAttributes.of({ 'aria-label': `Contenu de ${path.split('/').pop()}`, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }),
+    V.EditorView.contentAttributes.of({ 'aria-label': T('Contenu de {name}', { name: path.split('/').pop() }), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }),
   ];
   const host = h('div', { class: 'code-host' });
   mount.replaceChildren(host);

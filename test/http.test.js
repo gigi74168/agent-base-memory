@@ -8,7 +8,7 @@ test('installation : code d\'installation obligatoire, puis 2FA', async () => {
   const s = await startServer({ setup: false });
   try {
     let r = await s.req('GET', '/api/auth/status');
-    assert.deepEqual(r.json, { configured: false, loggedIn: false, user: null });
+    assert.deepEqual(r.json, { configured: false, loggedIn: false, user: null, notes: 0 });
     r = await s.req('POST', '/api/auth/setup', { body: { username: 'paul', password: 'motdepasse-solide', setupToken: 'mauvais-code' } });
     assert.equal(r.status, 403);
     r = await s.req('POST', '/api/auth/setup', { body: { username: 'paul', password: 'court', setupToken: 'setup-token-test' } });

@@ -1,4 +1,5 @@
 // Petit client pour l'API (cookie de session + en-tête anti-CSRF).
+import { T } from './i18n.js';
 export class ApiError extends Error {
   constructor(status, body) {
     super(body?.message || `Erreur ${status}`);
@@ -46,7 +47,7 @@ export const files = {
   history: (p) => api('GET', `/api/v1/files/${enc(p)}/history`).then((r) => r.history),
   raw: async (p) => {
     const r = await fetch(`/files/${enc(p)}`, { credentials: 'same-origin' });
-    if (!r.ok) throw new ApiError(r.status, { message: `Fichier illisible (${r.status})` });
+    if (!r.ok) throw new ApiError(r.status, { message: T('Fichier illisible ({status})', { status: r.status }) });
     return r.arrayBuffer();
   },
 };

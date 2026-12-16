@@ -30,6 +30,7 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `TRUST_PROXY` | réseau local | Proxys de confiance pour `X-Forwarded-*`. Par défaut : boucle locale et adresses privées (cloudflared, Nginx Proxy Manager… sur le même réseau). Un nombre (`1`) = nombre de proxys devant l'appli. `false` = aucun. |
 | `COOKIE_SECURE` | `auto` | `auto` : cookie `Secure` dès que la requête arrive en HTTPS. `true` / `false` pour forcer. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`. |
+| `CLOUDFLARED_BIN` | `cloudflared` | Programme lancé pour le tunnel réglé dans l'appli. Déjà dans l'image Docker. |
 
 ## Compose (`.env`)
 
@@ -37,7 +38,7 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 |---|---|
 | `DOSSIER_DONNEES` | Dossier de la machine monté sur `/data`. |
 | `PORT_HOTE` | Port ouvert sur la machine. |
-| `TUNNEL_TOKEN` | Jeton du tunnel Cloudflare intégré. Vide = tunnel éteint. Voir [cloudflare.md](cloudflare.md). |
+| `TUNNEL_TOKEN` | Jeton du tunnel Cloudflare intégré. Vide = tu peux le régler dans l'appli (Réglages). Rempli = il gagne sur le réglage de l'appli. Voir [cloudflare.md](cloudflare.md). |
 | `TUNNEL_TOKEN_FILE` | Chemin d'un fichier qui contient le jeton (secrets Docker), à la place de `TUNNEL_TOKEN`. |
 
 ## Commandes de secours

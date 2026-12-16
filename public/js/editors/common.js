@@ -1,20 +1,21 @@
 // Outils communs aux éditeurs : types de fichiers, chargement des bibliothèques, enregistrement automatique.
+import { T } from '../i18n.js';
 import { h, ico, debounce, toast } from '../ui.js';
 
 export const KINDS = {
-  note: { label: 'Note', icon: 'paper' },
-  slides: { label: 'Présentation', icon: 'multiples-screens' },
-  document: { label: 'Document', icon: 'pen' },
-  sheet: { label: 'Tableur', icon: 'grid' },
-  code: { label: 'Code', icon: 'code' },
-  text: { label: 'Texte', icon: 'list' },
-  docx: { label: 'Word', icon: 'books' },
-  xlsx: { label: 'Excel', icon: 'grid' },
-  pptx: { label: 'PowerPoint', icon: 'multiples-screens' },
+  note: { label: T('Note'), icon: 'paper' },
+  slides: { label: T('Présentation'), icon: 'multiples-screens' },
+  document: { label: T('Document'), icon: 'pen' },
+  sheet: { label: T('Tableur'), icon: 'grid' },
+  code: { label: T('Code'), icon: 'code' },
+  text: { label: T('Texte'), icon: 'list' },
+  docx: { label: T('Word'), icon: 'books' },
+  xlsx: { label: T('Excel'), icon: 'grid' },
+  pptx: { label: T('PowerPoint'), icon: 'multiples-screens' },
   pdf: { label: 'PDF', icon: 'books' },
-  office: { label: 'Fichier Office', icon: 'archive' },
-  image: { label: 'Image', icon: 'gallery' },
-  other: { label: 'Fichier', icon: 'archive' },
+  office: { label: T('Fichier Office'), icon: 'archive' },
+  image: { label: T('Image'), icon: 'gallery' },
+  other: { label: T('Fichier'), icon: 'archive' },
 };
 export const kindOf = (p) => {
   const name = p.split('/').pop().toLowerCase();
@@ -42,7 +43,7 @@ export function loadMammoth() {
     const s = document.createElement('script');
     s.src = '/vendor/mammoth.browser.min.js';
     s.onload = () => resolve(window.mammoth);
-    s.onerror = () => { mammothP = null; reject(new Error('Lecteur Word indisponible')); };
+    s.onerror = () => { mammothP = null; reject(new Error(T('Lecteur Word indisponible'))); };
     document.head.append(s);
   }));
 }
@@ -69,28 +70,28 @@ export class AutoSaver {
     if (content === this.content) return;
     this.content = content;
     this.dirty = true;
-    this.onState?.('Modifié…', '');
+    this.onState?.(T('Modifié…'), '');
     this.schedule();
   }
   async save({ force = false } = {}) {
     if ((!this.dirty && !force) || this.saving) return;
     this.saving = true;
-    this.onState?.('Enregistrement…', 'saving');
+    this.onState?.(T('Enregistrement…'), 'saving');
     const content = this.content;
     try {
       const r = await this.store.save(content, force ? undefined : this.version);
       this.version = r.version;
       this.dirty = this.content !== content;
-      this.onState?.(this.dirty ? 'Modifié…' : 'Enregistré', '');
+      this.onState?.(this.dirty ? T('Modifié…') : T('Enregistré'), '');
       if (this.dirty) this.schedule();
     } catch (e) {
       if (e.status === 409) {
         const fresh = await this.store.load().catch(() => null);
-        this.onState?.('Conflit', 'err');
+        this.onState?.(T('Conflit'), 'err');
         if (fresh) this.onConflict?.(fresh);
       } else {
-        this.onState?.('Erreur', 'err');
-        toast(`Pas enregistré : ${e.message}`, { err: true });
+        this.onState?.(T('Erreur'), 'err');
+        toast(T('Pas enregistré : {msg}', { msg: T(e.message) }), { err: true });
       }
     } finally { this.saving = false; }
   }
@@ -99,8 +100,8 @@ export class AutoSaver {
 
 export function conflictBanner(text, { onTheirs, onMine }) {
   const box = h('div', { class: 'conflict', role: 'alert' }, ico('alert-triangle'), h('span', { style: { flex: '1 1 200px' }, text }),
-    h('button', { class: 'btn', type: 'button', onclick: () => { box.remove(); onTheirs(); } }, 'Prendre leur version'),
-    h('button', { class: 'btn primary', type: 'button', onclick: () => { box.remove(); onMine(); } }, 'Garder la mienne'));
+    h('button', { class: 'btn', type: 'button', onclick: () => { box.remove(); onTheirs(); } }, T('Prendre leur version')),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => { box.remove(); onMine(); } }, T('Garder la mienne')));
   return box;
 }
 

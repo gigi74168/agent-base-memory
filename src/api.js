@@ -2,6 +2,8 @@
 import express from 'express';
 import { badRequest, HttpError } from './errors.js';
 import { openapi } from './openapi.js';
+import { templateList, buildTemplate, LANGS } from './templates.js';
+import { tunnelAvailable } from './tunnel.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -24,7 +26,7 @@ const pathParam = (req) => {
   return p;
 };
 
-export function apiRouter({ store, auth, config }) {
+export function apiRouter({ store, auth, config, tunnel }) {
   const r = express.Router();
   const read = requireScope('read');
   const write = requireScope('write');
@@ -150,6 +152,21 @@ export function apiRouter({ store, auth, config }) {
   r.delete('/files/*', write, ah(async (req, res) => res.json(await store.removeFile(pathParam(req), { author: authorOf(req) }))));
 
   // ---------- jetons (réservé au propriétaire connecté dans le navigateur) ----------
+  // ---------- modèles de structure de la mémoire (propriétaire seulement) ----------
+  r.get('/templates', requireScope('admin'), (_req, res) => res.json({ templates: templateList() }));
+  r.post('/templates/:id/apply', requireScope('admin'), express.json(), ah(async (req, res) => {
+    const lang = LANGS.includes(req.body?.lang) ? req.body.lang : 'fr';
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(req.body?.today || '') ? req.body.today : new Date().toISOString().slice(0, 10);
+    const tpl = buildTemplate(req.params.id, lang, today);
+    if (!tpl) throw new HttpError(404, 'template_not_found', 'Modèle inconnu');
+    res.json(await store.applyTemplate(tpl, { author: authorOf(req), name: req.params.id }));
+  }));
+
+  // ---------- tunnel Cloudflare (propriétaire seulement ; le jeton n'est jamais renvoyé) ----------
+  r.get('/tunnel', requireScope('admin'), (_req, res) => res.json({ ...tunnel.status(), available: tunnelAvailable(tunnel.bin) }));
+  r.put('/tunnel', requireScope('admin'), express.json({ limit: '10kb' }), ah(async (req, res) => res.json(await tunnel.setToken(req.body?.token))));
+  r.delete('/tunnel', requireScope('admin'), ah(async (_req, res) => res.json(await tunnel.clear())));
+
   r.get('/tokens', requireScope('admin'), (_req, res) => res.json({ tokens: auth.listTokens() }));
   r.post('/tokens', requireScope('admin'), express.json(), ah(async (req, res) => res.status(201).json(await auth.createToken(req.body || {}))));
   r.delete('/tokens/:id', requireScope('admin'), ah(async (req, res) => res.json(await auth.revokeToken(req.params.id))));

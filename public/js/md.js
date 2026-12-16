@@ -1,4 +1,5 @@
 // Rendu Markdown sûr : [[wikilinks]], ![[images]], #tags, images relatives, SVG en ligne, le tout nettoyé par DOMPurify.
+import { T } from './i18n.js';
 import { enc } from './api.js';
 
 const IMG_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
@@ -68,7 +69,7 @@ export function renderMarkdown(text, { path = '', resolve }) {
         return `<img src="/files/${enc(r)}" alt="${esc(target)}"${w} loading="lazy">`;
       }
       if (r) return `<a class="wikilink" data-target="${esc(r)}">${esc(target)}</a>`;
-      return `<span class="callout-missing">${esc(target)} (introuvable)</span>`;
+      return `<span class="callout-missing">${esc(target)} (${esc(T('introuvable'))})</span>`;
     })
     .replace(/\[\[([^\[\]\n]+?)\]\]/g, (_m, inner) => {
       const [targetPart, alias] = inner.split('|');
@@ -77,7 +78,7 @@ export function renderMarkdown(text, { path = '', resolve }) {
       const label = (alias || targetPart).trim();
       return r
         ? `<a class="wikilink" data-target="${esc(r)}">${esc(label)}</a>`
-        : `<a class="wikilink missing" data-create="${esc(target)}" title="Cette note n'existe pas encore : clique pour la créer">${esc(label)}</a>`;
+        : `<a class="wikilink missing" data-create="${esc(target)}" title="${esc(T('Cette note n\'existe pas encore : clique pour la créer'))}">${esc(label)}</a>`;
     })
     .replace(TAG_RE, (_m, pre, tag) => (/^\d+$/.test(tag) ? _m : `${pre}<a class="tag" data-tag="${esc(tag)}">#${esc(tag)}</a>`)));
 
@@ -118,7 +119,7 @@ export function renderMarkdown(text, { path = '', resolve }) {
     box.type = 'checkbox';
     box.checked = span.dataset.checked === '1';
     box.dataset.task = String(i);
-    box.setAttribute('aria-label', 'Tâche');
+    box.setAttribute('aria-label', T('Tâche'));
     span.closest('li')?.classList.add('task');
     span.replaceWith(box);
   });

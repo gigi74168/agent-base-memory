@@ -28,6 +28,8 @@ if [ -n "${TUNNEL_TOKEN:-}" ] || [ -n "${TUNNEL_TOKEN_FILE:-}" ]; then
   if [ "${1:-}" = "node" ]; then
     start_tunnel &
   fi
+  # l'appli affiche alors le tunnel comme réglé par le conteneur et ne lance pas le sien
+  export ABM_TUNNEL_ENV=1
 fi
 # l'appli n'a pas besoin du jeton : on le retire de son environnement
 unset TUNNEL_TOKEN TUNNEL_TOKEN_FILE 2>/dev/null || true
