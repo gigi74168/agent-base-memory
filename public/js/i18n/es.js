@@ -739,4 +739,8 @@ export default {
   "Les agents peuvent faire des captures de tes notes et diapos (outil screenshot du MCP).": "Los agentes pueden hacer capturas de tus notas y diapositivas (herramienta screenshot del MCP).",
   "Pour les activer, dans le fichier .env puis docker compose up -d :": "Para activarlas, en el archivo .env y luego docker compose up -d:",
   "Guide des captures": "Guía de capturas",
+  "Note pas encore créée": "Nota aún no creada",
+  "{n} liens": "{n} enlaces",
+  "Écartement des notes": "Separación de las notas",
+  "Écartement": "Separación",
 };

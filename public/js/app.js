@@ -1676,9 +1676,38 @@ function nodeColor(n) {
   if (n.type === 'tag') return cssVar('--warn') || '#e5a50a';
   return folderColor(n.folder);
 }
-function makeGraph(el, { onClick, labels = 'hover', small = false } = {}) {
+// Forces du graphe : les notes sans lien sont tirées vers le centre (comme une gravité) au lieu
+// d'être repoussées loin du reste ; « spread » (0,5 à 2) règle l'écartement général.
+function graphForces(g, spread = 1) {
+  g.d3Force('charge')?.strength(-42 * spread).distanceMax(240 * spread);
+  g.d3Force('link')?.distance(34 * spread);
+  let nodes = [];
+  const gravity = (alpha) => {
+    for (const n of nodes) {
+      const k = (n.degree ? 0.035 : 0.14) / spread * alpha;
+      n.vx -= (n.x || 0) * k; n.vy -= (n.y || 0) * k;
+    }
+  };
+  gravity.initialize = (ns) => { nodes = ns; };
+  g.d3Force('gravity', gravity);
+}
+const coarsePointer = () => matchMedia('(pointer: coarse)').matches;
+function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } = {}) {
   if (!window.ForceGraph) { el.append(h('div', { class: 'empty', text: T('Graphe indisponible.') })); return null; }
   let hover = null; const neighbors = new Map();
+  // Au doigt : un 1er toucher montre la note et ses voisines, un 2e (ou « Ouvrir ») l'ouvre.
+  const touch = !small && coarsePointer();
+  let picked = null;
+  const pick = h('div', { class: 'graph-pick hidden', role: 'status' });
+  const choose = (n) => {
+    picked = n; hover = n;
+    if (!n) { pick.classList.add('hidden'); return; }
+    const deg = neighbors.get(n.id)?.size || 0;
+    pick.replaceChildren(h('div', { class: 'meta' }, h('b', { text: n.title }), h('small', { text: n.type === 'missing' ? T('Note pas encore créée') : n.type === 'tag' ? T('Tag') : T('{n} liens', { n: deg }) })),
+      h('button', { class: 'btn primary small', type: 'button', onclick: () => onClick?.(n) }, n.type === 'missing' ? T('Créer') : T('Ouvrir')),
+      iconBtn('cross', T('Fermer'), () => choose(null)));
+    pick.classList.remove('hidden');
+  };
   const g = window.ForceGraph()(el)
     .backgroundColor('rgba(0,0,0,0)')
     .nodeId('id')
@@ -1691,8 +1720,9 @@ function makeGraph(el, { onClick, labels = 'hover', small = false } = {}) {
     .cooldownTicks(small ? 80 : 200)
     .d3VelocityDecay(0.3)
     .enableNodeDrag(!small)
-    .onNodeHover((n) => { hover = n; el.style.cursor = n ? 'pointer' : ''; })
-    .onNodeClick((n) => onClick?.(n))
+    .onNodeHover((n) => { if (!touch) hover = n; el.style.cursor = n ? 'pointer' : ''; })
+    .onNodeClick((n) => { if (touch && picked !== n) choose(n); else onClick?.(n); })
+    .onBackgroundClick(() => { if (touch) choose(null); })
     .nodeCanvasObject((n, ctx, scale) => {
       const r = Math.sqrt(1 + Math.sqrt(n.degree || 0) * (small ? 0.8 : 1.6)) * (small ? 3 : 4);
       const dim = hover && hover !== n && !(neighbors.get(hover.id)?.has(n.id));
@@ -1711,7 +1741,11 @@ function makeGraph(el, { onClick, labels = 'hover', small = false } = {}) {
       }
       ctx.globalAlpha = 1;
     })
-    .nodePointerAreaPaint((n, color, ctx) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(n.x, n.y, 8, 0, 2 * Math.PI); ctx.fill(); });
+    .nodePointerAreaPaint((n, color, ctx, scale) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(n.x, n.y, Math.max(8, (touch ? 22 : 10) / (scale || 1)), 0, 2 * Math.PI); ctx.fill(); });
+  if (!small) graphForces(g, spread);
+  el.__graph = g; // lu par les tests e2e (positions des nœuds)
+  if (touch) el.append(pick);
+  g.__spread = (v) => { graphForces(g, v); g.d3ReheatSimulation(); };
   g.__setData = (data) => {
     neighbors.clear();
     for (const l of data.links) {
@@ -1750,12 +1784,15 @@ async function showGraph() {
   const el = h('div', { class: 'graph-view', id: 'graph' });
   const check = (key, label) => h('label', {}, h('input', { type: 'checkbox', checked: graphOpts[key], onchange: (e) => { graphOpts[key] = e.target.checked; LS.set(`abm-g-${key}`, e.target.checked); loadGraphData(); } }), label);
   const filter = h('input', { class: 'input', type: 'search', placeholder: T('Filtrer (titre, dossier, tag)…'), value: graphOpts.filter, oninput: debounce((e) => { graphOpts.filter = e.target.value; loadGraphData(); }, 200) });
+  const spreadIn = h('input', { type: 'range', min: '0.5', max: '2', step: '0.1', value: String(LS.get('abm-g-spread', 1)), 'aria-label': T('Écartement des notes'),
+    oninput: debounce((e) => { const v = Number(e.target.value); LS.set('abm-g-spread', v); state.graph?.__spread(v); }, 120) });
   const tools = h('div', { class: `graph-tools${LS.get('abm-g-tools', !isMobile()) ? '' : ' hidden'}` }, filter, check('unresolved', T('Notes pas encore créées')), check('tags', T('Afficher les tags')), check('orphans', T('Notes sans lien')),
-    h('button', { class: 'btn', onclick: () => state.graph?.zoomToFit(500, 40) }, T('Recentrer')));
+    h('label', { class: 'graph-range' }, h('span', { text: T('Écartement') }), spreadIn),
+    h('button', { class: 'btn', onclick: () => state.graph?.zoomToFit(500, isMobile() ? 24 : 40) }, T('Recentrer')));
   const toggleTools = iconBtn('filter', T('Filtres'), () => { tools.classList.toggle('hidden'); LS.set('abm-g-tools', !tools.classList.contains('hidden')); });
   setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: center ? T('Graphe autour de {name}', { name: stripMd(center.split('/').pop()) }) : T('Graphe') })), toggleTools,
     center ? iconBtn('arrow-left', T('Tout le graphe'), () => go('/graph')) : null), el, tools, h('div', { class: 'graph-legend', id: 'graph-legend' }));
-  state.graph = makeGraph(el, { onClick: (n) => { if (n.type === 'note') go(noteUrl(n.id)); else if (n.type === 'tag') go(`/search?tag=${encodeURIComponent(n.id.slice(4))}`); else if (n.type === 'missing') createNote(n.title).catch((e) => toast(T(e.message), { err: true })); } });
+  state.graph = makeGraph(el, { spread: LS.get('abm-g-spread', 1), onClick: (n) => { if (n.type === 'note') go(noteUrl(n.id)); else if (n.type === 'tag') go(`/search?tag=${encodeURIComponent(n.id.slice(4))}`); else if (n.type === 'missing') createNote(n.title).catch((e) => toast(T(e.message), { err: true })); } });
   state.graphCenter = center;
   await loadGraphData(true);
 }
@@ -1780,7 +1817,7 @@ async function loadGraphData(first = false) {
   const old = new Map((g.graphData().nodes || []).map((n) => [n.id, n]));
   nodes = nodes.map((n) => { const o = old.get(n.id); return o ? Object.assign(o, n) : { ...n }; });
   g.__setData({ nodes, links: links.map((l) => ({ ...l })) });
-  if (first) g.onEngineStop(() => { if (!g.__fitted) { g.__fitted = true; g.zoomToFit(500, 50); } });
+  if (first) g.onEngineStop(() => { if (!g.__fitted) { g.__fitted = true; g.zoomToFit(500, isMobile() ? 24 : 50); } });
   const tops = [...new Set(nodes.filter((n) => n.type === 'note').map((n) => (n.folder || '').split('/')[0]))].slice(0, 8);
   const legend = $('#graph-legend');
   if (legend) legend.replaceChildren(h('div', { text: `${nodes.filter((n) => n.type === 'note').length} notes · ${links.length} liens` }),
