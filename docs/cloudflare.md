@@ -9,6 +9,7 @@ L'appli est faite pour ça :
 - elle lit `X-Forwarded-Proto` / `X-Forwarded-For` des proxys de ton réseau local (dont le tunnel intégré), donc le cookie de session passe en **`Secure`** tout seul en HTTPS et la limite d'essais voit la vraie adresse IP ;
 - le serveur MCP répond en JSON simple, sans connexion longue : il passe sans souci dans le tunnel ;
 - l'API et la connexion envoient `Cache-Control: no-store`, rien de privé n'est mis en cache par Cloudflare.
+- les fichiers de l'interface envoient `Cache-Control: no-cache` : après une mise à jour, Cloudflare et le navigateur prennent tout de suite la nouvelle version.
 
 ## 1. Créer le tunnel et récupérer le jeton
 

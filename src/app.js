@@ -212,11 +212,15 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     '/vendor/marked.umd.js': `${NM}/marked/lib/marked.umd.js`,
     '/vendor/purify.min.js': `${NM}/dompurify/dist/purify.min.js`,
   };
-  for (const [url, file] of Object.entries(vendor)) app.get(url, (_req, res) => res.set('Cache-Control', 'public, max-age=86400').sendFile(file));
+  // L'interface n'a pas de numéro de version dans ses adresses : le navigateur (et Cloudflare)
+  // doivent revérifier chaque fichier, sinon une mise à jour garde l'ancienne interface.
+  // La revérification coûte une réponse 304 vide quand rien n'a changé.
+  const REVALIDATE = 'no-cache';
+  for (const [url, file] of Object.entries(vendor)) app.get(url, (_req, res) => res.set('Cache-Control', REVALIDATE).sendFile(file));
   app.use('/fonts', express.static(path.join(NM, '@fontsource-variable/sn-pro/files'), { maxAge: '30d', fallthrough: true }));
   app.use(express.static(PUBLIC, {
     index: false,
-    setHeaders: (res, p) => res.set('Cache-Control', p.endsWith('.html') ? 'no-cache' : 'public, max-age=3600'),
+    setHeaders: (res) => res.set('Cache-Control', REVALIDATE),
   }));
   const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
   app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/login', '/setup', '/search', '/render', '/browse', '/browse/*'], (_req, res) => {
