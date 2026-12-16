@@ -356,6 +356,11 @@ function buildTree() {
 function renderTree() {
   if (!els.tree) return;
   const activePath = state.current?.path || state.file?.path;
+  // Rien n'a changé dans la liste (cas des mises à jour en direct) : on garde les mêmes éléments,
+  // sinon un appui long ou un glisser en cours sur la liste serait coupé.
+  const sig = JSON.stringify([activePath, LANG, coarse(), [...state.openFolders].sort(), state.folders, state.notes.map((n) => n.path), state.files.map((f) => [f.path, f.kind, f.name])]);
+  if (sig === els.tree.dataset.sig && els.tree.childElementCount) return;
+  els.tree.dataset.sig = sig;
   const make = (node) => {
     const items = [];
     const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, LANG));

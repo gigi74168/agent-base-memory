@@ -13,7 +13,7 @@ test('réglages : une rubrique à la fois, menu sur ordinateur, liste sur télé
   if (isMobile(ti)) {
     // téléphone : la liste des rubriques, sans rubrique ouverte
     await expect(nav).toBeVisible();
-    await expect(nav.locator('.settings-link')).toHaveCount(7);
+    await expect(nav.locator('.settings-link')).toHaveCount(8);
     await expect(page.locator('.doc.settings')).toHaveCount(0);
     await nav.locator('[data-section="securite"]').tap();
     await expect(page).toHaveURL(/\/settings\/securite$/);
@@ -28,7 +28,7 @@ test('réglages : une rubrique à la fois, menu sur ordinateur, liste sur télé
     await noHorizontalScroll(page);
   } else {
     // ordinateur : le menu à gauche et la première rubrique
-    await expect(nav.locator('.settings-link')).toHaveCount(7);
+    await expect(nav.locator('.settings-link')).toHaveCount(8);
     await expect(nav.locator('.settings-link.on')).toHaveAttribute('data-section', 'apparence');
     await expect(page.locator('.theme-card').first()).toBeVisible();
     await nav.getByRole('link', { name: /Agents IA/ }).click();
