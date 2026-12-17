@@ -101,17 +101,16 @@ test('code : coloration et enregistrement', async ({ page, request }) => {
   expect((await getFile(request, p)).content).toContain('print(bonjour())');
 });
 
-test('Word, Excel et PowerPoint : aperçu puis copie modifiable', async ({ page, request }) => {
+test('Word, Excel et PowerPoint : Word ouvert tel quel, Excel et PowerPoint en aperçu puis copie modifiable', async ({ page, request }) => {
   const id = uid();
   expect((await upload(request, `office/Rapport ${id}.docx`, docx([['Heading1', 'Rapport de stage'], [null, 'Un paragraphe du rapport.']]))).ok()).toBeTruthy();
   expect((await upload(request, `office/Budget ${id}.xlsx`, xlsx([['Poste', 'Montant'], ['Loyer', 500], ['Courses', 250.5]]))).ok()).toBeTruthy();
   expect((await upload(request, `office/Oral ${id}.pptx`, pptx([{ title: 'Mon oral', bullets: [] }, { title: 'Réseau', bullets: ['VLAN 17', 'Grafana'] }]))).ok()).toBeTruthy();
 
+  // Word s'ouvre directement dans son lecteur-éditeur (plus de copie)
   await page.goto(`/file/${encodeURI(`office/Rapport ${id}.docx`)}`);
-  await expect(page.locator('.doc-preview h1')).toHaveText('Rapport de stage');
-  await page.getByRole('button', { name: 'Modifier une copie' }).click();
-  await expect(page).toHaveURL(/Rapport%20.*\.html$/);
-  await expect(page.locator('.doc-page')).toContainText('Un paragraphe du rapport.');
+  await expect(page.locator('.dx-page .dx-p').first()).toHaveText('Rapport de stage');
+  await expect(page.locator('.dx-page')).toContainText('Un paragraphe du rapport.');
 
   await page.goto(`/file/${encodeURI(`office/Budget ${id}.xlsx`)}`);
   await expect(page.locator('.grid td', { hasText: 'Courses' })).toBeVisible();

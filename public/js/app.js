@@ -2251,7 +2251,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }
   else if (k === 's' && state.file?.view?.saver) { e.preventDefault(); state.file.view.saver.save(); }
   else if (k === 'g') { e.preventDefault(); go('/graph'); }
-  else if (k === 'b' && !document.activeElement?.classList.contains('editor') && !document.activeElement?.closest?.('.file-editor, .slides-editor')) { e.preventDefault(); toggleLeft(); }
+  else if (k === 'b' && !document.activeElement?.classList.contains('editor') && !document.activeElement?.closest?.('.file-editor, .slides-editor, .docx-app')) { e.preventDefault(); toggleLeft(); }
   else if (k === 's') e.preventDefault();
 });
 

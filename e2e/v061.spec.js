@@ -1,5 +1,7 @@
-// v0.6.1 : corbeille, onglet Stats, sélecteur de dossier.
+// v0.6.1 : corbeille, onglet Stats, sélecteur de dossier, tableur animé, éditeur Word.
 import { test, expect } from '@playwright/test';
+import { unzipSync, strFromU8 } from 'fflate';
+import { wordDoc } from './office-fixtures.mjs';
 
 const mobile = (ti) => ti.project.name !== 'ordinateur';
 const H = { 'X-ABM': '1' };
@@ -141,4 +143,66 @@ test('tableur animé : le cadre suit la sélection, les lignes naissent, s\'effa
   await expect(page.locator('#save-state')).toHaveText('Enregistré', { timeout: 10_000 });
   const f = await (await request.get(`/api/v1/files/${enc(p)}`)).json();
   expect(f.content).toBe('Nom;Note\nAli;20\nMax;9\nZoé;12\n');
+});
+
+test('Word : le .docx s\'ouvre tel quel, se modifie et reste un vrai .docx', async ({ page, request }, ti) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const p = `word-${ti.project.name}-${Date.now()}/Fiche ${ti.project.name}.docx`;
+  const up = await request.post(`/api/v1/files?path=${encodeURIComponent(p)}`, { headers: { ...H, 'Content-Type': 'application/octet-stream' }, data: wordDoc() });
+  expect(up.ok()).toBeTruthy();
+
+  // lecture : styles, gras, puces, tableau
+  await page.goto(`/file/${enc(p)}`);
+  const doc = page.locator('.dx-page');
+  await expect(doc.locator('.dx-p.s-Heading1')).toHaveText('Fiche projet');
+  await expect(doc.locator('.dx-r', { hasText: 'important' })).toHaveCSS('font-weight', '700');
+  await expect(doc.locator('.dx-num')).toHaveCount(2);
+  await expect(doc.locator('.dx-tbl td', { hasText: 'Camille' })).toBeVisible();
+  await expect(page.locator('.dx-edit-tools')).toBeHidden();
+  await shot(page, ti, 'word-lecture');
+
+  // modification
+  await page.locator('.dx-edit').click();
+  await expect(page.getByRole('button', { name: 'Liste à puces' })).toBeVisible();
+  await doc.locator('.dx-p', { hasText: 'Dernière ligne.' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Ajout');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Une ligne ');
+  await page.getByRole('button', { name: 'Gras (Ctrl+B)' }).click();
+  await page.keyboard.type('en gras');
+  // un troisième point dans la liste
+  await doc.locator('.dx-p', { hasText: 'Deuxième point' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Troisième point');
+  await expect(doc.locator('.dx-num')).toHaveCount(3);
+  // une ligne de tableau en plus
+  await doc.locator('.dx-tbl td', { hasText: '12' }).click();
+  await page.getByRole('button', { name: 'Tableau' }).click();
+  await page.locator('.pop-item', { hasText: 'Ligne en dessous' }).click();
+  await page.keyboard.type('Alex');
+  await expect(page.locator('#save-state')).toHaveText('Enregistré', { timeout: 15_000 });
+  await shot(page, ti, 'word-edition');
+
+  // le fichier enregistré est toujours un .docx complet
+  const res = await request.get(`/files/${enc(p)}`);
+  const zip = unzipSync(new Uint8Array(await res.body()));
+  expect(Object.keys(zip)).toEqual(expect.arrayContaining(['word/document.xml', 'word/styles.xml', 'word/numbering.xml', '[Content_Types].xml']));
+  const xml = strFromU8(zip['word/document.xml']);
+  expect(xml.startsWith('<?xml')).toBeTruthy();
+  expect(xml).toContain('Dernière ligne. Ajout');
+  expect(xml).toMatch(/<w:b\/>.*?<w:t[^>]*>en gras<\/w:t>/s);
+  expect(xml.match(/<w:numId w:val="1"\/>/g)).toHaveLength(3);
+  expect(xml).toContain('Alex');
+  expect(xml).toContain('<w:pStyle w:val="Heading1"/>');
+  expect(xml).toMatch(/<w:sectPr>.*<w:pgSz w:w="11906"/s);
+
+  // et il se relit pareil
+  await page.reload();
+  await expect(doc.locator('.dx-num')).toHaveCount(3);
+  await expect(doc).toContainText('Une ligne en gras');
+  await expect(doc.locator('.dx-tbl tr')).toHaveCount(3);
+  expect(errors).toEqual([]);
 });

@@ -394,3 +394,68 @@ html.render-mode .toasts { display: none; }
   .pdf-edit span { display: none; }
 }
 .pdf-pt-num { align-self: center; padding: 0 8px 0 6px; font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
+
+/* ---------- lecteur et éditeur Word (.docx) ---------- */
+.file-view.kind-docx { overflow: hidden; }
+.docx-app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dx-bar { align-items: center; gap: 4px; padding: 6px 10px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.dx-bar .dx-edit { flex: none; }
+.dx-group { display: flex; align-items: center; gap: 2px; flex: none; }
+.dx-edit-tools { display: none; }
+.docx-app.editing .dx-edit-tools { display: flex; }
+.dx-bar .glyph { font-size: 17px; line-height: 1; font-weight: 600; }
+.dx-zoom-lbl { min-width: 64px; font-variant-numeric: tabular-nums; }
+.dx-zoom-lbl.on { color: var(--accent); }
+.dx-bar select.input { min-height: 32px; padding: 0 8px; font-size: 13px; flex: none; }
+.dx-style { width: 150px; }
+.dx-size { width: 74px; }
+.dx-swatch { font-weight: 700; font-size: 14px; border-bottom: 3px solid #c00000; line-height: 1.1; padding: 0 2px; }
+.dx-swatch.mark { border-bottom-color: #ffff00; }
+.dx-palette { display: grid; grid-template-columns: repeat(5, 28px); gap: 6px; padding: 8px; }
+.dx-color { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; display: grid; place-items: center; padding: 0; transition: transform var(--dur) var(--ease-spring); }
+.dx-color:hover { transform: scale(1.12); }
+.dx-color.none { background: var(--surface); color: var(--text-2); }
+.dx-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--bg-3); padding: 24px 12px 64px; -webkit-overflow-scrolling: touch; }
+.dx-zoom { display: flex; justify-content: center; min-width: min-content; }
+.dx-page {
+  width: var(--dx-w); min-height: var(--dx-h); box-sizing: border-box; flex: none;
+  background: #fff; color: #000; color-scheme: light;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 30px rgba(0, 0, 0, .12); border-radius: 2px;
+  font-family: Calibri, Carlito, "Liberation Sans", Arial, sans-serif; font-size: 11pt; line-height: 1.15;
+  tab-size: 48px; -moz-tab-size: 48px; overflow-wrap: break-word; position: relative;
+}
+.dx-body { outline: none; white-space: pre-wrap; min-height: 200px; caret-color: #000; }
+.docx-app.editing .dx-page { box-shadow: 0 0 0 2px var(--accent-soft), 0 8px 30px rgba(0, 0, 0, .14); }
+.dx-p { margin: 0; min-height: 1em; }
+.dx-p.dx-li { padding-left: var(--dx-left); text-indent: calc(-1 * var(--dx-hang)); }
+.dx-num { display: inline-block; min-width: var(--dx-hang, 18px); text-indent: 0; user-select: none; }
+.dx-r { white-space: pre-wrap; }
+.dx-atom { display: inline; }
+.dx-atom-block { display: block; }
+.dx-atom img, .dx-page img { max-width: 100%; height: auto; vertical-align: bottom; }
+.dx-mark { display: none !important; }
+.dx-link { color: inherit; cursor: pointer; }
+.dx-pagebreak { display: block; margin: 10px 0; border-top: 1px dashed #9aa0a6; text-align: center; font: 11px/1 var(--font); color: #6b7280; padding-top: 4px; user-select: none; }
+.dx-shape { display: inline-flex; flex-direction: column; gap: 2px; min-width: 40px; min-height: 24px; max-width: 100%; padding: 6px; border: 1px dashed #c4c7cc; border-radius: 4px; color: #6b7280; vertical-align: middle; align-items: flex-start; justify-content: center; }
+.dx-shape-line { color: #1f2937; }
+.dx-fn { font-size: .7em; }
+.dx-tbl-wrap { overflow-x: auto; margin: 4px 0; }
+.dx-tbl { border-collapse: collapse; table-layout: auto; max-width: 100%; }
+.dx-tbl td { padding: 2px 6px; vertical-align: top; min-width: 24px; }
+.dx-tbl.new td { border: 1px solid #000; }
+.dx-tbl td.dx-vm { display: none; }
+.dx-tbl tr.dx-born { animation: rowBorn var(--dur-l) var(--ease); }
+.dx-hf { color: #4b5563; font-size: .92em; pointer-events: none; opacity: .8; }
+.dx-header { margin-bottom: 18px; padding-bottom: 6px; border-bottom: 1px dashed #e5e7eb; }
+.dx-footer { margin-top: 24px; padding-top: 6px; border-top: 1px dashed #e5e7eb; }
+.docx-app.editing .dx-lock { cursor: not-allowed; background: rgba(0, 0, 0, .025); border-radius: 2px; }
+.dx-sdt { display: block; }
+@media (max-width: 760px) {
+  .dx-scroll { padding: 10px 8px 96px; }
+  .dx-style { width: 120px; }
+}
+.docx-app.dx-reflow .dx-scroll { padding: 0; background: #fff; }
+.docx-app.dx-reflow .dx-zoom { min-width: 0; }
+.docx-app.dx-reflow .dx-page { width: 100%; min-height: 100%; padding: 20px 18px 96px !important; box-shadow: none; border-radius: 0; }
+.docx-app.dx-reflow .dx-tbl-wrap { max-width: 100%; }
+.dx-bar .dx-edit { position: sticky; left: 0; z-index: 1; box-shadow: -10px 0 0 var(--bg); }

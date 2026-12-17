@@ -157,11 +157,10 @@ test('vidéo de présentation', async ({ page, request }, info) => {
   await type('.');
   await wait(1000);
 
-  // 8. Un fichier Word : aperçu, puis copie modifiable
+  // 8. Un fichier Word, ouvert tel quel
   await palette('rapport de stage.docx');
-  await expect(page.locator('.doc-preview h1')).toHaveText('Rapport de stage');
-  await wait(800);
-  await click(page.getByRole('button', { name: 'Modifier une copie' }), { after: 1300 });
+  await expect(page.locator('.dx-page')).toContainText('Rapport de stage');
+  await wait(1300);
 
   // 9. La présentation, en plein écran
   await palette('oral', 'Oral de stage');
