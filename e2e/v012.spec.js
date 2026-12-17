@@ -78,7 +78,7 @@ test('chat : effort Rapide / Poussé, fichier joint, menu + sans choix de modèl
 });
 
 test('tableau de projet : tickets, ajout, changement de colonne au clavier', async ({ page, request }, ti) => {
-  const p = `projets-${ti.project.name}-${Date.now()}/Site.board.json`;
+  const p = `kanban-${ti.project.name}-${Date.now()}/Site.board.json`;
   const board = { title: 'Site web', columns: [{ name: 'À faire', cards: [{ id: 'T-1', title: 'Logo', priority: 'high', people: ['Paul'] }] }, { name: 'En cours' }, { name: 'Fait' }] };
   expect((await request.put(`/api/v1/files/${enc(p)}`, { headers: H, data: { content: JSON.stringify(board) } })).ok()).toBeTruthy();
   await page.goto(`/file/${enc(p)}`);
@@ -97,11 +97,12 @@ test('tableau de projet : tickets, ajout, changement de colonne au clavier', asy
   await expect.poll(async () => {
     const r = await request.get(`/api/v1/files/${enc(p)}`, { headers: H });
     const b = JSON.parse((await r.json()).content);
-    return [b.columns[0].cards.map((c) => c.title).join(','), b.columns[1].cards.map((c) => c.id).join(',')];
+    // tant que l'éditeur n'a pas enregistré, le fichier est celui du départ
+    return [(b.columns[0]?.cards || []).map((c) => c.title).join(','), (b.columns[1]?.cards || []).map((c) => c.id).join(',')];
   }, { timeout: 10_000 }).toEqual(['Menu du haut', 'T-1']);
 });
 
-test('réglages : sankeys et tokens dans Stats, comptes en tableau, icône de réflexion', async ({ page }, ti) => {
+test('réglages : sankeys et tokens dans Stats, comptes en tableau, icône de réflexion', async ({ page, request }, ti) => {
   await page.goto('/settings/stats');
   const sk = page.locator('[data-sankey]');
   await expect(sk).toBeVisible();
@@ -114,11 +115,19 @@ test('réglages : sankeys et tokens dans Stats, comptes en tableau, icône de r�
   await expect(tok.locator('.tok-cells i')).toHaveCount(168);
 
   if (ti.project.name === 'ordinateur') {
+    // le tableau apparaît dès qu'il y a un autre compte
+    const who = `tableau-${Date.now().toString(36)}`;
+    expect((await request.post('/api/v1/members', { headers: H, data: { username: who } })).ok()).toBeTruthy();
     await page.goto('/settings/comptes');
     const table = page.locator('[data-members-table]');
     await expect(table).toBeVisible();
+    await page.locator('[data-members-search]').fill(who);
+    await expect(table.locator('tbody tr.member-row')).toHaveCount(1);
     await page.locator('[data-members-search]').fill('personne-qui-n-existe-pas');
     await expect(table.locator('tbody tr.member-row')).toHaveCount(0);
+    const { members } = await (await request.get('/api/v1/members', { headers: H })).json();
+    const m = members.find((x) => x.username === who);
+    if (m) await request.delete(`/api/v1/members/${m.id}`, { headers: H });
   }
 
   await page.goto('/settings/apparence');
