@@ -11,10 +11,12 @@ import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
 import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
+import { otpField } from './otp.js';
+import { dropzone, fileChip } from './dropzone.js';
 
 // ---------- petits outils ----------
 import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
-import { popover, contextMenu } from './editors/common.js';
+import { popover, contextMenu, loadVendor } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
 const isSlides = (p) => /\.slides\.md$/i.test(p);
 const displayName = (p) => p.split('/').pop().replace(/\.slides\.md$/i, '').replace(/\.md$/i, '');
@@ -22,6 +24,9 @@ export { toast };
 
 // ---------- thèmes ----------
 export const THEMES = [
+  { id: 'studio', name: 'Studio (auto)', c: ['linear-gradient(135deg, #fafafa 50%, #171717 50%)', 'linear-gradient(135deg, #ffffff 50%, #1a1a1a 50%)', '#6d5dfc', '#71717a'] },
+  { id: 'studio-clair', name: 'Studio clair', c: ['#fafafa', '#ffffff', '#18181b', '#18181b'] },
+  { id: 'studio-sombre', name: 'Studio sombre', c: ['#171717', '#121212', '#fafafa', '#fafafa'] },
   { id: 'obsidian', name: 'Obsidian', c: ['#0d0b11', '#121016', '#a78bfa', '#e8e4f0'] },
   { id: 'paul', name: 'Paul', c: ['#0d0d0d', '#141414', '#ff9500', '#f5f5f7'] },
   { id: 'basique', name: 'Basique', c: ['#f4f5f7', '#ffffff', '#3b6ef5', '#1d1f24'] },
@@ -33,9 +38,13 @@ function setTheme(id) {
   document.documentElement.dataset.theme = id;
   try { localStorage.setItem('abm-theme', id); } catch { /* rien */ }
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-  $('meta[name="theme-color"]')?.setAttribute('content', bg || '#121016');
+  $('meta[name="theme-color"]')?.setAttribute('content', bg || '#121212');
   if (state.graph) refreshGraphColors();
 }
+// « Studio (auto) » suit le clair/sombre de l'appareil : on remet à jour quand il change.
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+  if (document.documentElement.dataset.theme === 'studio') setTheme('studio');
+});
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------- état ----------
@@ -106,7 +115,7 @@ async function route() {
 async function boot() {
   // page de rendu pour les captures d'écran des agents : seulement le contenu
   if (location.pathname === '/render') return (await import('./render.js')).renderPage();
-  setTheme(document.documentElement.dataset.theme || 'obsidian');
+  setTheme(document.documentElement.dataset.theme || 'studio');
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
   if (!st) return renderFatal();
@@ -139,7 +148,8 @@ function renderLogin() {
   const err = errBox();
   const userIn = h('input', { class: 'input', id: 'username', name: 'username', required: true, autocomplete: 'username', autocapitalize: 'none' });
   const passIn = h('input', { class: 'input', id: 'password', name: 'password', type: 'password', required: true, autocomplete: 'current-password' });
-  const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
+  const codeBox = otpField({ id: 'code', name: 'code', required: true });
+  const code = codeBox.input;
   const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, T('Se connecter'));
   // « Rester connecté » : cochée par défaut, sauf si on l'a décochée la dernière fois sur cet appareil.
   const remember = h('input', { type: 'checkbox', id: 'remember', name: 'remember' });
@@ -150,7 +160,7 @@ function renderLogin() {
     err,
     h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
     h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe') }), passwordField(passIn)),
-    h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), code),
+    h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), codeBox),
     h('label', { class: 'remember-row', for: 'remember' }, remember, h('span', { text: T('Rester connecté') })),
     btn,
   );
@@ -201,7 +211,8 @@ async function renderInvite() {
 }
 function inviteTwofa(token, setup) {
   const err = errBox();
-  const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
+  const codeBox = otpField({ id: 'code', name: 'code', required: true });
+  const code = codeBox.input;
   const qr = h('div', { class: 'qr' });
   qr.innerHTML = window.DOMPurify.sanitize(setup.qrSvg, { USE_PROFILES: { svg: true } });
   const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, T('Activer et entrer'));
@@ -212,7 +223,7 @@ function inviteTwofa(token, setup) {
     h('a', { href: setup.otpauth, class: 'btn ghost only-mobile', style: { width: '100%', marginBottom: '8px' } }, T('Ouvrir dans l\'appli de codes')),
     h('div', { class: 'secret', title: T('Clé à saisir à la main si le QR ne marche pas'), text: setup.secret }),
     err,
-    h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), code),
+    h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), codeBox),
     btn);
   code.focus();
   code.addEventListener('input', () => { if (/^\d{6}$/.test(code.value)) form.requestSubmit(); });
@@ -750,6 +761,9 @@ async function renderLiveEditor(c, view) {
   wrap.append(bar, host);
   installDrop(view, ed.shim);
   if (!isMobile()) ed.focus();
+  // éditeur IA : barre sur la sélection (mise en forme + « Demander à l'IA »)
+  const [{ attachAiEditor }, V] = await Promise.all([import('./editors/ai-editor.js'), loadVendor()]);
+  if (state.current === c && wrap.isConnected) attachAiEditor(ed, V, { host: wrap, title: () => c.path.split('/').pop().replace(/\.md$/i, '') });
 }
 
 function editorToolbar(ta, toggleSplit, extra = null) {
@@ -1333,28 +1347,36 @@ function newFileModal(kind, folder = null) {
     toast(T('Créé'));
   });
 }
+// Importer des fichiers : une fenêtre avec une zone où glisser les fichiers (ou cliquer pour les choisir).
+// Chaque fichier a sa carte avec l'état de l'import ; un seul fichier importé s'ouvre tout de suite.
 function importFiles(folder = null, { open = true } = {}) {
-  const input = h('input', { type: 'file', multiple: true, class: 'hidden' });
-  input.addEventListener('change', async () => {
-    const list = [...input.files];
-    input.remove();
-    if (!list.length) return;
-    const dest = folder ?? currentFolder();
-    let last = null, ok = 0;
-    toast(T('Import en cours ({n})…', { n: list.length }), { ms: 1500 });
-    for (const f of list) {
-      try {
-        const target = joinPath(dest, f.name);
-        if (/\.md$/i.test(f.name)) last = (await notesApi.create(target, await f.text())).path;
-        else last = (await filesApi.upload(target, f)).path;
-        ok++;
-      } catch (e) { toast(`${f.name} : ${T(e.message)}`, { err: true, ms: 5000 }); }
-    }
-    await loadIndex();
-    if (ok) { toast(T('Fichiers importés : {n}', { n: ok })); if (last && open) openPath(last); }
-  });
-  document.body.append(input);
-  input.click();
+  const dest = folder ?? currentFolder();
+  modal(T('Importer des fichiers'), (close) => {
+    const list = h('div', { class: 'dz-files', role: 'list', 'aria-label': T('Fichiers importés') });
+    let total = 0, ok = 0, last = null, running = Promise.resolve();
+    const run = async (files) => {
+      const chips = files.map((f) => { const c = fileChip(f); list.append(c); return c; });
+      total += files.length;
+      for (const [k, f] of files.entries()) {
+        chips[k].set('busy', T('Import…'));
+        try {
+          const target = joinPath(dest, f.name);
+          last = /\.md$/i.test(f.name) ? (await notesApi.create(target, await f.text())).path : (await filesApi.upload(target, f)).path;
+          ok++;
+          chips[k].set('ok');
+        } catch (e) { chips[k].set('err', T(e.message)); }
+      }
+      await loadIndex();
+      if (ok) toast(T('Fichiers importés : {n}', { n: ok }));
+      if (open && total === 1 && ok === 1 && last) { close(); openPath(last); }
+    };
+    const zone = dropzone({
+      hint: dest ? T('Dans « {folder} » · ou clique pour les choisir', { folder: dest }) : T('À la racine · ou clique pour les choisir'),
+      onFiles: (files) => { running = running.then(() => run(files)); },
+    });
+    setTimeout(() => zone.focus(), 40);
+    return [zone, list, h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: close }, T('Fermer')))];
+  }, { cls: 'import-modal' });
 }
 
 // ---------- explorateur de fichiers en grand (/browse/dossier) ----------
@@ -2296,12 +2318,14 @@ function settingsSection(id) {
   }
   if (id === 'partages') return sharesSection({ modal, handleAuthError, openPath });
   if (id === 'securite') {
-    const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: h('input', { class: 'input', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', id: 'pw-code' }) };
+    const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: null };
+    const pwCode = otpField({ id: 'pw-code' });
+    pw.code = pwCode.input;
     const pwErr = errBox();
     const pwForm = h('form', { style: { maxWidth: '420px' } }, pwErr,
       h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), passwordField(pw.cur)),
       h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), passwordField(pw.nw)),
-      h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pw.code),
+      h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pwCode),
       h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
     pwForm.addEventListener('submit', async (e) => {
       e.preventDefault();

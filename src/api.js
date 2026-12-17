@@ -6,7 +6,7 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { buildConversation, readRequest, readReply, MAX_READ_ROUNDS } from './assistant.js';
+import { buildConversation, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { baseKey } from './bases.js';
@@ -278,6 +278,26 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
         send({ type: 'done', ms: out.ms, model: out.model });
+      } catch (e) {
+        if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
+      }
+      res.end();
+    }));
+
+    // Éditeur IA : réécrit le passage sélectionné d'une note (réponse en flux, comme le chat).
+    r.post('/ai/edit', session, needAi, express.json({ limit: '200kb' }), ah(async (req, res) => {
+      if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+      const messages = editConversation(req.body || {});
+      const ctrl = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
+      res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders?.();
+      const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
+      send({ type: 'meta', model: codeAI.status().chatModel || codeAI.status().model });
+      try {
+        let text = '';
+        const out = await codeAI.chat(messages, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+        send({ type: 'done', ms: out.ms, model: out.model, text: cleanEdit(text) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }

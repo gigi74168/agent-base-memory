@@ -4,6 +4,7 @@
 import { T, LANG, LANGS, setLang } from './i18n.js';
 import { api } from './api.js';
 import { $, h, ico, toast, passwordField } from './ui.js';
+import { otpField } from './otp.js';
 
 const KEY = 'abm-onboarding';
 const load = () => { try { return JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch { return {}; } };
@@ -194,7 +195,8 @@ export function renderOnboarding(ctx) {
 
   function twofa() {
     const err = errBox();
-    const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
+    const codeBox = otpField({ id: 'code', name: 'code', required: true });
+    const code = codeBox.input;
     const qr = h('div', { class: 'qr' });
     qr.innerHTML = window.DOMPurify.sanitize(setup.qrSvg, { USE_PROFILES: { svg: true } });
     const btn = next(T('Activer et entrer'));
@@ -203,7 +205,7 @@ export function renderOnboarding(ctx) {
         h('a', { href: setup.otpauth, class: 'btn ghost only-mobile', style: { width: '100%', marginBottom: '8px' } }, T('Ouvrir dans l\'appli de codes')),
         h('div', { class: 'secret', title: T('Clé à saisir à la main si le QR ne marche pas'), text: setup.secret }),
         h('div', { style: { height: '14px' } }), err,
-        h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), code)),
+        h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), codeBox)),
       [h('span'), btn]);
     code.focus();
     code.addEventListener('input', () => { if (/^\d{6}$/.test(code.value)) card.requestSubmit(); });

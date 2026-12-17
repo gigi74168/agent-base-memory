@@ -37,6 +37,12 @@ function cleanMessages(v) {
       if (Array.isArray(m.sources)) out.sources = m.sources.slice(0, 12).map((s) => ({ path: str(s?.path, 400), title: str(s?.title, 200) })).filter((s) => s.path);
       if (Array.isArray(m.applied)) out.applied = m.applied.slice(0, 50).map((x) => str(x, 400));
       if (m.at) out.at = str(m.at, 40);
+      // « Réfléchi pendant 3,2 s » et ses étapes (v0.10)
+      if (m.thought && typeof m.thought === 'object' && Array.isArray(m.thought.steps)) {
+        const ms = Math.max(0, Math.min(Number(m.thought.ms) || 0, 3600000));
+        const steps = m.thought.steps.slice(0, 50).map((x) => str(x, 200)).filter(Boolean).slice(0, 12);
+        if (steps.length) out.thought = { ms: Math.round(ms), steps };
+      }
       return out;
     });
 }

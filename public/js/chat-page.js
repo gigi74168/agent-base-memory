@@ -7,7 +7,9 @@ import { T } from './i18n.js';
 import { h, ico, toast, isMobile } from './ui.js';
 import { api } from './api.js';
 import { renderMarkdown } from './md.js';
+import { revealWords } from './ai-reveal.js';
 import { streamChat } from './ai-stream.js';
+import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
 const ROOT = '';
@@ -220,6 +222,8 @@ function buildPage(ctx) {
     const el = h('div', { class: `chat-msg ${m.role}${m.error ? ' err' : ''}`, 'data-i': i });
     if (m.role === 'user') { el.append(h('div', { class: 'chat-text', text: m.content })); return el; }
     if (m.error) { el.append(h('div', { class: 'chat-text', text: T(m.error) }), m.detail ? h('div', { class: 'ai-detail', text: m.detail }) : ''); return el; }
+    if (m.live) el.append(m.live.el);
+    else if (m.thought) el.append(thoughtView(m.thought));
     const body = h('div', { class: 'chat-text md' });
     fill(body, m);
     el.append(body);
@@ -234,8 +238,11 @@ function buildPage(ctx) {
     return el;
   }
   function fill(body, m) {
+    body.hidden = !m.content && m.done === false; // pendant la réflexion, seul le bloc « Réfléchit » se voit
+    if (body.hidden) return body.replaceChildren();
     const { fragment } = renderMarkdown(m.content || '…', { path: '', resolve: state.resolve || (() => null) });
     body.replaceChildren(fragment);
+    revealWords(body, m, m.done === false);
   }
   msgsEl.addEventListener('click', (e) => {
     const a = e.target.closest('a.wikilink');
@@ -261,7 +268,10 @@ function buildPage(ctx) {
     if (!text || busy) return;
     input.value = ''; grow();
     cur.messages.push({ role: 'user', content: text, at: new Date().toISOString() });
-    const answer = { role: 'assistant', content: '', sources: [], done: false };
+    const think = thinking();
+    const st = stepsFor('notes', { context: cur.context });
+    think.step(st.start());
+    const answer = { role: 'assistant', content: '', sources: [], done: false, live: think };
     cur.messages.push(answer);
     drawMsgs();
     const ctrl = new AbortController();
@@ -276,19 +286,23 @@ function buildPage(ctx) {
         if (!titleIn.value.trim()) titleIn.value = c.title || '';
         drawList();
       } catch (e) {
-        busy = null; stop.hidden = true; send.disabled = false;
+        busy = null; stop.hidden = true; send.disabled = false; think.done(); delete answer.live;
         if (e.code === 'ai_denied') return start(null);
         Object.assign(answer, { error: e.message, done: true }); drawMsgs(); return;
       }
     }
     const el = () => msgsEl.querySelector(`.chat-msg[data-i="${cur.messages.indexOf(answer)}"] .chat-text`);
-    let raf = 0;
+    let raf = 0; let wrote = false;
     const paint = () => { raf = 0; const b = el(); if (b) { fill(b, answer); msgsEl.scrollTop = msgsEl.scrollHeight; } };
     try {
       await streamChat({
         mode: 'notes', context: cur.context, signal: ctrl.signal,
         messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content })),
-        on: { meta: (o) => { answer.sources = o.sources || []; }, delta: (t) => { answer.content += t; if (!raf) raf = requestAnimationFrame(paint); }, read: () => { answer.content = ''; } },
+        on: {
+          meta: (o) => { answer.sources = o.sources || []; think.step(st.meta(o)); },
+          delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
+          read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); },
+        },
       });
       if (!answer.content.trim()) answer.content = T('(pas de réponse)');
     } catch (e) {
@@ -296,10 +310,11 @@ function buildPage(ctx) {
       else { answer.error = e.message || T('Erreur'); answer.detail = e.detail || ''; }
     } finally {
       cancelAnimationFrame(raf);
+      answer.thought = think.done({ stopped: ctrl.signal.aborted }); delete answer.live;
       answer.done = true; answer.at = new Date().toISOString();
       busy = null; stop.hidden = true; send.disabled = false;
       if (root.isConnected) drawMsgs();
-      if (cur.id) await save({ messages: cur.messages.map(({ done, ...m }) => m) });
+      if (cur.id) await save({ messages: cur.messages.map(({ done, live, ...m }) => m) });
       if (root.isConnected && !matchMedia('(pointer: coarse)').matches) input.focus();
     }
   }

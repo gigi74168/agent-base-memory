@@ -7,7 +7,7 @@ const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
 test('tableur : un cadre net avec son petit carré, y compris quand on sélectionne une ligne', async ({ page, request }, ti) => {
   const p = `cadre-${ti.project.name}-${Date.now()}.csv`;
   await request.put(`/api/v1/files/${enc(p)}`, { headers: H, data: { content: '\ufeffColonne A;Colonne B;Colonne C\n1;2;3\n' } });
-  await page.addInitScript(() => localStorage.setItem('abm-theme', 'galet'));
+  await page.addInitScript(() => { localStorage.setItem('abm-theme', 'galet'); localStorage.setItem('abm-theme-v10', '1'); });
   await page.goto(`/file/${encodeURI(p)}`);
   const press = (l) => (ti.project.name === 'ordinateur' ? l.click() : l.tap());
   const box = page.locator('.sel-box');

@@ -5,7 +5,7 @@ import { seedEditors } from './demo-content.mjs';
 test.skip(!process.env.SCREENSHOTS, 'captures du README : SCREENSHOTS=1');
 const out = (n) => `docs/screenshots/${n}.png`;
 const theme = (page, t, extra = {}) => page.addInitScript(([th, ex]) => {
-  localStorage.setItem('abm-theme', th);
+  localStorage.setItem('abm-theme', th); localStorage.setItem('abm-theme-v10', '1');
   for (const [k, v] of Object.entries(ex)) localStorage.setItem(k, JSON.stringify(v));
 }, [t, extra]);
 const settle = (page) => page.waitForTimeout(900);

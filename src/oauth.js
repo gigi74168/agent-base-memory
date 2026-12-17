@@ -36,7 +36,7 @@ const pickScope = (s) => (String(s || '').split(/\s+/).includes('write') || !s ?
 function page({ title, body, formAction, lang = 'fr' }) {
   const csp = `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formAction ? ' ' + formAction : ''}`;
   const html = `<!doctype html>
-<html lang="${lang}" data-theme="obsidian">
+<html lang="${lang}" data-theme="studio">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

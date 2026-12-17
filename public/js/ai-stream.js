@@ -6,11 +6,22 @@ import { h } from './ui.js';
 // Envoie la discussion et lit la réponse morceau par morceau.
 // on.meta({ sources, target, folder }), on.delta(text), on.read({ paths, read }) : l'IA a lu des fichiers,
 // le texte reçu jusque-là (la demande de lecture) est à oublier.
-export async function streamChat({ mode = 'notes', context = {}, messages, signal, on = {} }) {
-  const res = await fetch('/api/v1/ai/chat', {
+export function streamChat({ mode = 'notes', context = {}, messages, signal, on = {} }) {
+  return streamLines('/api/v1/ai/chat', { mode, context, messages }, { signal, on });
+}
+
+// Éditeur IA : réécrit un passage. on.delta(text) ; renvoie le texte final nettoyé par le serveur.
+export async function streamEdit({ text, instruction, before, after, title, signal, on = {} }) {
+  let final = null;
+  await streamLines('/api/v1/ai/edit', { text, instruction, before, after, title }, { signal, on: { ...on, done: (o) => { final = o.text; } } });
+  return final;
+}
+
+async function streamLines(url, body, { signal, on = {} }) {
+  const res = await fetch(url, {
     method: 'POST', credentials: 'same-origin', signal,
     headers: { 'Content-Type': 'application/json', 'X-ABM': '1' },
-    body: JSON.stringify({ mode, context, messages }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
@@ -31,6 +42,7 @@ export async function streamChat({ mode = 'notes', context = {}, messages, signa
       if (o.type === 'meta') on.meta?.(o);
       else if (o.type === 'delta') on.delta?.(o.text);
       else if (o.type === 'read') on.read?.(o);
+      else if (o.type === 'done') on.done?.(o);
       else if (o.type === 'error') throw Object.assign(new Error(o.message), { code: o.error, detail: o.detail });
     }
   }

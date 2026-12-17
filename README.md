@@ -78,7 +78,7 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 - **Présentations** en Markdown : réglages par diapo (fond, police, couleurs), diapos libres en HTML/SVG, mode présentateur.
 - **PDF** : lecture, recherche, et modification (dessin, rectangle, rond, flèche, surligneur, zones de texte, pages à tourner, déplacer, ajouter ou supprimer). Le fichier reste un vrai PDF.
 - **Code** coloré avec **prédiction de code** (suggestions des mots du fichier et texte grisé d'une IA : Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode…), **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
-- **Assistant IA** : un écran de chat sur tes notes (discussions gardées et rangées en dossiers, l'IA peut lire un dossier précis), et un assistant de code qui lit le dossier et modifie plusieurs fichiers pour toi.
+- **Assistant IA** : un écran de chat sur tes notes (discussions gardées et rangées en dossiers, l'IA peut lire un dossier précis), et un assistant de code qui lit le dossier et modifie plusieurs fichiers pour toi. On voit l'IA réfléchir étape par étape. Dans une note, sélectionne un passage et demande à l'IA de le réécrire.
 
 Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 
@@ -94,7 +94,7 @@ Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 - **Mot de passe + code à 6 chiffres (2FA)**, « rester connecté » au choix, protection CSRF, limite d'essais, jetons révocables. Voir [docs/securite.md](docs/securite.md).
 - **Pensé pour le téléphone** : barre du bas, appui long pour les menus, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli, elle est en ligne en HTTPS sans ouvrir de port.
-- **5 langues** (français, anglais, espagnol, italien, russe) et **6 thèmes**.
+- **5 langues** (français, anglais, espagnol, italien, russe) et **9 thèmes**, dont **Studio** clair et sombre (par défaut).
 - **Docker léger** multi-architecture : NAS, Raspberry Pi, serveur, PC.
 
 ## Captures

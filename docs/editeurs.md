@@ -173,6 +173,8 @@ Hors d'un fichier de code, ✨ (ou **Ctrl+J**) ouvre l'écran **Assistant** (`/c
 - Les discussions sont **gardées** (une liste par compte), avec un titre automatique que tu peux changer.
 - **Dossiers** : bouton dossier en haut de la liste, ou menu en haut d'une discussion pour la ranger. Renommer ou supprimer un dossier ne supprime pas ses discussions.
 - **Lire un dossier** / **Lire une note** : l'IA lit en priorité ce dossier (et ses sous-dossiers) ou ces notes. La croix sur l'étiquette arrête.
+- **Éditeur IA** : dans une note, sélectionne du texte puis **Demander à l'IA** (ou Ctrl+K) dans la petite barre. Choisis une demande toute prête ou écris la tienne, puis **Remplacer** ou **Ajouter dessous**. Ctrl+Z annule.
+- **Réfléchit** : pendant qu'elle travaille, l'IA montre ses étapes (cherche, trouve, lit, écrit) et le temps passé. À la fin, ça se replie en « Réfléchi pendant x s » ; un clic rouvre les étapes. Même chose dans l'assistant de code.
 
 Réglages › Paramètres supplémentaires › **Chatbot IA** : activer, choisir un modèle de discussion, **Tester**.
 

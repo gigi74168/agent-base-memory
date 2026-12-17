@@ -25,7 +25,7 @@ test.afterEach(async () => { srv?.close(); ctx?.close(); await fs.rm(dir, { recu
 test('captures assistant', async ({ page }, info) => {
   test.skip(info.project.name === 'android');
   const pre = info.project.name === 'iphone' ? 'mobile' : 'ordi';
-  await page.addInitScript(() => localStorage.setItem('abm-theme', 'obsidian'));
+  await page.addInitScript(() => { localStorage.setItem('abm-theme', 'obsidian'); localStorage.setItem('abm-theme-v10', '1'); });
   await page.goto(base + '/'); await settle(page);
   await page.screenshot({ path: out(`${pre}-assistant-bienvenue`), animations: 'disabled' });
   await page.getByRole('button', { name: 'Commencer' }).click();
