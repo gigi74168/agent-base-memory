@@ -1,6 +1,6 @@
 // Page d'un lien partagé (/s/<id>) : la personne donne son nom et le code PIN,
 // puis voit (et peut modifier, si le lien le permet) un fichier ou un dossier. Mises à jour en direct.
-import { T } from './i18n.js';
+import { T, LOCALE } from './i18n.js';
 import { api } from './api.js';
 import { $, h, ico, iconBtn, debounce, isMobile, toast } from './ui.js';
 import { renderMarkdown, makeResolver, toggleTask } from './md.js';
@@ -22,7 +22,8 @@ function shell(...kids) {
 
 async function boot() {
   try { S.info = await api('GET', `${base}/info`); } catch (e) {
-    shell(h('h1', { text: T('Lien introuvable') }), h('p', { class: 'sub', text: T('Ce lien de partage n\'existe pas ou a été supprimé.') }));
+    if (e.code === 'share_expired') shell(h('h1', { text: T('Lien expiré') }), h('p', { class: 'sub', text: T('Ce lien de partage a expiré. Demande un nouveau lien à la personne qui l\'a partagé.') }));
+    else shell(h('h1', { text: T('Lien introuvable') }), h('p', { class: 'sub', text: T('Ce lien de partage n\'existe pas ou a été supprimé.') }));
     return void e;
   }
   document.title = `${S.info.name} · ${T('Partage')}`;
@@ -43,6 +44,7 @@ function renderLogin() {
       ? (info.mode === 'edit' ? T('On t\'a partagé ce dossier : tu peux le lire et le modifier.') : T('On t\'a partagé ce dossier en lecture.'))
       : (info.mode === 'edit' ? T('On t\'a partagé ce fichier : tu peux le lire et le modifier.') : T('On t\'a partagé ce fichier en lecture.')) }),
     err,
+    info.expiresAt ? h('p', { class: 'muted share-until', text: T('Lien valable jusqu\'au {date}', { date: new Date(info.expiresAt).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) }) : null,
     info.locked ? h('div', { class: 'msg err', role: 'alert', text: T('Ce lien est bloqué après trop de codes faux. Demande à la personne qui l\'a partagé de le débloquer.') }) : null,
     h('div', { class: 'field' }, h('label', { for: 'share-name', text: T('Ton nom') }), name),
     h('div', { class: 'field' }, h('label', { for: 'share-pin', text: T('Code PIN (4 chiffres)') }), pin),
@@ -64,7 +66,7 @@ function renderLogin() {
         : T(ex.message);
       err.classList.remove('hidden');
       pin.value = ''; pin.focus();
-      locked = ex.code === 'share_locked';
+      locked = ex.code === 'share_locked' || ex.code === 'share_expired';
     } finally { btn.disabled = locked; }
   });
 }

@@ -14,6 +14,19 @@ export const MAX_PIN_FAILS = 5;
 const SESSION_DAYS = 30;
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
+const MAX_EXPIRY_MS = 10 * 365 * 86400000;
+
+// Date de fin d'un lien : null = sans limite. Accepte une date ISO (ou un nombre de ms depuis 1970).
+function parseExpiry(v) {
+  if (v === null || v === '' || v === 'never') return null;
+  const t = typeof v === 'number' ? v : Date.parse(String(v));
+  if (!Number.isFinite(t)) throw badRequest('Date de fin du lien invalide.', 'bad_expiry');
+  if (t <= Date.now()) throw badRequest('La date de fin du lien doit être dans le futur.', 'bad_expiry');
+  if (t > Date.now() + MAX_EXPIRY_MS) throw badRequest('La date de fin du lien est trop lointaine (10 ans au plus).', 'bad_expiry');
+  return new Date(t).toISOString();
+}
+export const isExpired = (s) => !!s.expiresAt && Date.parse(s.expiresAt) <= Date.now();
+
 const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
 export class ShareStore {
@@ -57,6 +70,7 @@ export class ShareStore {
     return {
       id: s.id, path: s.path, type: s.type, mode: s.mode, createdAt: s.createdAt,
       locked: !!s.locked, fails: s.fails || 0, lastUsed: s.lastUsed || null,
+      expiresAt: s.expiresAt || null, expired: isExpired(s),
       visitors: (s.visitors || []).slice(-20),
     };
   }
@@ -76,16 +90,17 @@ export class ShareStore {
     return p;
   }
 
-  async create({ path: rawPath, type = 'file', mode = 'read', pin } = {}) {
+  async create({ path: rawPath, type = 'file', mode = 'read', pin, expiresAt = null } = {}) {
     if (!['file', 'folder'].includes(type)) throw badRequest('type : file ou folder');
     if (!['read', 'edit'].includes(mode)) throw badRequest('mode : read ou edit');
     if (!/^\d{4}$/.test(String(pin ?? ''))) throw badRequest('Le code PIN doit faire 4 chiffres.', 'bad_pin');
+    const exp = parseExpiry(expiresAt);
     const p = await this.checkTarget(type, rawPath);
     const s = {
       id: crypto.randomBytes(18).toString('base64url'),
       path: p, type, mode,
       pinHash: await hashPassword(String(pin)),
-      gen: 1, fails: 0, locked: false,
+      gen: 1, fails: 0, locked: false, expiresAt: exp,
       createdAt: new Date().toISOString(), lastUsed: null, visitors: [],
     };
     this.data.shares.push(s);
@@ -93,7 +108,7 @@ export class ShareStore {
     return this.publicView(s);
   }
 
-  async update(id, { mode, pin, unlock } = {}) {
+  async update(id, { mode, pin, unlock, ...rest } = {}) {
     const s = this.find(id);
     if (!s) throw notFound('Partage introuvable', 'share_not_found');
     if (mode != null) {
@@ -107,6 +122,7 @@ export class ShareStore {
       s.fails = 0; s.locked = false;
     }
     if (unlock) { s.fails = 0; s.locked = false; }
+    if (Object.prototype.hasOwnProperty.call(rest, 'expiresAt')) s.expiresAt = parseExpiry(rest.expiresAt);
     await this.save();
     return this.publicView(s);
   }
@@ -135,12 +151,14 @@ export class ShareStore {
     const s = this.find(id);
     if (!s) throw notFound('Ce lien de partage n\'existe pas ou a été supprimé.', 'share_not_found');
     const name = s.type === 'folder' ? (s.path.split('/').pop() || 'Mémoire') : s.path.split('/').pop().replace(/\.md$/i, '');
-    return { type: s.type, mode: s.mode, name, locked: !!s.locked };
+    if (isExpired(s)) throw new HttpError(410, 'share_expired', 'Ce lien de partage a expiré. Demande un nouveau lien à la personne qui l\'a partagé.');
+    return { type: s.type, mode: s.mode, name, locked: !!s.locked, expiresAt: s.expiresAt || null };
   }
 
   async login(id, { name, pin } = {}, ip = '') {
     const s = this.find(id);
     if (!s) throw notFound('Ce lien de partage n\'existe pas ou a été supprimé.', 'share_not_found');
+    if (isExpired(s)) throw new HttpError(410, 'share_expired', 'Ce lien de partage a expiré. Demande un nouveau lien à la personne qui l\'a partagé.');
     if (s.locked) throw new HttpError(423, 'share_locked', 'Ce lien est bloqué après trop de codes faux. Demande à la personne qui l\'a partagé de le débloquer.');
     const who = cleanName(name);
     if (!who) throw badRequest('Indique ton nom.', 'name_required');
@@ -159,7 +177,8 @@ export class ShareStore {
     s.lastUsed = new Date().toISOString();
     s.visitors = [...(s.visitors || []).filter((v) => v.name !== who), { name: who, at: s.lastUsed }].slice(-50);
     await this.save();
-    const exp = Date.now() + SESSION_DAYS * 86400000;
+    // la connexion ne dure jamais plus longtemps que le lien
+    const exp = Math.min(Date.now() + SESSION_DAYS * 86400000, s.expiresAt ? Date.parse(s.expiresAt) : Infinity);
     return { token: this.sign({ i: s.id, n: who, g: s.gen || 1, e: exp }), expires: new Date(exp), name: who };
   }
 
@@ -172,7 +191,7 @@ export class ShareStore {
   // Cookie du visiteur -> { share, name } ou null.
   verify(id, token) {
     const s = this.find(id);
-    if (!s || s.locked || typeof token !== 'string') return null;
+    if (!s || s.locked || isExpired(s) || typeof token !== 'string') return null;
     const [payload, sig] = token.split('.');
     if (!payload || !sig) return null;
     const expected = crypto.createHmac('sha256', this.data.secret).update(payload).digest('base64url');

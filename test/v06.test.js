@@ -160,3 +160,52 @@ test('partage en modification : un fichier seul, signé du nom du visiteur, en d
     assert.equal((await s.req('GET', '/api/v1/shares')).json.shares[0].path, 'archives/Liste.md');
   } finally { await s.close(); }
 });
+
+test('partage : durée de validité choisie, lien refusé une fois la date passée', async () => {
+  const s = await startServer();
+  try {
+    await s.req('PUT', '/api/v1/notes/projet/Court.md', { body: { content: '# Court\n' } });
+    const base = { path: 'projet/Court.md', type: 'file', mode: 'read', pin: '2468' };
+    assert.equal((await s.req('POST', '/api/v1/shares', { body: { ...base, expiresAt: new Date(Date.now() - 60000).toISOString() } })).status, 400);
+    assert.equal((await s.req('POST', '/api/v1/shares', { body: { ...base, expiresAt: new Date(Date.now() + 11 * 365 * 86400000).toISOString() } })).status, 400);
+    assert.equal((await s.req('POST', '/api/v1/shares', { body: { ...base, expiresAt: 'demain' } })).status, 400);
+    // sans durée : pas de limite
+    const forever = await s.req('POST', '/api/v1/shares', { body: base });
+    assert.equal(forever.json.expiresAt, null);
+    const until = Date.now() + 1500;
+    const cr = await s.req('POST', '/api/v1/shares', { body: { ...base, expiresAt: new Date(until).toISOString() } });
+    assert.equal(cr.status, 201, cr.text);
+    assert.equal(cr.json.expired, false);
+    const id = cr.json.id;
+    const info = await (await fetch(`${s.base}/api/share/${id}/info`)).json();
+    assert.equal(Date.parse(info.expiresAt), until);
+    const login = await fetch(`${s.base}/api/share/${id}/login`, { method: 'POST', headers: { 'X-ABM': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Camille', pin: '2468' }) });
+    assert.equal(login.status, 200);
+    const set = login.headers.get('set-cookie');
+    // le cookie ne dure pas plus longtemps que le lien
+    assert.ok(Date.parse(/Expires=([^;]+)/i.exec(set)[1]) <= until + 1000, set);
+    const cookie = set.split(';')[0];
+    assert.equal((await fetch(`${s.base}/api/share/${id}/items`, { headers: { Cookie: cookie } })).status, 200);
+    await new Promise((r) => setTimeout(r, until - Date.now() + 200));
+    // date passée : plus rien
+    const gone = await fetch(`${s.base}/api/share/${id}/info`);
+    assert.equal(gone.status, 410);
+    assert.equal((await gone.json()).error, 'share_expired');
+    assert.equal((await fetch(`${s.base}/api/share/${id}/items`, { headers: { Cookie: cookie } })).status, 401);
+    const relog = await fetch(`${s.base}/api/share/${id}/login`, { method: 'POST', headers: { 'X-ABM': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Camille', pin: '2468' }) });
+    assert.equal(relog.status, 410);
+    const listed = (await s.req('GET', '/api/v1/shares')).json.shares.find((x) => x.id === id);
+    assert.equal(listed.expired, true);
+    // le propriétaire prolonge : sans limite
+    const up = await s.req('PATCH', `/api/v1/shares/${id}`, { body: { expiresAt: null } });
+    assert.equal(up.status, 200, up.text);
+    assert.equal(up.json.expiresAt, null);
+    assert.equal(up.json.expired, false);
+    assert.equal((await fetch(`${s.base}/api/share/${id}/info`)).status, 200);
+    // une autre modification sans expiresAt ne change pas la durée
+    const d = new Date(Date.now() + 86400000).toISOString();
+    await s.req('PATCH', `/api/v1/shares/${id}`, { body: { expiresAt: d } });
+    const m = await s.req('PATCH', `/api/v1/shares/${id}`, { body: { mode: 'edit' } });
+    assert.equal(m.json.expiresAt, d);
+  } finally { await s.close(); }
+});

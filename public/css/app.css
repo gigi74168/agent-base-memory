@@ -560,6 +560,10 @@ body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
 
 /* fenêtre « Partager… » côté propriétaire */
 .pin-input { max-width: 120px; font-family: var(--font-mono); font-size: 22px; letter-spacing: .35em; text-align: center; }
+.share-expiry { display: flex; gap: 8px; flex-wrap: wrap; }
+.share-expiry select { max-width: 260px; }
+.share-expiry input[type="datetime-local"] { max-width: 240px; }
+.share-row .meta .share-until { display: block; }
 .share-ready code.share-url { word-break: break-all; }
 .share-ready .share-pin { font-family: var(--font-mono); font-size: 18px; letter-spacing: .2em; }
 .share-form .lang-chip { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
