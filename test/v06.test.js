@@ -59,7 +59,7 @@ test('partage : création, PIN faux puis bon, lecture limitée au dossier, bloca
     const cr = await s.req('POST', '/api/v1/shares', { body: { path: 'projet', type: 'folder', mode: 'read', pin: '4821' } });
     assert.equal(cr.status, 201, cr.text);
     const id = cr.json.id;
-    assert.ok(id.length >= 20);
+    assert.match(id, /^[2-9a-zA-Z]{8}$/);
     assert.ok(!('pinHash' in cr.json));
 
     // le visiteur (sans session du propriétaire)

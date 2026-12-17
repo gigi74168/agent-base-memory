@@ -12,7 +12,15 @@ import { badRequest, notFound, HttpError } from './errors.js';
 export const SHARE_COOKIE_PREFIX = 'abm_share_';
 export const MAX_PIN_FAILS = 5;
 const SESSION_DAYS = 30;
-const ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
+// Identifiant court d'un lien : 8 caractères sans ceux qu'on confond (0/O, 1/l/I), ~46 bits.
+// Le lien seul ne suffit pas : il faut aussi le code PIN, bloqué après quelques essais ratés.
+const ALPHABET = '23456789abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+function shortId(len = 8) {
+  let out = '';
+  while (out.length < len) for (const b of crypto.randomBytes(len * 2)) if (b < 224 && out.length < len) out += ALPHABET[b % 56];
+  return out;
+}
 
 const MAX_EXPIRY_MS = 10 * 365 * 86400000;
 
@@ -96,8 +104,10 @@ export class ShareStore {
     if (!/^\d{4}$/.test(String(pin ?? ''))) throw badRequest('Le code PIN doit faire 4 chiffres.', 'bad_pin');
     const exp = parseExpiry(expiresAt);
     const p = await this.checkTarget(type, rawPath);
+    let id = shortId();
+    while (this.data.shares.some((x) => x.id === id)) id = shortId();
     const s = {
-      id: crypto.randomBytes(18).toString('base64url'),
+      id,
       path: p, type, mode,
       pinHash: await hashPassword(String(pin)),
       gen: 1, fails: 0, locked: false, expiresAt: exp,
