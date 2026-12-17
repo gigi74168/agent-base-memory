@@ -8,3 +8,4 @@ data/
 /e2e/.auth/
 docs/demo/*.webm
 .shots/
+captures/

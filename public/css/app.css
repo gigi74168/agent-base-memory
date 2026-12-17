@@ -724,6 +724,7 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 @media (prefers-reduced-motion: reduce) { .invite-box { animation: none; } .base-chip, .base-chip:active { transition: none; transform: none; } }
 
 /* ---------- v0.9 : écran de chat ---------- */
+.app:has(.chat-view) { --right-w: 0px; }
 .app:has(.chat-view) .sidebar.right { display: none; }
 .view.chat-view { overflow: hidden; display: flex; min-height: 0; }
 .chat-layout { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; }
@@ -909,7 +910,9 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 @keyframes otpBlink { 50% { opacity: 0; } }
 @keyframes otpPop { from { transform: translateY(3px) scale(.85); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes otpShake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
-@media (max-width: 380px) { .otp-slot { width: 42px; height: 52px; font-size: 21px; } .otp-sep { margin: 0 6px; } }
+/* téléphones : les 6 cases tiennent dans la carte (sur iPhone 14, elles dépassaient de 6 px) */
+@media (max-width: 430px) { .auth-card { padding: 26px 18px; } .otp-slot { width: 42px; height: 52px; font-size: 21px; } .otp-sep { margin: 0 6px; } }
+@media (max-width: 340px) { .otp-slot { width: 36px; height: 48px; font-size: 19px; } .otp-sep { width: 10px; margin: 0 4px; } }
 @media (prefers-reduced-motion: reduce) { .otp-slot.caret::after, .otp-slot.otp-pop .otp-char, .otp.error .otp-row { animation: none; } }
 
 /* ---------- v0.10 : les mots de l'IA apparaissent en fondu ---------- */
@@ -1029,3 +1032,5 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 .ai-web a.chip { text-decoration: none; color: inherit; }
 .ai-file-kind { margin-left: auto; font-size: 12px; color: var(--muted); }
 .web-result { margin-top: 6px; }
+.web-engines { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.web-engines li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

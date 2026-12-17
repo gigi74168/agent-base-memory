@@ -1231,4 +1231,9 @@ export default {
   "Déplacer la discussion": "Mover conversación",
   "Modifier le message": "Editar mensaje",
   "La réponse sera refaite.": "La respuesta se volverá a generar.",
+  "Cherche sur le web : {q}": "Busca en la web: {q}",
+  "ok": "ok",
+  "{n} résultats": "{n} resultados",
+  "réponse {s}, aucun résultat": "respuesta {s}, sin resultados",
+  "injoignable": "inaccesible",
 };

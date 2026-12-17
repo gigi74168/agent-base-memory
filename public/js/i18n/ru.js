@@ -1231,4 +1231,9 @@ export default {
   "Déplacer la discussion": "Переместить беседу",
   "Modifier le message": "Изменить сообщение",
   "La réponse sera refaite.": "Ответ будет создан заново.",
+  "Cherche sur le web : {q}": "Ищет в интернете: {q}",
+  "ok": "ок",
+  "{n} résultats": "{n} результатов",
+  "réponse {s}, aucun résultat": "ответ {s}, нет результатов",
+  "injoignable": "недоступен",
 };

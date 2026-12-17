@@ -461,6 +461,8 @@ function buildPage(ctx) {
           },
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); },
+          // l'IA relance elle-même une recherche : on efface sa ligne « @search … »
+          search: () => { answer.content = ''; wrote = false; },
         },
       });
       if (!answer.content.trim()) answer.content = T('(pas de réponse)');

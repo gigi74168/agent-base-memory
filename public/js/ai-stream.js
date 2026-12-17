@@ -44,6 +44,7 @@ async function streamLines(url, body, { signal, on = {} }) {
       else if (o.type === 'delta') on.delta?.(o.text);
       else if (o.type === 'read') on.read?.(o);
       else if (o.type === 'web') on.web?.(o);
+      else if (o.type === 'search') on.search?.(o);
       else if (o.type === 'done') on.done?.(o);
       else if (o.type === 'error') throw Object.assign(new Error(o.message), { code: o.error, detail: o.detail });
     }

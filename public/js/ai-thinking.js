@@ -91,7 +91,10 @@ export function stepsFor(mode, { context, target } = {}) {
       return T('Lit {files}', { files: paths.slice(0, 3).map(name).join(', ') + (paths.length > 3 ? '…' : '') });
     },
     web(o) {
-      if (o?.query != null && !o.results) return T('Cherche sur le web');
+      if (o?.query != null && !o.results) {
+        const qs = (o.queries || []).filter(Boolean).slice(0, 3);
+        return qs.length ? T('Cherche sur le web : {q}', { q: qs.map((q) => `« ${q} »`).join(', ') }) : T('Cherche sur le web');
+      }
       if (o?.error) return T('Recherche web indisponible');
       const n = o?.results?.length || 0;
       return n === 0 ? T('Rien trouvé sur le web') : n === 1 ? T('Trouve 1 page web') : T('Trouve {n} pages web', { n });

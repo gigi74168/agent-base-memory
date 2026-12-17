@@ -4,6 +4,7 @@
 import { HttpError } from './errors.js';
 
 const MAX_RESULTS = 5;
+const MAX_TOTAL = 8; // plusieurs recherches d'un coup : 8 résultats au plus en tout
 const TIMEOUT_MS = 10000;
 const clip = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
@@ -57,7 +58,7 @@ export function webContext(results, query = '', { failed = '' } = {}) {
   const head = `\n\n----\nRecherche web faite par l'appli${query ? ` pour « ${clip(query, 120)} »` : ''}. Ce ne sont PAS des notes de l'utilisateur.`;
   if (failed) return `${head}\nLa recherche web a échoué. Dis-le en une phrase, puis réponds sans le web.`;
   if (!results.length) return `${head}\nAucun résultat. Dis simplement que tu n'as rien trouvé sur le web, sans inventer.`;
-  return `${head}\n\n${results.map((r, i) => `[${i + 1}] ${r.title} (${hostOf(r.url)})\n${r.snippet || ''}`.trim()).join('\n\n')}
+  return `${head}\n\n${results.map((r, i) => `[${r.n ?? i + 1}] ${r.title} (${hostOf(r.url)})\n${r.snippet || ''}`.trim()).join('\n\n')}
 \nRéponds à la question avec ces résultats s'ils conviennent. Quand tu utilises un résultat, mets juste son numéro entre crochets, comme [1] ou [2]. N'écris pas d'adresse, ne recopie pas ce bloc et ne dis pas que ça vient des notes.`;
 }
 
@@ -65,9 +66,85 @@ export function webContext(results, query = '', { failed = '' } = {}) {
 export function usedWeb(answer, results) {
   const t = String(answer || '');
   const nums = new Set([...t.matchAll(/\[(\d{1,2})\](?!\()/g)].map((m) => Number(m[1])));
-  return results.map((r, i) => ({ ...r, n: i + 1 }))
+  return results.map((r, i) => ({ ...r, n: r.n ?? i + 1 }))
     .filter((r) => nums.has(r.n) || t.includes(r.url) || t.includes(r.url.replace(/\/$/, '')))
     .map(({ title, url, n }) => ({ title, url, n }));
+}
+
+// ---------- outil de recherche de l'IA ----------
+// Mots-clés à chercher pour une question : « Qui est Emmanuel Macron et Loïc Hervé » donne
+// « Emmanuel Macron » puis « Loïc Hervé » (une recherche par sujet, pas la phrase entière).
+const ASK = /^(?:(?:dis[- ]moi |explique[- ]moi |parle[- ]moi (?:de |d')|donne[- ]moi )?(?:qui (?:est|sont|était|étaient|c'est|c’est)|qu'?est[- ]ce que? (?:c'est|c’est)?|c'est quoi|c’est quoi|que (?:sais|connais)[- ]tu (?:de |d'|sur )?|tu connais|quel(?:le)?s? (?:est|sont)|who (?:is|are|was|were)|what (?:is|are)|tell me about)\s+)/i;
+export function planQueries(text) {
+  let q = webQuery(text).replace(ASK, '').replace(/^(?:les?|la|l'|des|the)\s+(?=[A-ZÀ-Ý])/u, '').trim();
+  if (!q) return [];
+  // plusieurs sujets séparés par « et », « , », « ou », « and », « vs » : une recherche chacun
+  const parts = q.split(/\s*(?:,|;|\bet\b|\bou\b|\band\b|\bvs\.?|\bversus\b)\s*/iu).map((x) => x.trim()).filter((x) => x.length >= 2);
+  const named = (x) => /^[A-ZÀ-Ý0-9]/u.test(x) || x.split(/\s+/).length <= 3;
+  if (parts.length > 1 && parts.length <= 3 && parts.every(named)) return parts.map((x) => clip(x, 120));
+  return [clip(q, 120)];
+}
+
+// Ce que le modèle a proposé comme recherches (une par ligne), nettoyé ; vide si inutilisable.
+export function parsePlan(text) {
+  const out = [];
+  for (const line of String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n')) {
+    const l = line.replace(/^\s*(?:[-*•]|\d+[.)]|@search|search:|recherche\s*:)\s*/i, '').replace(/^["«“']+|["»”']+$/gu, '').trim();
+    // une recherche, pas une réponse : courte, sans lien, sans phrase finie
+    if (!l || l.length > 80 || l.split(/\s+/).length > 8 || /```|https?:|www\.|[[\]()]|[.!:]$|^(?:none|aucune?|rien)$/i.test(l)) continue;
+    if (!out.some((x) => x.toLowerCase() === l.toLowerCase())) out.push(l);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+// Consigne donnée au modèle pour choisir ses recherches.
+export function planMessages(question) {
+  return [
+    { role: 'system', content: 'You write web search queries. Reply ONLY with 1 to 3 short keyword queries, one per line, nothing else. One query per distinct subject (person, place, thing). Keep names exactly as written. Use the language of the question.' },
+    { role: 'user', content: clip(question, 600) },
+  ];
+}
+
+// L'IA demande une recherche pendant sa réponse : lignes « @search requête », rien d'autre.
+export function searchRequest(text) {
+  const t = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (!t) return null;
+  const qs = [];
+  for (const line of t.split('\n')) {
+    const l = line.trim();
+    if (!l) continue;
+    const m = l.match(/^@search\s+(.+)$/i);
+    if (!m) return null;
+    qs.push(clip(m[1].replace(/^["«“']+|["»”']+$/gu, ''), 120));
+  }
+  return qs.length ? qs.slice(0, 3) : null;
+}
+
+// Plusieurs recherches en même temps, mélangées (1er résultat de chaque, puis 2e…), sans doublon,
+// numérotées à partir de `from` (pour continuer la numérotation d'une recherche précédente).
+export async function searchMany(webUrl, queries, { from = 1, seen = new Set(), max = MAX_TOTAL, ...opts } = {}) {
+  const qs = (Array.isArray(queries) ? queries : [queries]).map((q) => String(q || '').trim()).filter(Boolean).slice(0, 3);
+  if (!qs.length) return [];
+  const settled = await Promise.allSettled(qs.map((q) => search(webUrl, q, opts)));
+  const aborted = settled.find((r) => r.status === 'rejected' && r.reason?.code === 'aborted');
+  if (aborted) throw aborted.reason;
+  const lists = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
+  if (lists.every((l) => !l.length)) {
+    const err = settled.find((r) => r.status === 'rejected');
+    if (err) throw err.reason;
+  }
+  const out = [];
+  for (let i = 0; out.length < max && lists.some((l) => i < l.length); i++) {
+    for (const l of lists) {
+      const r = l[i];
+      if (!r || seen.has(r.url)) continue;
+      seen.add(r.url);
+      out.push({ ...r, n: from + out.length });
+      if (out.length >= max) break;
+    }
+  }
+  return out;
 }
 
 // ---------- moteur intégré ----------
@@ -162,16 +239,21 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
   const q = webQuery(query);
   if (!q) return [];
   const l = /^[a-z]{2}$/.test(lang) ? lang : 'fr';
-  const [ddg, wiki] = await Promise.all([
+  const wikiParams = (extra) => `${wikiUrl(l)}?${new URLSearchParams({
+    action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '3', prop: 'extracts|info', exintro: '1', explaintext: '1',
+    exchars: '700', exlimit: '3', inprop: 'url', redirects: '1', format: 'json', formatversion: '2', utf8: '1', ...extra,
+  })}`;
+  const [ddg, wiki, near] = await Promise.all([
     getText(fetchImpl, ddgUrl(), {
       method: 'POST',
       headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html', 'Accept-Language': l },
       body: new URLSearchParams({ q, kl: l === 'en' ? 'us-en' : `${l}-${l}` }).toString(),
     }, signal),
-    getText(fetchImpl, `${wikiUrl(l)}?${new URLSearchParams({
-      action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '3', prop: 'extracts|info', exintro: '1', explaintext: '1',
-      exchars: '700', exlimit: '3', inprop: 'url', redirects: '1', format: 'json', formatversion: '2', utf8: '1',
-    })}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }, signal),
+    getText(fetchImpl, wikiParams({}), { headers: { 'User-Agent': UA, Accept: 'application/json' } }, signal),
+    // la page dont le titre correspond au nom cherché (« Loïc Hervé » → la page « Loïc Hervé »)
+    q.split(/\s+/).length <= 6
+      ? getText(fetchImpl, wikiParams({ gsrwhat: 'nearmatch', gsrlimit: '1', exlimit: '1' }), { headers: { 'User-Agent': UA, Accept: 'application/json' } }, signal)
+      : Promise.resolve({ status: 0, text: '' }),
   ]);
   let web = ddg.status === 200 ? parseDuckDuckGo(ddg.text) : [];
   let lite = { status: 0 };
@@ -184,14 +266,29 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
   let wj = null;
   try { wj = wiki.status === 200 ? JSON.parse(wiki.text) : null; } catch { wj = null; }
   const base = (process.env.ABM_WEB_WIKI_URL ? 'https://wikipedia.example' : `https://${l}.wikipedia.org`);
-  const wk = parseWikipedia(wj, base);
+  let nj = null;
+  try { nj = near.status === 200 ? JSON.parse(near.text) : null; } catch { nj = null; }
+  const wk = [...parseWikipedia(nj, base).slice(0, 1), ...parseWikipedia(wj, base)];
   // Wikipédia d'abord (résumés fiables), puis le web ; 6 résultats au plus
   const results = [...wk.slice(0, 2), ...web, ...wk.slice(2)];
-  if (!results.length && ddg.status !== 200 && lite.status !== 200 && wiki.status !== 200) {
+  if (!results.length && ddg.status !== 200 && lite.status !== 200 && wiki.status !== 200 && near.status !== 200) {
     throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
   }
   const seen = new Set();
   return results.filter((r) => (seen.has(r.url) ? false : seen.add(r.url))).slice(0, MAX_RESULTS + 1);
+}
+
+// Diagnostic des moteurs intégrés : lequel répond depuis ce serveur (DuckDuckGo est parfois bloqué).
+export async function diagnose({ fetchImpl = fetch, lang = 'fr', query = 'Wikipedia' } = {}) {
+  const l = /^[a-z]{2}$/.test(lang) ? lang : 'fr';
+  const kl = l === 'en' ? 'us-en' : `${l}-${l}`;
+  const time = async (fn) => { const t0 = Date.now(); const r = await fn(); return { ...r, ms: Date.now() - t0 }; };
+  const [ddg, lite, wiki] = await Promise.all([
+    time(async () => { const r = await getText(fetchImpl, ddgUrl(), { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html' }, body: new URLSearchParams({ q: query, kl }).toString() }); return { status: r.status, count: r.status === 200 ? parseDuckDuckGo(r.text).length : 0 }; }),
+    time(async () => { const r = await getText(fetchImpl, `${ddgLiteUrl()}?${new URLSearchParams({ q: query, kl })}`, { headers: { 'User-Agent': UA, Accept: 'text/html' } }); return { status: r.status, count: r.status === 200 ? parseDuckDuckGoLite(r.text).length : 0 }; }),
+    time(async () => { const r = await getText(fetchImpl, `${wikiUrl(l)}?${new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '3', format: 'json' })}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }); let n = 0; try { n = r.status === 200 ? (JSON.parse(r.text)?.query?.search?.length || 0) : 0; } catch { n = 0; } return { status: r.status, count: n }; }),
+  ]);
+  return { duckduckgo: ddg, duckduckgoLite: lite, wikipedia: wiki };
 }
 
 // Moteur choisi : SearXNG si une adresse est réglée, sinon le moteur intégré.

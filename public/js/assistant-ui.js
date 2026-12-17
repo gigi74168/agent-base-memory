@@ -226,6 +226,7 @@ export function openAssistant(opts = {}) {
           meta: (o) => { answer.target = o.target || null; think.step(st.meta(o)); },
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); answer.reads.push(...(o.read || [])); draw(); },
+          search: () => { answer.content = ''; wrote = false; draw(); },
         },
       });
       answer.done = true;
