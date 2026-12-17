@@ -22,6 +22,7 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Images | `upload_image` (base64) ; avec `insert_into` (et `slide`), l'image va directement dans la note, la diapo ou le document |
 | Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf, modèles 3D) |
 | Gros fichier (plus de ~200 Ko) | `upload_chunk` : morceaux de ~100 Ko, le morceau 1 renvoie un identifiant d'envoi à repasser ensuite |
+| Tableau de projet (kanban, `.board.json`) | `write_board` (colonnes et tickets), `add_board_card` (un ticket), `move_board_card` (change de colonne) |
 | Voir le rendu | `screenshot` (path, slide, device) : une image PNG de la note, de la diapo ou de la page |
 
 Si les outils d'écriture n'apparaissent pas, ton jeton est en lecture seule : dis-le à l'utilisateur au lieu d'essayer autrement.
@@ -83,6 +84,7 @@ Pour reprendre ce qu'un autre agent a commencé, lis son journal dans `agents/`.
 | Présentation | une note `.slides.md` via `write_note`, diapos séparées par une ligne `---`. Voir « Présentations » plus bas. |
 | Page web | `write_file` d'une page `.html` complète (scripts et styles dedans) : l'appli l'affiche en direct, isolée. Un seul fichier : les ressources voisines ne sont pas chargées, les liens https oui. |
 | Modèle 3D | `upload_file` (.glb, .gltf, .obj, .stl, .3mf, .ply) ; s'affiche en 3D, et `![[robot.glb]]` le montre dans une note. |
+| Tableau de projet | `write_board` : colonnes (ex. Backlog, À faire, En cours, Fait) et tickets (titre, priorité low/medium/high/urgent, domaine, projet, personnes). Puis `add_board_card` et `move_board_card` pour le faire vivre. |
 | Code | `write_file` avec la bonne extension (`.py`, `.sh`, `.js`…). |
 | Word, Excel, PowerPoint, PDF | `upload_file` (jamais remplacé : un `(2)` est ajouté). Les PDF s'ouvrent dans l'appli, où l'utilisateur peut dessiner, écrire et réorganiser les pages. |
 

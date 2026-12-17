@@ -93,13 +93,14 @@ const KIND_BY_NAME = { dockerfile: 'code', makefile: 'code', 'docker-compose.yml
 export function fileKind(p) {
   const name = p.split('/').pop().toLowerCase();
   if (name.endsWith('.slides.md')) return 'slides';
+  if (name.endsWith('.board.json')) return 'board';
   if (KIND_BY_NAME[name]) return KIND_BY_NAME[name];
   const i = name.lastIndexOf('.');
   return i === -1 ? 'other' : (KIND_BY_EXT[name.slice(i + 1)] || 'other');
 }
 
 // Types modifiables comme du texte par l'API « fichiers » (les notes .md passent par l'API « notes »).
-export const TEXT_KINDS = new Set(['text', 'document', 'sheet', 'code']);
+export const TEXT_KINDS = new Set(['text', 'document', 'sheet', 'code', 'board']);
 export const OFFICE_TYPES = {
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -115,6 +116,6 @@ export const OFFICE_TYPES = {
 export function textMime(kind, ext) {
   if (kind === 'document') return 'text/html; charset=utf-8';
   if (kind === 'sheet') return ext === '.tsv' ? 'text/tab-separated-values; charset=utf-8' : 'text/csv; charset=utf-8';
-  if (ext === '.json') return 'application/json; charset=utf-8';
+  if (ext === '.json' || kind === 'board') return 'application/json; charset=utf-8';
   return 'text/plain; charset=utf-8';
 }

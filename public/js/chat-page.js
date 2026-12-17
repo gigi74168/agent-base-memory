@@ -10,14 +10,18 @@ import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
 import { streamChat, codeBlocks } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
+import { webRun, webView, favicon } from './ai-web.js';
 import { popover } from './editors/common.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
 const ROOT = '';
 const nameOf = (p) => p.split('/').pop();
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
-const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
-const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
+const fmtBytes = (n) => (n >= 1024 ? `${Math.max(1, Math.round(n / 1024))} ${T('Ko')}` : `${n} o`);
+// le texte envoyé à l'IA : le message, puis le contenu des fichiers joints
+const withFiles = (m) => (m.attach?.length ? `${m.content}\n\n${m.attach.map((f) => `${T('Fichier joint : {name}', { name: f.name })}\n\`\`\`\n${f.text}\n\`\`\``).join('\n\n')}` : m.content);
+const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.board\.json$/i.test(p) ? 'board' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
+const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.board\.json$/i.test(p) ? T('Tableau de projet') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
 const noteTitle = (p) => nameOf(p).replace(/\.md$/i, '');
 // les résultats web sont cités [1], [2]… : on en fait des liens vers les pages
 const webLinks = (text, web) => {
@@ -60,16 +64,72 @@ function buildPage(ctx) {
   const ctxBar = h('div', { class: 'chat-context', 'aria-label': T('Ce que l\'IA lit') });
   const msgsEl = h('div', { class: 'chat-msgs', role: 'log', 'aria-live': 'polite' });
   const input = h('textarea', { class: 'input chat-input', rows: 1, placeholder: T('Écris ton message…'), 'aria-label': T('Message pour l\'assistant') });
-  const send = h('button', { class: 'btn primary chat-send', type: 'button', 'aria-label': T('Envoyer'), title: T('Envoyer (Entrée)') }, ico('arrow-up'));
-  // recherche web (v0.11) : bouton « Web » si un SearXNG est réglé ; le choix est gardé sur l'appareil
+  const send = h('button', { class: 'chat-send', type: 'button', 'aria-label': T('Envoyer'), title: T('Envoyer (Entrée)') }, ico('arrow-up'));
+  const stop = h('button', { class: 'chat-stop', type: 'button', hidden: true, 'aria-label': T('Arrêter'), title: T('Arrêter'), onclick: () => busy?.abort() }, ico('stop'));
+  // recherche web : bouton globe si le moteur web est prêt ; le choix est gardé sur l'appareil
   let webOn = localStorage.getItem('abm-chat-web') === '1';
-  const webBtn = h('button', { class: 'btn ghost small chat-web', type: 'button', hidden: true, 'data-chat-web': '', title: T('Chercher aussi sur le web'), 'aria-pressed': String(webOn) }, ico('globe', 'ic-s'), T('Web'));
+  const webBtn = h('button', { class: 'composer-btn chat-web', type: 'button', hidden: true, 'data-chat-web': '', title: T('Chercher aussi sur le web'), 'aria-pressed': String(webOn) }, ico('globe', 'ic-s'), h('span', { class: 'composer-btn-label', text: T('Web') }));
   webBtn.addEventListener('click', () => { webOn = !webOn; localStorage.setItem('abm-chat-web', webOn ? '1' : '0'); webBtn.setAttribute('aria-pressed', String(webOn)); });
-  const stop = h('button', { class: 'btn chat-stop', type: 'button', hidden: true, onclick: () => busy?.abort() }, ico('cross', 'ic-s'), T('Arrêter'));
+  // effort : « Rapide » répond vite, « Poussé » cherche partout (base + web) et fait plus d'actions
+  let effort = localStorage.getItem('abm-chat-effort') === 'high' ? 'high' : 'low';
+  const effortBtns = [['low', 'bolt', T('Rapide'), T('Réponse rapide et directe')], ['high', 'sparkles', T('Poussé'), T('Cherche partout (base et web) et fait plus d\'actions avant de répondre')]]
+    .map(([v, icon, label, tip]) => h('button', { type: 'button', role: 'radio', class: 'effort-opt', 'data-effort': v, title: tip, onclick: () => setEffort(v) }, ico(icon, 'ic-s'), h('span', { text: label })));
+  const effortBox = h('div', { class: 'composer-effort', role: 'radiogroup', 'aria-label': T('Effort de l\'IA') }, ...effortBtns);
+  function setEffort(v) {
+    effort = v; localStorage.setItem('abm-chat-effort', v);
+    effortBtns.forEach((b) => { const on = b.dataset.effort === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  }
+  setEffort(effort);
+  // ce que l'IA doit créer (menu « + ») et les fichiers joints (texte seulement)
+  let make = null;
+  let attach = []; // { name, size, text }
+  const MAKES = { note: ['paper', T('Note'), '.md'], document: ['pen', T('Document'), '.html'], sheet: ['grid', T('Tableur'), '.csv'], slides: ['multiples-screens', T('Présentation'), '.slides.md'], board: ['board', T('Tableau de projet'), '.board.json'] };
+  const pending = h('div', { class: 'composer-chips', hidden: true });
+  function drawPending() {
+    const chips = [];
+    if (make) {
+      chips.push(h('span', { class: 'composer-chip make', 'data-make': make }, ico(MAKES[make][0], 'ic-s'), h('span', { text: T('Créer : {kind}', { kind: MAKES[make][1].toLowerCase() }) }),
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer'), onclick: () => { make = null; drawPending(); } }, ico('cross', 'ic-s'))));
+    }
+    for (const f of attach) {
+      chips.push(h('span', { class: 'composer-chip file', 'data-attach': f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size) }),
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer {name}', { name: f.name }), onclick: () => { attach = attach.filter((x) => x !== f); drawPending(); } }, ico('cross', 'ic-s'))));
+    }
+    pending.hidden = !chips.length;
+    pending.replaceChildren(...chips);
+  }
+  const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-input': '', accept: '.txt,.md,.csv,.tsv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.css,.sql,.sh,.log,.ini,.toml,text/*' });
+  fileIn.addEventListener('change', async () => { await addFiles([...fileIn.files]); fileIn.value = ''; });
+  async function addFiles(list) {
+    for (const f of list) {
+      if (attach.length >= 3) { toast(T('3 fichiers au plus par message'), { err: true }); break; }
+      if (f.size > 200 * 1024) { toast(T('« {name} » est trop gros (200 Ko au plus)', { name: f.name }), { err: true }); continue; }
+      const text = await f.text().catch(() => null);
+      // un fichier binaire (image, PDF…) n'est pas lisible ici
+      if (text == null || /\u0000/.test(text.slice(0, 4000))) { toast(T('« {name} » n\'est pas un fichier texte', { name: f.name }), { err: true }); continue; }
+      // 60 000 caractères par fichier au plus (le reste est coupé, comme dans la discussion gardée)
+      attach.push({ name: f.name, size: f.size, text: text.length > 60000 ? `${text.slice(0, 60000)}\n[…]` : text });
+    }
+    drawPending();
+  }
+  const plus = h('button', { class: 'composer-btn composer-plus', type: 'button', title: T('Ajouter'), 'aria-label': T('Ajouter un fichier ou choisir quoi créer'), 'aria-haspopup': 'menu', 'data-composer-plus': '' }, ico('plus'));
+  plus.addEventListener('click', () => popover(plus, [
+    { label: T('Joindre un fichier'), icon: 'paperclip', hint: T('texte, code, csv…'), run: () => fileIn.click() },
+    { label: T('Lire un dossier'), icon: 'folder', run: () => pickFolder() },
+    { label: T('Lire une note'), icon: 'paper', run: () => pickNote() },
+    '-',
+    ...Object.entries(MAKES).map(([k, [icon, label, hint]]) => ({ label: T('Créer : {kind}', { kind: label.toLowerCase() }), icon, hint, run: () => { make = k; drawPending(); input.focus(); } })),
+  ], { label: T('Ajouter') }));
+  const composer = h('div', { class: 'composer', 'data-composer': '' }, pending, input,
+    h('div', { class: 'composer-bar' }, plus, webBtn, effortBox, h('span', { class: 'composer-space' }), send, stop), fileIn);
+  // glisser-déposer des fichiers sur la barre de saisie
+  composer.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); composer.classList.add('drop'); } });
+  composer.addEventListener('dragleave', () => composer.classList.remove('drop'));
+  composer.addEventListener('drop', (e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); composer.classList.remove('drop'); addFiles([...e.dataTransfer.files]); });
   const main = h('section', { class: 'chat-main', 'aria-label': T('Discussion') },
     h('header', { class: 'chat-head' }, backBtn, titleIn, folderSel, delBtn),
     ctxBar, msgsEl,
-    h('footer', { class: 'chat-foot' }, h('div', { class: 'chat-compose' }, webBtn, input, send), stop,
+    h('footer', { class: 'chat-foot' }, composer,
       h('p', { class: 'chat-hint', text: T('L\'IA peut se tromper : vérifie ce qui compte.') })));
   const blocked = h('div', { class: 'chat-blocked', hidden: true });
   const layout = h('div', { class: 'chat-layout' }, side, main, blocked);
@@ -298,6 +358,7 @@ function buildPage(ctx) {
     const el = h('div', { class: `chat-msg ${m.role}${m.error ? ' err' : ''}`, 'data-i': i });
     if (m.role === 'user') {
       el.append(h('div', { class: 'chat-text', text: m.content }));
+      if (m.attach?.length) el.append(h('div', { class: 'chat-attach' }, ...m.attach.map((f) => h('span', { class: 'composer-chip file', title: f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size || f.text?.length || 0) })))));
       if (!busy) {
         el.append(h('div', { class: 'chat-msg-tools' },
           h('button', { class: 'icon-btn small', type: 'button', title: T('Modifier'), 'aria-label': T('Modifier le message'), 'data-edit-msg': String(i), onclick: () => editMsg(el, i) }, ico('pen', 'ic-s'))));
@@ -307,6 +368,8 @@ function buildPage(ctx) {
     if (m.error) { el.append(h('div', { class: 'chat-text', text: T(m.error) }), m.detail ? h('div', { class: 'ai-detail', text: m.detail }) : ''); return el; }
     if (m.live) el.append(m.live.el);
     else if (m.thought) el.append(thoughtView(m.thought));
+    if (m.run) el.append(m.run.el);
+    else if (m.search) el.append(webView(m.search));
     const body = h('div', { class: 'chat-text md' });
     fill(body, m);
     el.append(body);
@@ -323,7 +386,7 @@ function buildPage(ctx) {
     }
     if (m.web?.length && m.done !== false) {
       el.append(h('div', { class: 'ai-sources ai-web' }, h('span', { text: T('Sur le web :') }),
-        ...m.web.map((w) => h('a', { class: 'chip', href: w.url, target: '_blank', rel: 'noopener noreferrer', 'data-web': w.url, title: w.title }, ico('globe', 'ic-s'), hostOf(w.url)))));
+        ...m.web.map((w) => h('a', { class: 'chip', href: w.url, target: '_blank', rel: 'noopener noreferrer', 'data-web': w.url, title: w.title }, favicon(w.url), hostOf(w.url)))));
     }
     if (m.done !== false) {
       el.append(h('div', { class: 'chat-msg-tools' },
@@ -400,7 +463,7 @@ function buildPage(ctx) {
       if (!v) return;
       if (v === m.content && !later) { drawMsgs(); return; }
       cur.messages.splice(i);
-      ask(v);
+      ask(v, { attach: m.attach, make: m.make });
     };
     const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`; };
     ta.addEventListener('input', fit);
@@ -416,19 +479,27 @@ function buildPage(ctx) {
     fit(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
   }
 
-  async function ask(given) {
+  async function ask(given, opts = {}) {
     const text = (typeof given === 'string' ? given : input.value).trim();
     if (!text || busy) return;
-    if (typeof given !== 'string') { input.value = ''; grow(); }
-    cur.messages.push({ role: 'user', content: text, at: new Date().toISOString() });
+    const files = typeof given === 'string' ? (opts.attach || []) : attach;
+    const want = typeof given === 'string' ? (opts.make || null) : make;
+    if (typeof given !== 'string') { input.value = ''; grow(); attach = []; make = null; drawPending(); }
+    const um = { role: 'user', content: text, at: new Date().toISOString() };
+    if (files.length) um.attach = files.map(({ name, size, text: t }) => ({ name, size, text: t }));
+    if (want) um.make = want;
+    if (effort === 'high') um.effort = 'high';
+    cur.messages.push(um);
+    const useWeb = (webOn || effort === 'high') && !webBtn.hidden;
     const think = thinking();
-    const st = stepsFor('notes', { context: cur.context });
-    think.step(st.start());
+    const st = stepsFor('notes', { context: cur.context, web: useWeb });
+    think.step(st.start(), { id: 'base' });
+    think.plan(st.plan());
     const answer = { role: 'assistant', content: '', sources: [], done: false, live: think };
     cur.messages.push(answer);
     drawMsgs();
     const ctrl = new AbortController();
-    busy = ctrl; stop.hidden = false; send.disabled = true;
+    busy = ctrl; stop.hidden = false; send.hidden = true;
     // la discussion est créée sur le serveur au premier message
     if (!cur.id) {
       try {
@@ -439,7 +510,7 @@ function buildPage(ctx) {
         if (!titleIn.value.trim()) titleIn.value = c.title || '';
         drawList();
       } catch (e) {
-        busy = null; stop.hidden = true; send.disabled = false; think.done(); delete answer.live;
+        busy = null; stop.hidden = true; send.hidden = false; think.done(); delete answer.live;
         if (e.code === 'ai_denied') return start(null);
         Object.assign(answer, { error: e.message, done: true }); drawMsgs(); return;
       }
@@ -447,20 +518,35 @@ function buildPage(ctx) {
     const el = () => msgsEl.querySelector(`.chat-msg[data-i="${cur.messages.indexOf(answer)}"] .chat-text`);
     let raf = 0; let wrote = false;
     const paint = () => { raf = 0; const b = el(); if (b) { fill(b, answer); msgsEl.scrollTop = msgsEl.scrollHeight; } };
+    // la carte « recherche sur le web » se place sous la réflexion, dès la 1re recherche
+    const webCard = () => {
+      if (!answer.run) {
+        answer.run = webRun();
+        think.el.after(answer.run.el);
+      }
+      return answer.run;
+    };
     try {
       await streamChat({
-        mode: 'notes', context: cur.context, signal: ctrl.signal, web: webOn && !webBtn.hidden,
-        messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content })),
+        mode: 'notes', context: cur.context, signal: ctrl.signal, web: useWeb, effort, make: want || undefined,
+        messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: withFiles(m) })),
         on: {
-          meta: (o) => { answer.sources = []; think.step(st.meta(o)); },
+          meta: (o) => {
+            answer.sources = [];
+            const s = st.meta(o);
+            think.step(s, { id: 'base', chips: st.chips(o.sources || []) });
+          },
           done: (o) => { answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; else delete answer.web; },
           web: (o) => {
-            const s = st.web(o); if (s) think.step(s);
+            const run = webCard();
+            if (o.queries?.length && !o.results) run.start(o.queries);
+            else run.results(o);
+            const s = st.web(o); if (s) think.step(s, { id: 'web' });
             // pendant l'écriture, les [1], [2]… deviennent déjà des liens
             if (o.results?.length) answer.web = o.results.map(({ title, url, n }) => ({ title, url, n }));
           },
-          delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
-          read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); },
+          delta: (t) => { if (!wrote) { wrote = true; think.step(st.write(), { id: 'write' }); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
+          read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o), { chips: st.chips(o.paths || o.notes || []) }); },
           // l'IA relance elle-même une recherche : on efface sa ligne « @search … »
           search: () => { answer.content = ''; wrote = false; },
         },
@@ -472,10 +558,11 @@ function buildPage(ctx) {
     } finally {
       cancelAnimationFrame(raf);
       answer.thought = think.done({ stopped: ctrl.signal.aborted }); delete answer.live;
+      if (answer.run) { answer.search = answer.run.done({ stopped: ctrl.signal.aborted }); delete answer.run; }
       answer.done = true; answer.at = new Date().toISOString();
-      busy = null; stop.hidden = true; send.disabled = false;
+      busy = null; stop.hidden = true; send.hidden = false;
       if (root.isConnected) drawMsgs();
-      if (cur.id) await save({ messages: cur.messages.map(({ done, live, ...m }) => m) });
+      if (cur.id) await save({ messages: cur.messages.map(({ done, live, run, ...m }) => m) });
       if (root.isConnected && !matchMedia('(pointer: coarse)').matches) input.focus();
     }
   }

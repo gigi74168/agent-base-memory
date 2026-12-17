@@ -6,24 +6,36 @@ import path from 'node:path';
 import { APP_DIR } from './store.js';
 
 const KEEP_DAYS = 90;
+const KEEP_TOKEN_DAYS = 400; // pour la grille de l'année
+const KEEP_TOKEN_HOURS = 8 * 24; // pour la grille de la semaine (heure par heure)
 export const WEB = 'web'; // l'appli dans ton navigateur
 
 const pad = (n) => String(n).padStart(2, '0');
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hourKey = (d = new Date()) => `${dayKey(d)}T${pad(d.getHours())}`;
+const emptyTok = () => ({ total: 0, input: 0, output: 0, days: {}, hours: {}, agents: {} });
+
+// « Tokens » à la façon des modèles d'IA, sans tokenizer : chaque mot compte pour un token
+// par morceau de 3 caractères (« bonjour » = 3, « le » = 1).
+export function estimateTokens(text) {
+  let n = 0;
+  for (const w of String(text || '').split(/\s+/)) if (w) n += Math.ceil(w.length / 3);
+  return n;
+}
 
 export class StatsStore {
   constructor(root, { log = console, now = () => new Date() } = {}) {
     this.file = path.join(root, APP_DIR, 'stats.json');
     this.log = log;
     this.now = now;
-    this.data = { days: {}, agents: {} };
+    this.data = { days: {}, agents: {}, tok: emptyTok() };
     this._timer = null;
   }
 
   async init() {
     const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
     if (raw) {
-      try { const d = JSON.parse(raw); if (d && typeof d.days === 'object') this.data = { days: d.days || {}, agents: d.agents || {} }; } catch { /* fichier abîmé : on repart de zéro */ }
+      try { const d = JSON.parse(raw); if (d && typeof d.days === 'object') this.data = { days: d.days || {}, agents: d.agents || {}, tok: { ...emptyTok(), ...(d.tok || {}) } }; } catch { /* fichier abîmé : on repart de zéro */ }
     }
     this.prune();
     return this;
@@ -47,9 +59,33 @@ export class StatsStore {
     this.schedule();
   }
 
+  // Tokens échangés par un appel MCP (demande + réponse), par jour, par heure et par agent.
+  tokens({ who, kind = 'token', input = 0, output = 0 }) {
+    if (!who) return;
+    const n = Math.max(0, Math.round(input) || 0) + Math.max(0, Math.round(output) || 0);
+    if (!n) return;
+    const name = kind === 'session' ? WEB : String(who).slice(0, 80);
+    const now = this.now();
+    const t = this.data.tok;
+    t.total += n; t.input += input; t.output += output;
+    t.days[dayKey(now)] = (t.days[dayKey(now)] || 0) + n;
+    t.hours[hourKey(now)] = (t.hours[hourKey(now)] || 0) + n;
+    const a = (t.agents[name] ||= { total: 0, days: {} });
+    a.total += n;
+    a.days[dayKey(now)] = (a.days[dayKey(now)] || 0) + n;
+    const d = this.data.days[dayKey(now)]?.[name];
+    if (d) d.tokens = (d.tokens || 0) + n;
+    this.schedule();
+  }
+
   prune() {
     const keys = Object.keys(this.data.days).sort();
     while (keys.length > KEEP_DAYS) delete this.data.days[keys.shift()];
+    const t = this.data.tok;
+    const cut = (obj, keep) => { const k = Object.keys(obj).sort(); while (k.length > keep) delete obj[k.shift()]; };
+    cut(t.days, KEEP_TOKEN_DAYS);
+    cut(t.hours, KEEP_TOKEN_HOURS);
+    for (const a of Object.values(t.agents)) cut(a.days, KEEP_TOKEN_DAYS);
   }
 
   schedule() {
@@ -79,7 +115,7 @@ export class StatsStore {
   }
 
   async reset() {
-    this.data = { days: {}, agents: {} };
+    this.data = { days: {}, agents: {}, tok: emptyTok() };
     await this.flush();
     return { ok: true };
   }
@@ -96,8 +132,8 @@ export class StatsStore {
       let total = 0;
       for (const [name, v] of Object.entries(d)) {
         total += v.total;
-        const a = agents.get(name) || { name, total: 0, api: 0, mcp: 0, errors: 0, actions: {}, days: Object.fromEntries(list.map((k) => [k, 0])) };
-        a.total += v.total; a.api += v.api; a.mcp += v.mcp; a.errors += v.errors;
+        const a = agents.get(name) || { name, total: 0, api: 0, mcp: 0, errors: 0, tokens: 0, actions: {}, days: Object.fromEntries(list.map((k) => [k, 0])) };
+        a.total += v.total; a.api += v.api; a.mcp += v.mcp; a.errors += v.errors; a.tokens += v.tokens || 0;
         a.days[day] = v.total;
         for (const [k, n] of Object.entries(v.actions || {})) a.actions[k] = (a.actions[k] || 0) + n;
         agents.set(name, a);
@@ -106,13 +142,34 @@ export class StatsStore {
     });
     const out = [...agents.values()].map((a) => ({
       name: a.name, web: a.name === WEB, kind: this.data.agents[a.name]?.kind || 'token', last: this.data.agents[a.name]?.last || null,
-      total: a.total, api: a.api, mcp: a.mcp, errors: a.errors,
+      total: a.total, api: a.api, mcp: a.mcp, errors: a.errors, tokens: a.tokens,
       perDay: list.map((k) => a.days[k]),
       top: Object.entries(a.actions).sort((x, y) => y[1] - x[1]).slice(0, 6),
+      actions: a.actions,
     })).sort((x, y) => (x.web - y.web) || (y.total - x.total));
-    return { days: perDay, agents: out, total: perDay.reduce((s, d) => s + d.total, 0) };
+    // qui a fait quoi : un lien agent → action (pour le diagramme de flux)
+    const flows = [];
+    for (const a of out) for (const [action, n] of Object.entries(a.actions)) flows.push({ from: a.name, web: a.web, to: action, n });
+    for (const a of out) delete a.actions;
+    flows.sort((x, y) => y.n - x.n);
+    return { days: perDay, agents: out, flows: flows.slice(0, 400), total: perDay.reduce((s, d) => s + d.total, 0) };
   }
 }
+
+// Tokens pour la carte « Tokens utilisés » : total depuis le début, un an jour par jour,
+// la dernière semaine heure par heure, et la part de chaque agent sur l'année.
+StatsStore.prototype.tokenSummary = function tokenSummary() {
+  const t = this.data.tok;
+  const end = this.now();
+  const days = [];
+  for (let i = 370; i >= 0; i--) { const k = dayKey(new Date(end.getFullYear(), end.getMonth(), end.getDate() - i)); days.push({ day: k, n: t.days[k] || 0 }); }
+  const hours = [];
+  for (let i = 7 * 24 - 1; i >= 0; i--) { const k = hourKey(new Date(end.getTime() - i * 3600e3)); hours.push({ hour: k, n: t.hours[k] || 0 }); }
+  const since = days[days.length - 365].day;
+  const agents = Object.entries(t.agents).map(([name, a]) => ({ name, web: name === WEB, total: a.total, year: Object.entries(a.days).filter(([k]) => k >= since).reduce((s, [, n]) => s + n, 0) }))
+    .sort((x, y) => y.year - x.year || y.total - x.total);
+  return { total: t.total, input: t.input, output: t.output, days, hours, agents };
+};
 
 // Nom lisible d'une requête de l'API : « GET notes », « POST files »…
 export function apiAction(req) {

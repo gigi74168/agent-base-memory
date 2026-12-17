@@ -72,11 +72,13 @@ test('stats : les requêtes d\'un agent apparaissent dans Réglages › Stats', 
   await expect(card).toContainText('API 4');
   await expect(card).toContainText('MCP 2');
   await expect(card).toContainText('list_tags · 2');
-  await expect(page.locator('.stats-bars .bar')).toHaveCount(7);
-  // la barre du jour a une vraie hauteur (le graphe s'affiche)
-  await expect.poll(() => page.locator('.stats-bars .bar i').last().evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(60);
+  // v0.12 : le diagramme de flux remplace les barres (agents → actions), il a une vraie taille
+  await expect(page.locator('[data-sankey] .sankey-link').first()).toBeAttached();
+  await expect.poll(() => page.locator('[data-sankey] svg.sankey').evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(60);
+  // les requêtes MCP comptent des tokens
+  await expect.poll(async () => Number((await page.locator('[data-tokens-total]').textContent()).replace(/\D/g, '')) || 0).toBeGreaterThan(0);
   await page.locator('.lang-chip[data-days="30"]').click();
-  await expect(page.locator('.stats-bars .bar')).toHaveCount(30);
+  await expect(card.locator('.stats-agent-total')).toHaveText('6');
   await shot(page, ti, 'stats');
 });
 

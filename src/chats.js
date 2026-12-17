@@ -27,6 +27,26 @@ function cleanContext(c) {
   return { folders: list(c?.folders), notes: list(c?.notes) };
 }
 
+const MAX_ATTACH = 3;
+// une étape de « Réfléchi pendant… » : un texte (v0.10) ou { text, state, chips, sub } (v0.12)
+function cleanStep(x) {
+  if (typeof x === 'string') return str(x, 200) || null;
+  if (!x || typeof x !== 'object') return null;
+  const text = str(x.text, 200);
+  if (!text) return null;
+  const out = { text };
+  if (x.state === 'stop') out.state = 'stop';
+  if (Array.isArray(x.chips)) {
+    const chips = x.chips.slice(0, 12).map((c) => ({ label: str(c?.label, 80), title: str(c?.title, 400), icon: /^[a-z-]{2,30}$/.test(c?.icon || '') ? c.icon : 'paper' })).filter((c) => c.label);
+    if (chips.length) out.chips = chips;
+  }
+  if (Array.isArray(x.sub)) {
+    const sub = x.sub.slice(0, 6).map((t) => str(t, 200)).filter(Boolean);
+    if (sub.length) out.sub = sub;
+  }
+  return out;
+}
+
 function cleanMessages(v) {
   if (!Array.isArray(v)) throw badRequest('Liste de messages attendue.', 'bad_messages');
   return v.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -47,9 +67,23 @@ function cleanMessages(v) {
       // « Réfléchi pendant 3,2 s » et ses étapes (v0.10)
       if (m.thought && typeof m.thought === 'object' && Array.isArray(m.thought.steps)) {
         const ms = Math.max(0, Math.min(Number(m.thought.ms) || 0, 3600000));
-        const steps = m.thought.steps.slice(0, 50).map((x) => str(x, 200)).filter(Boolean).slice(0, 12);
+        const steps = m.thought.steps.slice(0, 50).map(cleanStep).filter(Boolean).slice(0, 16);
         if (steps.length) out.thought = { ms: Math.round(ms), steps };
       }
+      // recherches web faites pour cette réponse et leurs sources (v0.12)
+      if (m.search && typeof m.search === 'object' && Array.isArray(m.search.queries)) {
+        const queries = m.search.queries.slice(0, 12).map((q) => ({ q: str(q?.q, 200), n: Math.max(0, Math.min(Number(q?.n) || 0, 99)) })).filter((q) => q.q);
+        const sources = (Array.isArray(m.search.sources) ? m.search.sources : []).slice(0, 24)
+          .map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600) })).filter((w) => /^https?:\/\//i.test(w.url));
+        if (queries.length) out.search = { queries, sources };
+      }
+      // fichiers joints à un message (v0.12) : du texte seulement
+      if (m.role === 'user' && Array.isArray(m.attach)) {
+        const attach = m.attach.slice(0, MAX_ATTACH).map((f) => ({ name: str(f?.name, 160), size: Math.max(0, Number(f?.size) || 0), text: typeof f?.text === 'string' ? f.text.slice(0, MAX_MSG) : '' })).filter((f) => f.name);
+        if (attach.length) out.attach = attach;
+      }
+      if (m.effort === 'low' || m.effort === 'high') out.effort = m.effort;
+      if (typeof m.make === 'string' && /^[a-z]{2,10}$/.test(m.make)) out.make = m.make;
       return out;
     });
 }

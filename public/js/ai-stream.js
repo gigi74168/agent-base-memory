@@ -7,8 +7,8 @@ import { h } from './ui.js';
 // on.meta({ sources, target, folder }), on.delta(text), on.read({ paths, read }) : l'IA a lu des fichiers,
 // le texte reçu jusque-là (la demande de lecture) est à oublier.
 // on.web({ query } puis { results, error }) : recherche web en cours, puis ses résultats.
-export function streamChat({ mode = 'notes', context = {}, messages, web = false, signal, on = {} }) {
-  return streamLines('/api/v1/ai/chat', { mode, context, messages, web: web || undefined }, { signal, on });
+export function streamChat({ mode = 'notes', context = {}, messages, web = false, effort, make, signal, on = {} }) {
+  return streamLines('/api/v1/ai/chat', { mode, context, messages, web: web || undefined, effort: effort || undefined, make: make || undefined }, { signal, on });
 }
 
 // Éditeur IA : réécrit un passage. on.delta(text) ; renvoie le texte final nettoyé par le serveur.

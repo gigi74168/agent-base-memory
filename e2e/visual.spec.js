@@ -90,6 +90,13 @@ test('captures de chaque écran', async ({ page, request }, ti) => {
     report[name] = await layout(page);
   };
   await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'llama3.1:8b', webUrl: fakeUrl } });
+  const board = `Tableau ${pn}.board.json`;
+  await request.put(`/api/v1/files/${encodeURIComponent(board)}`, { headers: H, data: { content: JSON.stringify({ title: 'Refonte du site', columns: [
+    { name: 'Backlog', cards: [{ title: 'Choisir les couleurs', priority: 'low', area: 'Design', people: ['Paul'] }] },
+    { name: 'À faire', cards: [{ title: 'Page d\'accueil', priority: 'high', area: 'Front', project: 'Site', people: ['Paul', 'Léa'] }, { title: 'Formulaire de contact', priority: 'medium' }] },
+    { name: 'En cours', cards: [{ title: 'Connexion', priority: 'urgent', area: 'Backend', people: ['Tom'] }] },
+    { name: 'À vérifier' }, { name: 'Fait', cards: [{ title: 'Nom de domaine', priority: 'low' }] },
+  ] }) } });
 
   for (const t of ['studio-clair', 'studio-sombre']) {
     const k = t === 'studio-clair' ? 'clair' : 'sombre';
@@ -98,6 +105,9 @@ test('captures de chaque écran', async ({ page, request }, ti) => {
     await page.goto('/note/Bienvenue.md'); await shot(`note-${k}`);
     await page.goto('/settings'); await shot(`reglages-${k}`);
     await page.goto('/settings/plus'); await shot(`reglages-ia-${k}`);
+    await page.goto('/settings/stats'); await shot(`stats-${k}`);
+    await page.goto('/settings/comptes'); await shot(`comptes-${k}`);
+    await page.goto(`/file/${encodeURIComponent(board)}`); await shot(`tableau-projet-${k}`);
     await page.goto('/chat/new'); await shot(`chat-vide-${k}`);
   }
 
@@ -110,6 +120,9 @@ test('captures de chaque écran', async ({ page, request }, ti) => {
   await page.locator('.chat-send').click();
   await expect(page.locator('.chat-msg.assistant').last()).toContainText('Haute-Savoie');
   await shot('chat-conversation');
+  await page.locator('[data-composer-plus]').click();
+  await shot('chat-menu-plus');
+  await page.keyboard.press('Escape');
 
   // le chat occupe toute la largeur (plus de bande vide à droite)
   const gap = await page.evaluate(() => innerWidth - document.querySelector('.chat-view').getBoundingClientRect().right);

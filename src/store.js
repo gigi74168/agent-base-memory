@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import fssync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { parseBoard } from './board.js';
 import { EventEmitter } from 'node:events';
 import { analyzeNote } from './markdown.js';
 import {
@@ -790,7 +791,8 @@ export class NoteStore extends EventEmitter {
   async writeText(input, content, { mode = 'upsert', expectedVersion = null, author = 'web' } = {}) {
     if (typeof content !== 'string') throw badRequest('Contenu manquant (texte attendu)');
     if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw badRequest('Fichier trop gros (5 Mo max)', 'too_large');
-    const { p } = this.textPath(input);
+    const { p, kind } = this.textPath(input);
+    if (kind === 'board') parseBoard(content); // un tableau de projet doit rester du JSON lisible
     return this.withLock(async () => {
       const abs = resolveInside(this.root, p);
       const existing = await fs.readFile(abs, 'utf8').catch(() => null);

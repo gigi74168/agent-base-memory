@@ -6,8 +6,8 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, SEARCH_TOOL, MAX_SEARCH_ROUNDS } from './assistant.js';
+import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose, favicon } from './websearch.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, SEARCH_TOOL, EFFORT, effortOf, makeHint } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { baseKey } from './bases.js';
@@ -267,18 +267,28 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (!aiOk(req)) return res.json({ chat: false, complete: false, denied: true });
       res.json({ chat: st.chatReady, complete: st.ready, web: st.webReady, model: st.chatModel || st.model, provider: st.provider });
     });
+    // Petit logo d'un site trouvé par la recherche web (pris par le serveur, jamais par le navigateur).
+    r.get('/ai/favicon', session, ah(async (req, res) => {
+      const ic = await favicon(String(req.query.host || ''));
+      if (!ic) return res.status(404).set('Cache-Control', 'private, max-age=86400').end();
+      res.set({ 'Content-Type': ic.type, 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' }).send(ic.data);
+    }));
     // Réponse en flux : une ligne JSON par morceau ({ type: 'meta' | 'delta' | 'done' | 'error' }).
     r.post('/ai/chat', session, needAi, express.json({ limit: '2mb' }), ah(async (req, res) => {
       const b = req.body || {};
       const mode = b.mode === 'code' ? 'code' : 'notes';
       if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
-      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {} });
+      const effort = effortOf(b.effort);
+      const eff = EFFORT[effort];
+      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort });
+      const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : ''].filter(Boolean).join('\n');
+      if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
       const ctrl = new AbortController();
       res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
       res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       res.flushHeaders?.();
       const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
-      send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: codeAI.status().chatModel || codeAI.status().model });
+      send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: codeAI.status().chatModel || codeAI.status().model, effort });
       try {
         // Outil « recherche web » : l'IA choisit ses mots-clés (un par sujet), l'appli cherche,
         // et l'IA peut relancer elle-même une recherche pendant sa réponse (« @search … »).
@@ -302,14 +312,14 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             failed = e.message; // la réponse continue sans le web
           }
           web = [...web, ...found];
-          send({ type: 'web', queries, results: web.map(({ title, url, snippet, n }) => ({ title, url, snippet, n })), found: found.length, error: failed || undefined });
+          send({ type: 'web', queries, results: web.map(({ title, url, snippet, n, q }) => ({ title, url, snippet, n, q })), found: found.length, error: failed || undefined });
           return { found, failed };
         };
         if (webOk) {
           // l'IA a un outil de recherche : on le lui dit dans le message système
           conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${SEARCH_TOOL}` };
         }
-        if (b.web && webOk) {
+        if ((b.web || eff.alwaysWeb) && webOk) {
           const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
           // 1) l'IA choisit quoi chercher (réponse courte, 15 s au plus) ; sinon on découpe la question
           let queries = [];
@@ -335,11 +345,12 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         let text = '';
         const readPaths = [];
         let searches = 0;
+        let reads = 0;
         for (let round = 0; ; round++) {
           text = '';
           out = await codeAI.chat(msgs, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
-          if (round >= MAX_READ_ROUNDS + MAX_SEARCH_ROUNDS) break;
-          const ask = webOk && searches < MAX_SEARCH_ROUNDS ? searchRequest(text) : null;
+          if (round >= eff.reads + eff.searches) break;
+          const ask = webOk && searches < eff.searches ? searchRequest(text) : null;
           if (ask) {
             searches++;
             send({ type: 'search', queries: ask });
@@ -347,8 +358,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, ask.join(' · '), { failed })}\nRéponds maintenant à ma question précédente.` });
             continue;
           }
-          const want = round < MAX_READ_ROUNDS ? readRequest(text) : null;
+          const want = reads < eff.reads ? readRequest(text) : null;
           if (!want) break;
+          reads++;
           const rep = await readReply(req.store, want);
           readPaths.push(...rep.read);
           send({ type: 'read', paths: want, read: rep.read });
@@ -392,7 +404,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       }
       return chatStores.get(key);
     };
-    const chatJson = express.json({ limit: '4mb' });
+    const chatJson = express.json({ limit: '16mb' }); // v0.12 : fichiers joints gardés dans la discussion
     r.get('/chats', session, needAi, ah(async (req, res) => res.json(await chats(req).list())));
     r.post('/chats', session, needAi, chatJson, ah(async (req, res) => res.status(201).json(await chats(req).create(req.body || {}))));
     r.post('/chat-folders', session, needAi, small, ah(async (req, res) => res.status(201).json(await chats(req).addFolder(req.body?.name))));
