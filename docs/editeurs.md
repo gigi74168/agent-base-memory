@@ -134,6 +134,28 @@ Un `.docx` s'ouvre tel quel, comme une page : taille de page et marges du docume
 - Seuls les paragraphes et tableaux que tu changes sont réécrits : le reste du fichier (styles, numérotation, en-têtes, commentaires, propriétés…) est gardé à l'identique.
 - Ce qui reste en lecture seule et n'est jamais abîmé : en-têtes et pieds de page, zones de texte et formes, équations, sommaires et champs, suivi des modifications (un paragraphe avec des modifications suivies ou une équation ne se modifie pas ici).
 
+## Prédiction de code
+
+Dans l'éditeur de code (`.js`, `.py`, `.json`…) :
+
+- **Suggestions des mots du fichier** : un menu propose les mots déjà écrits et les mots-clés du langage. Entrée pour choisir.
+- **Texte grisé de l'IA** : quand tu t'arrêtes de taper en fin de ligne, l'IA propose la suite en gris. **Tab** l'accepte, **Ctrl+→** (⌘+→ sur Mac) prend un seul mot, **Échap** l'ignore. Sur téléphone, touche le texte grisé ou « Accepter ».
+
+Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI), adresse, clé, modèle, **Charger les modèles** et **Tester**. Le **moteur** se choisit au même endroit, pour chaque appareil : **Les deux** (par défaut), **IA seulement**, **Sans IA** (gratuit et instantané) ou **Désactivée**.
+
+| Fournisseur | Adresse par défaut | Clé |
+|---|---|---|
+| Ollama | `http://ollama:11434` | non |
+| OpenAI | `https://api.openai.com/v1` | oui |
+| ElephantPool | `https://app.elephantpool.ai/api/gateway/v1` | oui |
+| OpenRouter | `https://openrouter.ai/api/v1` | oui |
+| OpenCode | `https://opencode.ai/inference/openai/v1` | oui |
+| Autre | celle que tu donnes (finit par `/v1`) | si l'API en demande une |
+
+- Avec Ollama, rien ne sort de ton réseau. Un **modèle de code** (`qwen2.5-coder`, `codellama`, `starcoder2`…) voit le code avant **et** après le curseur ; un modèle de discussion marche aussi, un peu moins bien.
+- Avec les autres, le code autour du curseur (6 000 caractères avant, 2 000 après) est envoyé au fournisseur.
+- La clé reste sur le serveur, dans `.agent-base-memory/code-ai.json` (mode 600), et ne revient jamais au navigateur. Les agents (jetons, MCP) n'y ont pas accès.
+
 ## Excel, PowerPoint
 
 Ces fichiers s'affichent en aperçu. Le bouton **Modifier une copie** crée à côté un fichier modifiable :

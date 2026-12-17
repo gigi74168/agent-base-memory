@@ -6,6 +6,7 @@ import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as fo
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 import { shareModal, sharesSection } from './shares-ui.js';
+import { codeAiPanel } from './code-ai-ui.js';
 import { folderPicker } from './folder-picker.js';
 
 // ---------- petits outils ----------
@@ -2047,6 +2048,7 @@ const SETTINGS = [
   { id: 'stats', icon: 'bolt', title: () => T('Stats'), desc: () => T('Requêtes API et MCP de chaque agent') },
   { id: 'partages', icon: 'users', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes') },
   { id: 'securite', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés') },
+  { id: 'plus', icon: 'gears', title: () => T('Paramètres supplémentaires'), desc: () => T('Prédiction de code IA, chatbot IA, plusieurs comptes') },
   { id: 'apropos', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide') },
 ];
 async function showSettings(sub = '') {
@@ -2092,6 +2094,22 @@ function settingsSection(id) {
     choice(T('Éditeur de notes'), 'abm-editor', 'visual', [{ value: 'visual', label: T('Visuel (titres, tableaux…)') }, { value: 'markdown', label: T('Markdown brut') }]),
     choice(T('Aperçu à côté du Markdown brut (ordinateur)'), 'abm-split', false, [{ value: false, label: T('Non') }, { value: true, label: T('Oui') }]),
     note(T('Ces choix sont retenus sur cet appareil. Tu peux toujours changer d\'éditeur depuis la barre d\'outils d\'une note.')),
+  ];
+  if (id === 'plus') return [
+    h('h2', { text: T('Prédiction de code (IA)') }),
+    choice(T('Moteur de prédiction (sur cet appareil)'), 'abm-code-engine', 'both', [
+      { value: 'both', label: T('Les deux (mots du fichier + IA)') },
+      { value: 'ai', label: T('IA seulement') },
+      { value: 'local', label: T('Sans IA') },
+      { value: 'off', label: T('Désactivée') },
+    ]),
+    note(T('Dans les fichiers de code : Tab accepte la suggestion grisée, Ctrl+→ (⌘+→ sur Mac) un seul mot, Échap l\'ignore. Sur mobile, touche « Accepter ».')),
+    h('h3', { text: T('Fournisseur d\'IA') }),
+    codeAiPanel(),
+    h('h2', { text: T('Chatbot IA') }),
+    note(T('Bientôt : discuter avec ton IA de tes notes, directement dans l\'appli.')),
+    h('h2', { text: T('Plusieurs comptes') }),
+    note(T('Bientôt : inviter d\'autres personnes, chacune avec son compte.')),
   ];
   if (id === 'memoire') {
     const stats = h('div', { class: 'settings-stats', 'aria-live': 'polite' });

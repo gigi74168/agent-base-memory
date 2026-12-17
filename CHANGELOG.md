@@ -2,6 +2,19 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.7.0] - 2026-12-17
+
+### Prédiction de code
+- **Texte grisé de l'IA** dans l'éditeur de code : quand tu t'arrêtes de taper, l'IA propose la suite en gris. **Tab** l'accepte, **Ctrl+→** (⌘+→ sur Mac) prend un seul mot, **Échap** l'ignore. Sur téléphone, touche le texte grisé ou « Accepter ».
+- **Fournisseurs au choix** : Ollama (chez toi, rien ne sort de ton réseau, avec le code avant *et* après le curseur pour les modèles de code), OpenAI, ElephantPool, OpenRouter, OpenCode, ou toute autre API compatible OpenAI (LM Studio, LiteLLM…). Bouton **Charger les modèles** et bouton **Tester**.
+- La clé API reste sur le serveur (fichier en 600) et ne revient jamais au navigateur. Seul ton compte y a accès, pas les agents.
+- **Suggestions des mots du fichier** pendant que tu tapes, sans IA, en plus des mots-clés du langage.
+- **Moteur au choix**, sur chaque appareil : les deux (par défaut), IA seulement, sans IA ou désactivée.
+- Possible de tout régler par le conteneur : `CODE_AI_PROVIDER`, `CODE_AI_URL`, `CODE_AI_MODEL`, `CODE_AI_KEY` (ou `CODE_AI_KEY_FILE`).
+
+### Réglages
+- Nouvelle section **Paramètres supplémentaires** : la prédiction de code, et la place du futur chatbot IA et des comptes multiples.
+
 ## [0.6.3] - 2026-12-17
 
 ### Modifié

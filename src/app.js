@@ -9,6 +9,7 @@ import { GitHistory } from './git.js';
 import { apiRouter, requireScope } from './api.js';
 import { UpdateChecker } from './updates.js';
 import { Renderer } from './render.js';
+import { CodeAI } from './codeai.js';
 import { mcpHandler } from './mcp.js';
 import { oauthRouter, baseUrl } from './oauth.js';
 import { HttpError } from './errors.js';
@@ -45,6 +46,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   const renderer = new Renderer({ url: config.renderUrl, appUrl: config.renderAppUrl, auth, log });
   const updates = new UpdateChecker({ enabled: config.updateCheck, ...(config.updateUrl ? { url: config.updateUrl } : {}), log }).start();
   const stats = await new StatsStore(config.dataDir, { log }).init();
+  const codeAI = await new CodeAI(config.dataDir, { log, env: config.codeAiEnv || {} }).init();
   // commit régulier des changements faits directement dans le dossier de l'hôte
   const timer = setInterval(() => git.commitAll('Changements faits hors de l\'appli', 'hote'), 60000);
   timer.unref();
@@ -152,7 +154,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   });
   app.get('/api/v1/stats', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.summary({ days: req.query.days })));
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
-  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer }));
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));
@@ -263,9 +265,11 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   // ---------- erreurs ----------
   app.use((err, req, res, _next) => {
     const status = err.status || err.statusCode || 500;
-    if (status >= 500) log.error?.('[erreur]', err);
+    // expose : erreur d'un service extérieur (fournisseur d'IA…) dont le message aide l'utilisateur
+    if (status >= 500 && !err.expose) log.error?.('[erreur]', err);
     if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
-    const body = { error: err.code || (status === 400 ? 'bad_request' : 'error'), message: status >= 500 ? 'Erreur interne' : err.message };
+    const body = { error: err.code || (status === 400 ? 'bad_request' : 'error'), message: status >= 500 && !err.expose ? 'Erreur interne' : err.message };
+    if (err.expose && err.detail) body.detail = String(err.detail).slice(0, 300);
     if (err.currentVersion !== undefined) body.currentVersion = err.currentVersion;
     if (err.left !== undefined) body.left = err.left;
     if (err.type === 'entity.too.large') { body.error = 'too_large'; body.message = 'Requête trop volumineuse.'; }
@@ -273,5 +277,5 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.status(status).json(body);
   });
 
-  return { app, store, auth, shares, git, tunnel, updates, renderer, stats, close: () => { clearInterval(timer); clearInterval(purgeTimer); stats.flushSync(); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
+  return { app, store, auth, shares, git, tunnel, updates, renderer, stats, codeAI, close: () => { clearInterval(timer); clearInterval(purgeTimer); stats.flushSync(); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
 }

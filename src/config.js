@@ -30,5 +30,7 @@ export function loadConfig(env = process.env) {
     updateUrl: env.UPDATE_URL || null,
     renderUrl: env.RENDER_URL || null,
     renderAppUrl: env.RENDER_APP_URL || (env.RENDER_URL ? `http://memory:${int(env.PORT, 3000)}` : null),
+    // Prédiction de code par IA réglée par le conteneur (sinon : Réglages › Éditeur)
+    codeAiEnv: Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('CODE_AI_'))),
   };
 }

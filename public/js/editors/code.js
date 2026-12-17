@@ -2,6 +2,7 @@
 import { T } from '../i18n.js';
 import { h } from '../ui.js';
 import { loadVendor } from './common.js';
+import { predictionExtensions } from './predict.js';
 
 function languageFor(path, V) {
   const name = path.split('/').pop().toLowerCase();
@@ -30,7 +31,8 @@ function languageFor(path, V) {
 
 const v = (name, fallback) => `var(${name}, ${fallback})`;
 
-export async function codeEditor(mount, { path, content, onChange, onSave, wrap = false, readOnly = false }) {
+// ai : texte grisé de l'IA (code et HTML) ; les suggestions locales sont toujours là.
+export async function codeEditor(mount, { path, content, onChange, onSave, wrap = false, readOnly = false, ai = true }) {
   const V = await loadVendor();
   const t = V.tags;
   const highlight = V.HighlightStyle.define([
@@ -80,6 +82,7 @@ export async function codeEditor(mount, { path, content, onChange, onSave, wrap 
       { key: 'Mod-s', preventDefault: true, run: () => { onSave?.(); return true; } },
       ...V.closeBracketsKeymap, ...V.defaultKeymap, ...V.searchKeymap, ...V.historyKeymap, ...V.foldKeymap, ...V.completionKeymap, V.indentWithTab,
     ]),
+    ...(readOnly ? [] : predictionExtensions(V, { path, ai })),
     V.EditorState.readOnly.of(readOnly),
     V.EditorView.updateListener.of((u) => { if (u.docChanged) onChange?.(u.state.doc.toString()); }),
     V.EditorView.contentAttributes.of({ 'aria-label': T('Contenu de {name}', { name: path.split('/').pop() }), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }),
