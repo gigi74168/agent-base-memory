@@ -174,6 +174,7 @@ export async function buildConversation(store, { messages, mode = 'notes', conte
   return {
     messages: [{ role: 'system', content: `${NOTES_SYSTEM}\n\nNotes:\n\n${ctx}${extra}` }, ...list],
     sources: all.map((n) => ({ path: n.path, title: n.title })),
+    pinned: pinned.map((n) => n.path),
     target: null,
   };
 }
@@ -261,4 +262,20 @@ export function cleanEdit(raw) {
   if (fence) t = fence[2];
   t = t.replace(/^\s*"""\n?/, '').replace(/\n?"""\s*$/, '');
   return t.replace(/^\n+/, '').replace(/\s+$/, '');
+}
+
+// Notes vraiment utilisées dans la réponse : citées ([[Titre]] ou titre écrit en toutes lettres),
+// lues à la demande de l'IA (@read) ou choisies par l'utilisateur. Les autres ne sont pas montrées.
+const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`´]/g, "'").toLowerCase().replace(/\s+/g, ' ').trim();
+export function usedSources(answer, sources = [], { read = [], pinned = [] } = {}) {
+  const text = fold(answer);
+  const links = new Set([...String(answer || '').matchAll(/\[\[([^\]|#]+)/g)].map((m) => fold(m[1])));
+  const keep = new Set([...read, ...pinned]);
+  return sources.filter((s) => {
+    if (keep.has(s.path)) return true;
+    const title = fold(s.title);
+    const name = fold(String(s.path).split('/').pop().replace(/\.[^.]+$/, ''));
+    if (links.has(title) || links.has(name)) return true;
+    return (title.length >= 8 && text.includes(title)) || (name.length >= 10 && text.includes(name));
+  });
 }

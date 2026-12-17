@@ -312,3 +312,4 @@ Première version : le cœur de la base de connaissances.
 - Tunnel Cloudflare intégré à l'image (`cloudflared` 2026.12.0) : il démarre seulement si `TUNNEL_TOKEN` est fourni, et l'appli ne voit pas le jeton.
 
 [0.1.0]: https://github.com/gigi74168/agent-base-memory/releases/tag/v0.1.0
+- Chat IA : sous la réponse, seules les notes vraiment utilisées s'affichent (citées ou lues), 3 au plus avec « +N » pour voir le reste.

@@ -1203,4 +1203,6 @@ export default {
   "Sélectionne un passage.": "Select a passage.",
   "Passage trop long : sélectionne moins de texte.": "Passage too long: select less text.",
   "Dis à l'IA quoi faire.": "Tell the AI what to do.",
+  "Notes utilisées :": "Notes used:",
+  "Voir toutes les notes": "Show all notes",
 };
