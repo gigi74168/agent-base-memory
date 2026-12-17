@@ -46,15 +46,17 @@ test('réglages : la section « Paramètres supplémentaires » règle le fourni
   await press(page.locator('.code-ai-providers .lang-chip[data-provider="ollama"]'));
   await expect(page.locator('.code-ai-providers .lang-chip[data-provider="ollama"]')).toHaveAttribute('aria-checked', 'true');
   await page.locator('#cai-url').fill(fakeUrl);
-  await press(page.getByRole('button', { name: 'Charger les modèles' }));
+  // depuis la 0.8, le chatbot a sa propre boîte avec les mêmes boutons
+  const box = page.locator('.code-ai-box:not(.chat-ai-box)');
+  await press(box.getByRole('button', { name: 'Charger les modèles' }));
   await expect(page.locator('#cai-models option')).toHaveCount(1);
   await page.locator('#cai-model').fill('qwen2.5-coder:1.5b');
   await page.locator('#cai-on').check();
-  await press(page.getByRole('button', { name: 'Enregistrer', exact: true }));
+  await press(box.getByRole('button', { name: 'Enregistrer', exact: true }));
   await expect(page.locator('.toast').last()).toContainText('Réglage enregistré');
-  await press(page.locator('[data-test="code-ai"]'));
-  await expect(page.locator('.code-ai-result')).toContainText('ça marche');
-  await expect(page.locator('.code-ai-result')).toContainText('qwen2.5-coder:1.5b');
+  await press(box.locator('[data-test="code-ai"]'));
+  await expect(box.locator('.code-ai-result')).toContainText('ça marche');
+  await expect(box.locator('.code-ai-result')).toContainText('qwen2.5-coder:1.5b');
   // rien ne déborde sur mobile
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

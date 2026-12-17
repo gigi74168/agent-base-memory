@@ -76,8 +76,10 @@ test('réglages : choix de l\'éditeur retenu et appliqué aux notes', async ({ 
 test('réglages : la rubrique Mémoire montre les chiffres de la base', async ({ page }) => {
   await page.goto('/settings/memoire');
   const stats = page.locator('.settings-stats > div');
-  await expect(stats).toHaveCount(3);
+  // notes, fichiers, liens, et depuis la 0.8 l'espace utilisé
+  await expect(stats).toHaveCount(4);
   await expect(stats.first().locator('b')).toHaveText(/^\d+$/);
+  await expect(stats.last()).toContainText('utilisés');
   await expect(page.getByRole('heading', { name: 'Structure de la mémoire' })).toBeVisible();
   await noHorizontalScroll(page);
 });
