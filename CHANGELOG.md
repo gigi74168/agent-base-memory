@@ -2,6 +2,13 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.6.2] - 2026-12-17
+
+### Corrigé
+- **Réglages › Stats** : le graphe des requêtes par jour restait plat (barres à 2 px) et les mini-graphes par agent aussi. Les requêtes MCP sont bien comptées et affichées.
+- **Tableur** : quand on faisait défiler, les en-têtes de la ligne et de la colonne sélectionnées laissaient voir les cellules en dessous. Le tri faisait voyager les lignes sur tout le tableau (trous, cellules décalées de leur numéro) : elles glissent maintenant juste un peu, en fondu.
+- Le décalage des dossiers dans le sélecteur de dossier et l'apparition en cascade de la corbeille, qui ne s'appliquaient pas non plus.
+
 ## [0.6.1] - 2026-12-17
 
 ### Word

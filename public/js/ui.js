@@ -18,7 +18,13 @@ export function h(tag, attrs = {}, ...kids) {
     if (k === 'class') el.className = v;
     else if (k === 'text') el.textContent = v;
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') {
+      // les variables CSS (--h, --i…) ne passent que par setProperty
+      for (const [p, val] of Object.entries(v)) {
+        if (val == null) continue;
+        if (p.startsWith('--')) el.style.setProperty(p, String(val)); else el.style[p] = val;
+      }
+    }
     else if (v === true) el.setAttribute(k, '');
     else el.setAttribute(k, v);
   }
