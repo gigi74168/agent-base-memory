@@ -93,7 +93,8 @@ export function predictionExtensions(V, { path, ai = true }) {
       btn.textContent = T('Accepter');
       span.append(btn);
       // au doigt (pas de touche Tab) : toucher le texte grisé l'accepte
-      span.addEventListener('mousedown', (e) => { e.preventDefault(); accept(view); });
+      span.addEventListener('pointerdown', (e) => { e.preventDefault(); accept(view); });
+      span.addEventListener('mousedown', (e) => e.preventDefault());
       return span;
     }
     ignoreEvent() { return true; }
@@ -103,7 +104,7 @@ export function predictionExtensions(V, { path, ai = true }) {
     const g = view.state.field(ghostField, false);
     if (!g) return false;
     const text = part ? firstWord(g.text) : g.text;
-    view.dispatch({ changes: { from: g.pos, insert: text }, selection: { anchor: g.pos + text.length }, userEvent: 'input.complete', scrollIntoView: true });
+    view.dispatch({ changes: { from: g.pos, insert: text }, selection: { anchor: g.pos + text.length }, userEvent: 'input.ghost', scrollIntoView: true });
     return true;
   }
   const dismiss = (view) => {
@@ -128,7 +129,8 @@ export function predictionExtensions(V, { path, ai = true }) {
       const st = view.state;
       if (!this.status?.ready || st.readOnly || !view.hasFocus) return;
       const sel = st.selection.main;
-      if (!sel.empty || V.completionStatus(st)) return;
+      // le menu des mots peut rester ouvert : Entrée choisit un mot, Tab prend le texte grisé
+      if (!sel.empty) return;
       // pas au milieu d'un mot : seulement en fin de ligne ou devant une fermeture
       const after = st.doc.sliceString(sel.head, st.doc.lineAt(sel.head).to);
       if (!/^[\s)\]}"'`;,>]*$/.test(after)) return;

@@ -2,7 +2,7 @@
 import { T } from '../i18n.js';
 import { h } from '../ui.js';
 import { loadVendor } from './common.js';
-import { predictionExtensions } from './predict.js';
+import { predictionExtensions, codeEngine } from './predict.js';
 
 function languageFor(path, V) {
   const name = path.split('/').pop().toLowerCase();
@@ -75,7 +75,9 @@ export async function codeEditor(mount, { path, content, onChange, onSave, wrap 
   const wrapping = new V.Compartment();
   const extensions = [
     V.lineNumbers(), V.highlightActiveLineGutter(), V.highlightActiveLine(), V.drawSelection(), V.history(),
-    V.foldGutter({ openText: '▾', closedText: '▸' }), V.indentOnInput(), V.bracketMatching(), V.closeBrackets(), V.autocompletion(),
+    V.foldGutter({ openText: '▾', closedText: '▸' }), V.indentOnInput(), V.bracketMatching(), V.closeBrackets(),
+    // « IA seulement » ou « Désactivée » : pas de menu de mots pendant la frappe (Ctrl+Espace l'ouvre quand même)
+    V.autocompletion({ activateOnTyping: ['both', 'local'].includes(codeEngine()) }),
     V.highlightSelectionMatches(), V.syntaxHighlighting(highlight), theme, languageFor(path, V),
     wrapping.of(wrap ? V.EditorView.lineWrapping : []),
     V.keymap.of([

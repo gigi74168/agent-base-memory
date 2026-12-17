@@ -37,7 +37,9 @@ test('réglages : la section « Paramètres supplémentaires » règle le fourni
   expect(await page.evaluate(() => localStorage.getItem('abm-code-engine'))).toBe('"local"');
   await press(engine.locator('.lang-chip[data-value="both"]'));
   // les cinq fournisseurs demandés + « autre »
-  for (const p of ['Ollama', 'OpenAI', 'ElephantPool', 'OpenRouter', 'OpenCode']) await expect(page.locator('.code-ai-providers .lang-chip', { hasText: p })).toBeVisible();
+  for (const [id, name] of [['ollama', 'Ollama'], ['openai', 'OpenAI'], ['elephantpool', 'ElephantPool'], ['openrouter', 'OpenRouter'], ['opencode', 'OpenCode'], ['custom', 'Autre (compatible OpenAI)']]) {
+    await expect(page.locator(`.code-ai-providers .lang-chip[data-provider="${id}"]`)).toHaveText(name);
+  }
 
   await press(page.locator('.code-ai-providers .lang-chip[data-provider="openai"]'));
   await expect(page.locator('#cai-key')).toHaveAttribute('placeholder', 'Colle ta clé ici');
@@ -76,7 +78,7 @@ test('éditeur de code : le texte grisé de l\'IA apparaît et s\'accepte (Tab, 
   expect(gen.body.prompt).toContain('return a');
   expect(gen.body.suffix.startsWith('\n}')).toBe(true);
   if (ti.project.name === 'ordinateur') await page.keyboard.press('Tab');
-  else await page.locator('.cm-ghost-accept').tap();
+  else await ghost.tap();
   await expect(ghost).toHaveCount(0);
   await expect(line).toHaveText('  return a + b;');
   await expect(page.locator('#save-state')).toHaveText('Enregistré', { timeout: 10_000 });
