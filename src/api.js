@@ -180,6 +180,10 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (Buffer.isBuffer(req.body)) {
         data = req.body;
         filePath = req.query.path || safeDecode(req.get('X-Path'));
+      } else if (req.get('Content-Length') === '0' && (req.query.path || req.get('X-Path'))) {
+        // corps vide (nouveau fichier de code vide) : certains navigateurs n'envoient rien du tout
+        data = Buffer.alloc(0);
+        filePath = req.query.path || safeDecode(req.get('X-Path'));
       } else if (req.body?.data_base64) {
         data = Buffer.from(String(req.body.data_base64).replace(/^data:[^;]+;base64,/, ''), 'base64');
         filePath = req.body.path;

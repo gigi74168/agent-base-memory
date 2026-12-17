@@ -78,7 +78,8 @@ export function slugifyFilename(name) {
 // ---------- types de fichiers (éditeurs intégrés) ----------
 const CODE_EXT = ['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'json', 'yaml', 'yml', 'toml', 'ini', 'conf', 'cfg', 'env',
   'sh', 'bash', 'zsh', 'ps1', 'bat', 'css', 'scss', 'xml', 'sql', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs',
-  'php', 'rb', 'lua', 'swift', 'dart', 'r', 'vue', 'svelte', 'log', 'properties', 'dockerfile', 'tf', 'nix', 'gitignore'];
+  'php', 'rb', 'lua', 'swift', 'dart', 'r', 'vue', 'svelte', 'log', 'properties', 'dockerfile', 'tf', 'nix', 'gitignore',
+  'mts', 'cts', 'pyw', 'jsonc', 'json5', 'graphql', 'gql', 'proto', 'scala', 'pl', 'ino', 'asm', 'gradle', 'kts', 'vb', 'htaccess', 'editorconfig', 'npmrc', 'lock'];
 export const KIND_BY_EXT = {
   md: 'note', txt: 'text', html: 'document', htm: 'document', csv: 'sheet', tsv: 'sheet',
   docx: 'docx', xlsx: 'xlsx', pptx: 'pptx', pdf: 'pdf', odt: 'office', ods: 'office', odp: 'office', doc: 'office', xls: 'office', ppt: 'office',

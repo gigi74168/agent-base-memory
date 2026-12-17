@@ -806,7 +806,13 @@ export class NoteStore extends EventEmitter {
 
   // Dépose un fichier tel quel (docx, xlsx, pptx, pdf, csv…). Ne remplace jamais sans overwrite.
   async saveFile({ path: input, data, author = 'web', overwrite = false }) {
-    if (!Buffer.isBuffer(data) || !data.length) throw badRequest('Fichier vide');
+    if (!Buffer.isBuffer(data)) throw badRequest('Fichier vide');
+    // Un fichier de code ou de texte peut être vide (nouveau fichier) ; pas un PDF, une image, etc.
+    if (!data.length && !TEXT_KINDS.has(fileKind(cleanRelPath(input)))) {
+      throw badRequest(fileKind(cleanRelPath(input)) === 'other'
+        ? 'Extension inconnue pour un fichier vide : choisis par exemple .txt, .js, .py ou .json'
+        : 'Fichier vide');
+    }
     if (data.length > this.maxFileBytes) throw badRequest(`Fichier trop lourd (max ${Math.round(this.maxFileBytes / 1048576)} Mo)`, 'too_large');
     let p = cleanRelPath(input);
     const kind = fileKind(p);
