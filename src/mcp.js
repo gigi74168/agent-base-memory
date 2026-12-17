@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { HttpError } from './errors.js';
 import { ChunkedUploads } from './uploads.js';
+import { normalizeBoard, parseBoard, boardText, addCard, moveCard, emptyBoard, PRIORITIES } from './board.js';
 
 
 const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
@@ -37,6 +38,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
         'Pages web : écris une page .html complète (avec ses scripts et styles dedans) via write_file ; l\'appli l\'affiche en direct, isolée. Mets tout dans un seul fichier : les fichiers voisins (css, images) ne sont pas chargés, les ressources https le sont.',
         'Modèles 3D (.glb, .gltf, .obj, .stl, .3mf, .ply) et autres fichiers binaires (docx, xlsx, pptx, pdf) : upload_file en base64. Pour les montrer dans une note : ![[nom-du-fichier.glb]] ou ![[page.html]].',
         'Gros fichier (plus de ~200 Ko, trop lourd pour un seul appel) : upload_chunk, en morceaux de ~100 Ko. Le morceau 1 renvoie un upload_id à repasser avec les suivants ; le fichier est enregistré à l\'arrivée du dernier.',
+        'Tableaux de projet (kanban, fichiers .board.json) : write_board crée ou remplace un tableau (colonnes et tickets), add_board_card ajoute un ticket, move_board_card le change de colonne. read_file pour le lire.',
         'Au début d\'une tâche, si la note agents/Règles.md existe, lis-la : ce sont les règles de rangement de l\'utilisateur.',
         'Si write_note répond version_conflict, relis la note et refais ta modification. Pour ajouter une entrée, préfère append_to_note.',
         'À la fin d\'un travail utile, ajoute une ligne datée dans agents/Journal de <ton nom>.md (append_to_note).',
@@ -212,6 +214,58 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
     },
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
   }, wrap(async ({ path, content, expected_version, mode = 'upsert' }) => json(await store.writeText(path, content, { mode, expectedVersion: expected_version, author }))));
+
+  // ---------- tableaux de projet (kanban) ----------
+  const cardSchema = z.object({
+    title: z.string().min(1),
+    priority: z.enum(PRIORITIES).optional().describe('low, medium, high ou urgent'),
+    area: z.string().optional().describe('domaine ou étiquette courte, ex : Design, Backend'),
+    project: z.string().optional(),
+    people: z.array(z.string()).optional().describe('personnes sur le ticket'),
+    notes: z.string().optional(),
+  });
+  const boardPath = (p) => (/\.board\.json$/i.test(p) ? p : `${String(p).replace(/\.json$/i, '')}.board.json`);
+  const readBoard = async (p) => {
+    const f = await store.readText(boardPath(p));
+    return { file: f, board: normalizeBoard(parseBoard(f.content)) };
+  };
+  server.registerTool('write_board', {
+    title: 'Créer ou remplacer un tableau de projet',
+    description: 'Crée ou remplace un tableau de projet (kanban) .board.json : un titre, des colonnes (par défaut Backlog, À faire, En cours, À vérifier, Fait) et des tickets (titre, priorité, domaine, projet, personnes, notes). L\'utilisateur le voit et le modifie dans l\'appli (glisser-déposer). Passe expected_version pour ne pas écraser une modification.',
+    inputSchema: {
+      path: z.string().min(1).describe('ex : projets/Site web.board.json (.board.json ajouté si absent)'),
+      title: z.string().optional(),
+      columns: z.array(z.object({ name: z.string().min(1), cards: z.array(cardSchema).optional() })).optional().describe('Laisse vide pour les 5 colonnes par défaut'),
+      expected_version: z.string().optional(),
+    },
+    annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, wrap(async ({ path, title, columns, expected_version }) => {
+    const board = columns?.length ? { title, columns } : emptyBoard(title);
+    const r = await store.writeText(boardPath(path), boardText(board), { expectedVersion: expected_version, author });
+    return json({ ...r, board: normalizeBoard(board) });
+  }));
+  server.registerTool('add_board_card', {
+    title: 'Ajouter un ticket à un tableau de projet',
+    description: 'Ajoute un ticket dans une colonne d\'un tableau .board.json (la première colonne si column est vide). Renvoie le ticket avec son identifiant (ex : T-12).',
+    inputSchema: { path: z.string().min(1), column: z.string().optional().describe('nom ou id de la colonne, ex : À faire'), ...cardSchema.shape },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, wrap(async ({ path, column, ...card }) => {
+    const { file, board } = await readBoard(path);
+    const r = addCard(board, { column, ...card });
+    const out = await store.writeText(file.path, boardText(r.board), { expectedVersion: file.version, author });
+    return json({ path: out.path, version: out.version, card: r.card });
+  }));
+  server.registerTool('move_board_card', {
+    title: 'Déplacer un ticket',
+    description: 'Change un ticket de colonne dans un tableau .board.json (par son id, ex : T-3, ou son titre exact). position : place dans la colonne, à partir de 0 (à la fin par défaut).',
+    inputSchema: { path: z.string().min(1), card: z.string().min(1), column: z.string().min(1), position: z.number().int().min(0).optional() },
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, wrap(async ({ path, card, column, position }) => {
+    const { file, board } = await readBoard(path);
+    const r = moveCard(board, { card, column, position });
+    const out = await store.writeText(file.path, boardText(r.board), { expectedVersion: file.version, author });
+    return json({ path: out.path, version: out.version, card: r.card, column: r.column });
+  }));
 
   server.registerTool('upload_file', {
     title: 'Déposer un fichier',

@@ -64,7 +64,8 @@ test('chat : « Réfléchit » avec les étapes, puis « Réfléchi pendant … 
 
   const think = page.locator('.chat-msg.assistant .ai-think');
   await expect(think).toHaveClass(/running/);
-  await expect(think.locator('.ai-dots i')).toHaveCount(9);
+  // v0.12 : le loader dépend du thème (étoiles en Studio, points ailleurs)
+  await expect(think.locator('.ai-loader')).toBeVisible();
   await expect(think.locator('.ai-think-label')).toHaveText('Réfléchit');
   await expect(think.locator('.ai-think-steps li').first()).toContainText('Cherche dans ta base');
   await expect(think.locator('.ai-think-steps')).toContainText(/Trouve \d+ notes? utiles?|Rien de proche/);

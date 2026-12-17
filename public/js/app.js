@@ -13,6 +13,8 @@ import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
 import { otpField } from './otp.js';
 import { dropzone, fileChip } from './dropzone.js';
+import { sankeyCard, tokensCard } from './stats-ui.js';
+import { loader, loaderNames } from './ai-thinking.js';
 
 // ---------- petits outils ----------
 import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
@@ -603,7 +605,7 @@ function showHome() {
     state.tags.length ? h('div', { class: 'chips', style: { padding: 0 } }, state.tags.slice(0, 40).map((t) => h('button', { class: 'chip', onclick: () => go(`/search?tag=${encodeURIComponent(t.tag)}`) }, `#${t.tag} · ${t.count}`))) : null,
     h('div', { class: 'new-row' },
       h('button', { class: 'btn primary', onclick: () => newNoteModal() }, ico('plus'), T('Nouvelle note')),
-      ...['document', 'sheet', 'slides', 'code'].map((k) => h('button', { class: 'btn', onclick: () => newFileModal(k) }, ico(KINDS[k].icon, 'ic-s'), KINDS[k].label)),
+      ...['document', 'sheet', 'slides', 'board', 'code'].map((k) => h('button', { class: 'btn', onclick: () => newFileModal(k) }, ico(KINDS[k].icon, 'ic-s'), KINDS[k].label)),
       h('button', { class: 'btn ghost', onclick: () => importFiles() }, ico('upload', 'ic-s'), T('Importer'))));
   setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Accueil') })),
     iconBtn('gears', T('Réglages'), () => go('/settings'), { class: 'icon-btn only-mobile', 'data-nav': 'settings' })), h('div', { class: 'view' }, body));
@@ -1265,6 +1267,7 @@ function folderMenuItems(dir) {
     { label: T('Nouveau document ici'), icon: KINDS.document.icon, run: () => newFileModal('document', dir) },
     { label: T('Nouveau tableur ici'), icon: KINDS.sheet.icon, run: () => newFileModal('sheet', dir) },
     { label: T('Nouvelle présentation ici'), icon: KINDS.slides.icon, run: () => newFileModal('slides', dir) },
+    { label: T('Nouveau tableau de projet ici'), icon: KINDS.board.icon, run: () => newFileModal('board', dir) },
     { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(dir) },
     '-',
     dir && canShare() ? { label: T('Partager…'), icon: 'users', run: () => shareModal(dir, 'folder', { modal }) } : null,
@@ -1315,6 +1318,7 @@ function newMenu(anchor) {
     { label: T('Document'), icon: KINDS.document.icon, hint: '.html', run: () => newFileModal('document') },
     { label: T('Tableur'), icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet') },
     { label: T('Présentation'), icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides') },
+    { label: T('Tableau de projet'), icon: KINDS.board.icon, hint: T('kanban'), run: () => newFileModal('board') },
     { label: T('Code ou texte'), icon: KINDS.code.icon, hint: '.js, .py, .txt…', run: () => newFileModal('code') },
     '-',
     { label: T('Dossier'), icon: 'folder', run: () => newFolderModal() },
@@ -1324,7 +1328,7 @@ function newMenu(anchor) {
 function newFileModal(kind, folder = null) {
   const isCode = kind === 'code';
   formModal(T('Nouveau : {kind}', { kind: KINDS[kind].label.toLowerCase() }), [
-    { name: 'title', label: isCode ? T('Nom du fichier (avec l\'extension)') : T('Titre'), placeholder: isCode ? 'script.py' : `Mon ${kind === 'sheet' ? 'tableau' : kind === 'slides' ? 'diaporama' : 'document'}` },
+    { name: 'title', label: isCode ? T('Nom du fichier (avec l\'extension)') : T('Titre'), placeholder: isCode ? 'script.py' : kind === 'sheet' ? T('Mon tableau') : kind === 'slides' ? T('Mon diaporama') : kind === 'board' ? T('Mon projet') : T('Mon document') },
     { name: 'folder', type: 'folder', label: T('Où le ranger ?'), value: folder ?? currentFolder() },
   ], T('Créer'), async ({ title, folder }) => {
     if (!title) throw new Error(T('Donne un nom.'));
@@ -1335,6 +1339,7 @@ function newFileModal(kind, folder = null) {
     if (kind === 'document') { name = `${title}.html`; content = newDocumentHtml(title); }
     else if (kind === 'sheet') { name = `${title}.csv`; content = '﻿Colonne A;Colonne B;Colonne C\n'; }
     else if (kind === 'slides') { name = `${title}.slides.md`; content = newSlidesMd(title); }
+    else if (kind === 'board') { const { newBoardText } = await import('./editors/board.js'); name = `${title}.board.json`; content = newBoardText(title); }
     else if (!/\.[a-z0-9]{1,8}$/i.test(title) && !/^(dockerfile|makefile)$/i.test(title)) name = `${title}.txt`;
     const target = joinPath(folder, name);
     if (kind === 'slides') {
@@ -1467,6 +1472,7 @@ function explorerNewMenu(anchor) {
     { label: T('Document'), icon: KINDS.document.icon, hint: '.html', run: () => newFileModal('document', d) },
     { label: T('Tableur'), icon: KINDS.sheet.icon, hint: '.csv', run: () => newFileModal('sheet', d) },
     { label: T('Présentation'), icon: KINDS.slides.icon, hint: '.slides.md', run: () => newFileModal('slides', d) },
+    { label: T('Tableau de projet'), icon: KINDS.board.icon, hint: T('kanban'), run: () => newFileModal('board', d) },
     { label: T('Code ou texte'), icon: KINDS.code.icon, run: () => newFileModal('code', d) },
     '-',
     { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(d, { open: false }) },
@@ -1672,7 +1678,7 @@ function renameInExplorer(path) {
   if (state.folders.includes(path)) { toast(T('Pour l\'instant, on ne peut pas renommer un dossier : crée-en un autre et déplace ce qu\'il contient.'), { err: true, ms: 4500 }); return; }
   const isNote = /\.md$/i.test(path);
   const base = path.split('/').pop();
-  const ext = isNote ? (isSlides(path) ? '.slides.md' : '.md') : (/\.[a-z0-9]{1,8}$/i.exec(base)?.[0] || '');
+  const ext = isNote ? (isSlides(path) ? '.slides.md' : '.md') : /\.board\.json$/i.test(base) ? '.board.json' : (/\.[a-z0-9]{1,8}$/i.exec(base)?.[0] || '');
   const stem = base.slice(0, base.length - ext.length);
   formModal(T('Renommer'), [{ name: 'name', label: ext ? T('Nouveau nom (l\'extension {ext} est gardée)', { ext }) : T('Nouveau nom'), value: stem }], T('Renommer'), async ({ name }) => {
     if (!name) throw new Error(T('Indique un nom.'));
@@ -1721,7 +1727,7 @@ function deleteSelection() {
 function palette() {
   const commands = [
     { label: T('Nouvelle note'), icon: 'plus', run: () => newNoteModal() },
-    ...['document', 'sheet', 'slides', 'code'].map((k) => ({ label: `Nouveau : ${KINDS[k].label.toLowerCase()}`, icon: KINDS[k].icon, run: () => newFileModal(k) })),
+    ...['document', 'sheet', 'slides', 'board', 'code'].map((k) => ({ label: T('Nouveau : {kind}', { kind: KINDS[k].label.toLowerCase() }), icon: KINDS[k].icon, run: () => newFileModal(k) })),
     { label: T('Importer des fichiers'), icon: 'upload', run: () => importFiles() },
     { label: T('Vue graphe'), icon: 'compass', run: () => go('/graph') },
     { label: T('Recherche plein texte'), icon: 'search', run: () => go('/search') },
@@ -2091,7 +2097,9 @@ function statsSection() {
   let days = LS.get('abm-stats-days', 7);
   const fmtN = (n) => new Intl.NumberFormat(LOCALE).format(n || 0);
   const cols = h('div', { class: 'settings-stats stats-cols', 'aria-live': 'polite' });
-  const chart = h('div', { class: 'stats-chart', role: 'img' });
+  let flows = [];
+  const sankey = sankeyCard({ statsFlows: () => flows });
+  const tokens = tokensCard();
   const agentsBox = h('div', { class: 'stats-agents' }, h('p', { class: 'empty', text: T('Chargement…') }));
   const periods = [7, 30, 90].map((d) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-days': String(d), onclick: () => { days = d; LS.set('abm-stats-days', d); sync(); load(); } }, T('{n} jours', { n: d })));
   const sync = () => periods.forEach((b) => { const on = Number(b.dataset.days) === days; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
@@ -2116,11 +2124,10 @@ function statsSection() {
     const totalAgents = agents.reduce((n, a) => n + a.total, 0);
     cols.replaceChildren(...[[totalAgents, T('requêtes des agents')], [agents.length, T('agents actifs')], [errors, T('erreurs')]].map(([n, l]) => h('div', {}, h('b', { class: 'count', text: fmtN(n) }), h('small', { text: l }))));
     const labels = st.days.map((d) => shortDay(d.day));
-    const perDay = st.days.map((_, i) => agents.reduce((n, a) => n + a.perDay[i], 0));
-    chart.setAttribute('aria-label', T('Requêtes des agents par jour'));
-    chart.classList.toggle('dense', days > 30);
-    chart.replaceChildren(h('div', { class: 'stats-bars' }, ...bars(perDay, labels, 'bar')),
-      h('div', { class: 'stats-axis' }, h('span', { text: labels[0] }), h('span', { text: labels.at(-1) })));
+    // le diagramme ne se redessine que si les flux ont changé (pas d'animation toutes les 15 s)
+    const sig = JSON.stringify(st.flows || []);
+    if (sig !== flows.sig) { flows = st.flows || []; flows.sig = sig; sankey.draw(); }
+    tokens.load();
     const row = (a, label, sub) => h('div', { class: `stats-agent${a.web ? ' web' : ''}` },
       h('div', { class: 'stats-agent-head' },
         h('span', { class: 'stats-avatar', text: a.web ? '' : (a.name.trim()[0] || '?').toUpperCase() }, a.web ? ico('user', 'ic-s') : null),
@@ -2142,12 +2149,27 @@ function statsSection() {
   const timer = setInterval(() => { if (!document.contains(agentsBox)) return clearInterval(timer); if (!document.hidden) load(); }, 15000);
   return [
     h('div', { class: 'field' }, h('label', { text: T('Période') }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': T('Période') }, periods)),
-    cols, chart,
+    cols, sankey.el, tokens.el,
     h('h2', { text: T('Par agent') }),
     note(T('Chaque agent est reconnu par le nom de son jeton API ou de sa connexion MCP. Le contenu des requêtes n\'est jamais gardé.')),
     agentsBox, reset];
 }
 
+// L'icône qui tourne pendant que l'IA réfléchit (gardée sur l'appareil)
+function thinkIconPicker() {
+  const cur = () => localStorage.getItem('abm-think-icon') || 'auto';
+  const box = h('div', { class: 'think-icons', role: 'radiogroup', 'aria-label': T('Icône de réflexion de l\'IA') });
+  const draw = () => box.replaceChildren(...Object.entries(loaderNames()).map(([k, label]) => {
+    const kind = k === 'auto' ? ((document.documentElement.dataset.theme || '').startsWith('studio') ? 'stars' : 'wave') : k;
+    const on = cur() === k;
+    return h('button', { type: 'button', role: 'radio', class: `think-icon-opt${on ? ' on' : ''}`, 'aria-checked': String(on), 'data-think-icon': k, onclick: () => {
+      if (k === 'auto') localStorage.removeItem('abm-think-icon'); else localStorage.setItem('abm-think-icon', k);
+      draw();
+    } }, h('span', { class: 'think-icon-demo' }, loader(kind)), h('span', { text: label }));
+  }));
+  draw();
+  return box;
+}
 // ---------- réglages ----------
 function themeGrid() {
   const themes = h('div', { class: 'themes' }, THEMES.map((t) => {
@@ -2213,7 +2235,7 @@ function settingsSection(id) {
     sync();
     return h('div', { class: 'field' }, h('label', { text: label }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': label }, chips));
   };
-  if (id === 'apparence') return [h('h2', { text: T('Thème') }), themeGrid(), h('h2', { text: T('Langue') }), langPicker()];
+  if (id === 'apparence') return [h('h2', { text: T('Thème') }), themeGrid(), h('h2', { text: T('Icône de réflexion de l\'IA') }), thinkIconPicker(), h('h2', { text: T('Langue') }), langPicker()];
   if (id === 'editeur') return [
     choice(T('Quand j\'ouvre une note'), 'abm-mode', 'read', [{ value: 'read', label: T('Lecture') }, { value: 'edit', label: T('Modification') }]),
     choice(T('Éditeur de notes'), 'abm-editor', 'visual', [{ value: 'visual', label: T('Visuel (titres, tableaux…)') }, { value: 'markdown', label: T('Markdown brut') }]),

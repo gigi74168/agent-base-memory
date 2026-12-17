@@ -5,6 +5,7 @@ import { h, ico, debounce, toast } from '../ui.js';
 export const KINDS = {
   note: { label: T('Note'), icon: 'paper' },
   slides: { label: T('Présentation'), icon: 'multiples-screens' },
+  board: { label: T('Tableau de projet'), icon: 'board' },
   document: { label: T('Document'), icon: 'pen' },
   sheet: { label: T('Tableur'), icon: 'grid' },
   code: { label: T('Code'), icon: 'code' },
@@ -22,6 +23,7 @@ export const MODEL_EXT = ['glb', 'gltf', 'obj', 'stl', '3mf', 'ply'];
 export const kindOf = (p) => {
   const name = p.split('/').pop().toLowerCase();
   if (name.endsWith('.slides.md')) return 'slides';
+  if (name.endsWith('.board.json')) return 'board';
   if (name.endsWith('.md')) return 'note';
   if (name === 'dockerfile' || name === 'makefile') return 'code';
   const ext = name.includes('.') ? name.split('.').pop() : '';
@@ -34,7 +36,7 @@ export const kindOf = (p) => {
   if (MODEL_EXT.includes(ext)) return 'model';
   return 'code';
 };
-export const TEXT_KINDS = new Set(['text', 'document', 'sheet', 'code']);
+export const TEXT_KINDS = new Set(['text', 'document', 'sheet', 'code', 'board']);
 
 // Bibliothèques chargées seulement quand on ouvre un éditeur (le reste de l'appli reste léger).
 let vendorP = null;
@@ -56,7 +58,7 @@ export function sanitizeHtml(html, extra = {}) {
   return window.DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'script', 'link', 'meta', 'base', 'form', 'iframe', 'object', 'embed'], FORBID_ATTR: ['id'], ...extra });
 }
 
-export const stem = (p) => p.split('/').pop().replace(/\.slides\.md$/i, '').replace(/\.[^.]+$/, '');
+export const stem = (p) => p.split('/').pop().replace(/\.slides\.md$/i, '').replace(/\.board\.json$/i, '').replace(/\.[^.]+$/, '');
 export const folderOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 export const join = (folder, name) => (folder ? `${folder.replace(/\/+$/, '')}/${name}` : name);
 

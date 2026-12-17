@@ -2,6 +2,28 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.12.0] - 2026-12-17
+
+### Ajouté
+- **Tableaux de projet** (kanban) : un nouveau type de fichier `.board.json`, créé depuis « Nouveau › Tableau de projet » :
+  - colonnes Backlog, À faire, En cours, À vérifier, Fait (renommables, déplaçables, on en ajoute) ;
+  - tickets avec priorité, domaine, projet, personnes et date ; glisser-déposer à la souris et au doigt, ou flèches gauche/droite au clavier ;
+  - recherche, filtres par priorité et projet, tri, vue compacte ;
+  - l'IA en crée et les remplit : outils MCP `write_board`, `add_board_card`, `move_board_card`, et le chat peut en proposer un.
+- Chat IA, nouvelle barre de saisie :
+  - choix de l'effort : **Rapide** (réponse courte et directe) ou **Poussé** (lit plus de fichiers, cherche sur le web, relance ses recherches, réponse complète) ;
+  - bouton **+** : joindre un fichier texte (3 au plus, aussi par glisser-déposer), faire lire un dossier ou une note, demander une note, un document, un tableur, une présentation ou un tableau de projet ;
+  - plus de choix du modèle dans la barre (il reste dans les Réglages) ;
+  - bouton Arrêter pendant la réponse.
+- Chat IA : la réflexion montre le plan, puis chaque étape avec les notes lues ; nouvelle icône animée dans le thème Studio, et choix de l'icône dans Réglages › Apparence (Auto, Vague, Rond, Étoiles, Infini).
+- Recherche web animée : les recherches lancées, puis les petits logos des sites trouvés (récupérés par ton serveur, jamais par le navigateur), avec la liste des sources.
+- Stats : des diagrammes de flux (sankey) à la place des barres : quel agent fait quoi, quel dossier utilise quel tag, quel dossier renvoie vers quel autre.
+- Stats : carte **Tokens utilisés** (requêtes MCP comptées en mots, un token par morceau de 3 caractères) avec total, pic, série de jours et moyenne, et une grille par heure, jour ou semaine.
+- Réglages › Comptes : les comptes sont dans un tableau avec recherche, filtres (statut, IA), tri par colonne, pages et densité.
+
+### Modifié
+- Un message envoyé à l'IA peut être bien plus long (fichiers joints).
+
 ## [0.11.2] - 2026-12-17
 
 ### Ajouté

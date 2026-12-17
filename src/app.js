@@ -17,7 +17,7 @@ import { Tunnel } from './tunnel.js';
 import { ShareStore } from './shares.js';
 import { sharesOwnerRouter, sharePublicRouter } from './share-api.js';
 import { APP_DIR } from './store.js';
-import { StatsStore, apiAction, mcpActions } from './stats.js';
+import { StatsStore, apiAction, mcpActions, estimateTokens } from './stats.js';
 import { Bases, BASE_COOKIE, SHARED } from './bases.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -186,6 +186,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     next();
   });
   app.get('/api/v1/stats', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.summary({ days: req.query.days })));
+  app.get('/api/v1/stats/tokens', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.tokenSummary()));
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
   app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases }));
 
@@ -194,7 +195,22 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   // ---------- MCP ----------
   const mcp = mcpHandler(store, { renderer });  // utilise req.store (base du jeton)
-  const countMcp = (req) => { if (req.method === 'POST') for (const action of mcpActions(req.body)) stats.record({ who: req.principal.name, kind: req.principal.kind, via: 'mcp', action }); };
+  // chaque appel MCP compte : l'action (nom de l'outil) et les « tokens » échangés
+  // (mots découpés en morceaux de 3 caractères, demande + réponse), pour la carte Tokens des stats
+  const countMcp = (req, res) => {
+    if (req.method !== 'POST') return;
+    const { name: who, kind } = req.principal;
+    const actions = mcpActions(req.body);
+    for (const action of actions) stats.record({ who, kind, via: 'mcp', action });
+    if (!actions.length) return;
+    let output = 0;
+    const take = (c) => { if (c != null && typeof c !== 'function') output += estimateTokens(Buffer.isBuffer(c) ? c.toString('utf8') : String(c)); };
+    const write = res.write.bind(res);
+    const end = res.end.bind(res);
+    res.write = (c, ...a) => { take(c); return write(c, ...a); };
+    res.end = (c, ...a) => { take(c); return end(c, ...a); };
+    res.on('finish', () => stats.tokens({ who, kind, input: estimateTokens(JSON.stringify(req.body ?? '')), output }));
+  };
   const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });
   app.all('/mcp', mcpJson, (req, res, next) => {
     if (!req.principal || req.principal.kind !== 'token') {
@@ -203,7 +219,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
       res.set('Access-Control-Expose-Headers', 'WWW-Authenticate');
       return next(new HttpError(401, 'unauthorized', 'Connexion requise : colle juste l\'adresse /mcp dans ton client (connexion par la page de validation), ou utilise un jeton Authorization: Bearer abm_...'));
     }
-    countMcp(req);
+    countMcp(req, res);
     mcp(req, res);
   });
   // Variante avec le jeton dans l'URL, pour les clients MCP qui ne savent pas envoyer d'en-tête.
@@ -214,7 +230,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     req.principal = p;
     req.store = await bases.forReq(req, {});
     res.set('Referrer-Policy', 'no-referrer');
-    countMcp(req);
+    countMcp(req, res);
     mcp(req, res);
   }));
 

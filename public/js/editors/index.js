@@ -48,7 +48,10 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
     editor?.destroy?.();
     host.replaceChildren();
     const content = saver.content;
-    if (kind === 'sheet') {
+    if (kind === 'board') {
+      const { boardEditor } = await import('./board.js');
+      editor = boardEditor(host, { path, content, onChange });
+    } else if (kind === 'sheet') {
       const { sheetEditor } = await import('./sheet.js');
       editor = sheetEditor(host, { path, content, onChange });
     } else if (kind === 'document' && mode == null) {

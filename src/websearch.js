@@ -136,11 +136,11 @@ export async function searchMany(webUrl, queries, { from = 1, seen = new Set(), 
   }
   const out = [];
   for (let i = 0; out.length < max && lists.some((l) => i < l.length); i++) {
-    for (const l of lists) {
+    for (const [k, l] of lists.entries()) {
       const r = l[i];
       if (!r || seen.has(r.url)) continue;
       seen.add(r.url);
-      out.push({ ...r, n: from + out.length });
+      out.push({ ...r, n: from + out.length, q: qs[k] });
       if (out.length >= max) break;
     }
   }
@@ -294,4 +294,34 @@ export async function diagnose({ fetchImpl = fetch, lang = 'fr', query = 'Wikipe
 // Moteur choisi : SearXNG si une adresse est réglée, sinon le moteur intégré.
 export function search(webUrl, query, opts = {}) {
   return webUrl ? searchWeb(webUrl, query, opts) : searchBuiltin(query, opts);
+}
+
+// ---------- petits logos des sites (favicons) ----------
+// Pris chez DuckDuckGo (le même service que la recherche) par le serveur : le navigateur ne contacte
+// jamais les sites eux-mêmes. Gardés en mémoire (500 au plus, les absents aussi).
+const iconUrl = (host) => `${process.env.ABM_WEB_ICON_URL || 'https://icons.duckduckgo.com/ip3/'}${host}.ico`;
+const ICONS = new Map();
+const MAX_ICON = 64 * 1024;
+export const validHost = (h) => typeof h === 'string' && h.length <= 253 && /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/i.test(h);
+export async function favicon(host, { fetchImpl = fetch, signal } = {}) {
+  host = String(host || '').toLowerCase().replace(/^www\./, '');
+  if (!validHost(host)) return null;
+  if (ICONS.has(host)) { const v = ICONS.get(host); ICONS.delete(host); ICONS.set(host, v); return v; }
+  const ctrl = new AbortController();
+  const stop = () => ctrl.abort();
+  signal?.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(stop, 4000);
+  let out = null;
+  try {
+    const res = await fetchImpl(iconUrl(host), { headers: { 'User-Agent': UA, Accept: 'image/*' }, signal: ctrl.signal });
+    const type = String(res.headers.get('content-type') || '').split(';')[0].trim();
+    if (res.ok && /^image\//.test(type) && !/svg/.test(type)) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 30 && buf.length <= MAX_ICON) out = { type, data: buf };
+    }
+  } catch { out = null; } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
+  if (signal?.aborted) return null;
+  ICONS.set(host, out);
+  if (ICONS.size > 500) ICONS.delete(ICONS.keys().next().value);
+  return out;
 }

@@ -10,6 +10,7 @@ import { cleanRelPath, dirName, fileKind, TEXT_KINDS } from './paths.js';
 
 const MAX_HISTORY = 20; // messages gardés de la conversation
 const MAX_MSG = 20_000; // caractères par message
+const MAX_LAST = 200_000; // le message envoyé, avec ses fichiers joints (3 × 60 000 au plus)
 const MAX_NOTE = 3500; // caractères par note envoyée à l'IA
 const MAX_PINNED = 8_000; // caractères par note donnée à lire
 const MAX_NOTES = 6;
@@ -43,7 +44,8 @@ function cleanMessages(messages) {
   const list = messages
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .slice(-MAX_HISTORY)
-    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MSG) }));
+    // le dernier message peut porter des fichiers joints (v0.12) : il a plus de place
+    .map((m, i, all) => ({ role: m.role, content: m.content.slice(0, i === all.length - 1 ? MAX_LAST : MAX_MSG) }));
   if (!list.length || list[list.length - 1].role !== 'user') throw badRequest('Écris un message.', 'empty_chat');
   return list;
 }
@@ -131,6 +133,20 @@ export const SEARCH_TOOL = [
   'Never search the whole question as one sentence. Never make up facts about real people.',
 ].join(' ');
 
+// Effort choisi dans la barre de saisie : « Rapide » répond vite (une recherche au plus),
+// « Poussé » cherche partout (base + web, plusieurs fois) et lit plus de fichiers avant de répondre.
+export const EFFORT = {
+  low: { reads: 1, searches: 1, notes: 4, prompt: 'Effort: quick. Give a short, direct answer (a few sentences or a short list). Use what is already shown; ask to read a file or to search again only if you cannot answer at all without it.' },
+  medium: { reads: MAX_READ_ROUNDS, searches: MAX_SEARCH_ROUNDS, notes: MAX_NOTES, prompt: '' },
+  high: { reads: 5, searches: 4, notes: 10, alwaysWeb: true, prompt: 'Effort: thorough. Look everywhere before answering: use the notes shown, ask to read (@read) every listed file that may help, and when facts are missing or should be checked, search the web (@search) again with other keywords. Cross-check what you find, then give a complete, well-organised answer that says where each fact comes from.' },
+};
+export const effortOf = (v) => (v === 'low' || v === 'high' ? v : 'medium');
+// Ce que l'utilisateur veut créer (menu « + » de la barre de saisie).
+const MAKE = {
+  note: 'a note (.md)', slides: 'a presentation (.slides.md)', document: 'a rich document (.html)', sheet: 'a spreadsheet (.csv)', board: 'a project board (.board.json)', code: 'a code file',
+};
+export const makeHint = (k) => (MAKE[k] ? `The user picked "${MAKE[k]}" in the menu: create it with a file= block, unless the message clearly asks for something else.` : '');
+
 const NOTES_SYSTEM = [
   'You are the assistant of a personal knowledge base made of Markdown notes.',
   'Answer in the language of the user\'s last message, in a friendly and concise way, using Markdown. In French, use the informal « tu ».',
@@ -140,7 +156,7 @@ const NOTES_SYSTEM = [
   'Never invent the content of a note.',
   'If you need the full text of a note or file from the list below that is not shown, reply ONLY with one line per file: @read path/to/file (nothing else), and you will get it.',
   'When the user asks you to create a note, a presentation, a document or a spreadsheet, say in one sentence what you made, then write its COMPLETE content in a fenced code block whose opening line is the language followed by file=<path>, for example:\n```markdown file=Cours/Résumé.md\n...\n```\n',
-  'Use .md for a note; .slides.md for a presentation (Markdown, one slide per block separated by a line with only ---, a title per slide); .html for a rich document (one complete page with its styles inside); .csv for a spreadsheet (comma-separated, first line = column names).',
+  'Use .md for a note; .slides.md for a presentation (Markdown, one slide per block separated by a line with only ---, a title per slide); .html for a rich document (one complete page with its styles inside); .csv for a spreadsheet (comma-separated, first line = column names); .board.json for a project board / kanban (JSON: {"title": "...", "columns": [{"name": "Backlog", "cards": [{"title": "...", "priority": "low|medium|high|urgent", "area": "...", "project": "...", "people": ["..."], "notes": "..."}]}, {"name": "À faire", "cards": []}, {"name": "En cours", "cards": []}, {"name": "À vérifier", "cards": []}, {"name": "Fait", "cards": []}]}), written in a ```json file=... block.',
   'Choose a clear file name and a sensible folder (the chosen folder if there is one). The user then clicks Create to save it in their base. Do not use file= for anything else.',
 ].join(' ');
 
@@ -157,7 +173,7 @@ const CODE_SYSTEM = [
 ].join(' ');
 
 // Construit la conversation complète (avec les notes ou le dossier) et la liste des sources.
-export async function buildConversation(store, { messages, mode = 'notes', context = {} } = {}) {
+export async function buildConversation(store, { messages, mode = 'notes', context = {}, effort = 'medium' } = {}) {
   const list = cleanMessages(messages);
   const lastUser = list.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' ');
   if (mode === 'code') return codeConversation(store, list, lastUser, context);
@@ -167,7 +183,7 @@ export async function buildConversation(store, { messages, mode = 'notes', conte
   const pinned = [];
   for (const p of pinnedPaths) { const n = await readForAI(store, p, MAX_PINNED); if (n) pinned.push(n); }
   const exclude = new Set(pinned.map((n) => n.path));
-  const notes = await findNotes(store, lastUser, { current: context.path || null, folders, exclude, limit: folders.length ? 8 : MAX_NOTES });
+  const notes = await findNotes(store, lastUser, { current: context.path || null, folders, exclude, limit: Math.max(folders.length ? 8 : 0, EFFORT[effortOf(effort)].notes) });
   const all = [...pinned, ...notes];
   const ctx = all.length
     ? all.map((n) => `### [[${n.title}]] (${n.path})\n${n.content}`).join('\n\n---\n\n')

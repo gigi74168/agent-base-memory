@@ -18,7 +18,7 @@ test('discussion : la réflexion (temps + étapes) est gardée, nettoyée et bor
     r = await s.req('GET', `/api/v1/chats/${r.json.id}`);
     const [, a, b, c] = r.json.messages;
     assert.equal(a.thought.ms, 3200);
-    assert.equal(a.thought.steps.length, 12);
+    assert.equal(a.thought.steps.length, 16); // v0.12 : 16 étapes (liste des tâches)
     assert.deepEqual(a.thought.steps.slice(0, 3), ['Cherche dans ta base', 'Trouve 2 notes utiles', 'Écrit  la réponse']);
     assert.ok(!a.thought.steps.includes(''));
     assert.equal(b.thought, undefined);
