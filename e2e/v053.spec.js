@@ -1,4 +1,4 @@
-// v0.5.3 : réglages rangés en rubriques. Rejoué sur ordinateur, iPhone et Android.
+// v0.5.3 : réglages rangés en rubriques (11 depuis la v0.9 et « Comptes »). Rejoué sur ordinateur, iPhone et Android.
 import { test, expect } from '@playwright/test';
 
 const isMobile = (ti) => ti.project.name !== 'ordinateur';
@@ -13,8 +13,9 @@ test('réglages : une rubrique à la fois, menu sur ordinateur, liste sur télé
   if (isMobile(ti)) {
     // téléphone : la liste des rubriques, sans rubrique ouverte
     await expect(nav).toBeVisible();
-    await expect(nav.locator('.settings-link')).toHaveCount(10);
+    await expect(nav.locator('.settings-link')).toHaveCount(11);
     await expect(nav.locator('[data-section="stats"]')).toBeVisible();
+    await expect(nav.locator('[data-section="comptes"]')).toBeVisible();
     await expect(page.locator('.doc.settings')).toHaveCount(0);
     await nav.locator('[data-section="securite"]').tap();
     await expect(page).toHaveURL(/\/settings\/securite$/);
@@ -29,7 +30,7 @@ test('réglages : une rubrique à la fois, menu sur ordinateur, liste sur télé
     await noHorizontalScroll(page);
   } else {
     // ordinateur : le menu à gauche et la première rubrique
-    await expect(nav.locator('.settings-link')).toHaveCount(10);
+    await expect(nav.locator('.settings-link')).toHaveCount(11);
     await expect(nav.locator('.settings-link.on')).toHaveAttribute('data-section', 'apparence');
     await expect(page.locator('.theme-card').first()).toBeVisible();
     await nav.getByRole('link', { name: /Agents IA/ }).click();
