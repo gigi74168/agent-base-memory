@@ -974,4 +974,6 @@ export default {
   "La prédiction de code par IA n'est pas activée.": "La predicción de código con IA no está activada.",
   "Ce fournisseur demande une clé API.": "Este proveedor necesita una clave API.",
   "Choisis un modèle et une adresse.": "Elige un modelo y una dirección.",
+  // v0.7.1
+  "Extension inconnue pour un fichier vide : choisis par exemple .txt, .js, .py ou .json": "Extensión desconocida para un archivo vacío: elige por ejemplo .txt, .js, .py o .json",
 };

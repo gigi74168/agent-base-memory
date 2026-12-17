@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.7.1] - 2026-12-17
+
+### Corrigé
+- **Nouveau › Code ou texte** : le fichier n'apparaissait pas et l'appli disait « Fichier vide ». Un fichier de code ou de texte peut maintenant être créé vide, il s'ouvre tout de suite dans l'éditeur.
+- Plus d'extensions reconnues comme du code (.mts, .jsonc, .graphql, .proto, .scala, .ino, .gradle, .lock…). Une extension inconnue donne un message clair.
+
 ## [0.7.0] - 2026-12-17
 
 ### Prédiction de code
