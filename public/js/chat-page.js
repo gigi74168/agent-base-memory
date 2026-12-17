@@ -10,6 +10,7 @@ import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
 import { streamChat, codeBlocks } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
+import { popover } from './editors/common.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
 const ROOT = '';
@@ -18,6 +19,16 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); 
 const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
 const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
 const noteTitle = (p) => nameOf(p).replace(/\.md$/i, '');
+// les résultats web sont cités [1], [2]… : on en fait des liens vers les pages
+const webLinks = (text, web) => {
+  if (!web?.length) return text;
+  const byN = new Map(web.filter((w) => w.n).map((w) => [w.n, w.url]));
+  // [1] ou [[1]] (si le modèle double les crochets) → lien numéroté ; un vrai lien [1](…) reste tel quel
+  return text.replace(/\[\[(\d{1,2})\]\]|\[(\d{1,2})\](?!\()/g, (all, a, b) => {
+    const n = Number(a || b);
+    return byN.has(n) ? `[[${n}](${byN.get(n)})]` : all;
+  });
+};
 
 // ctx : { setView, topbar, setNav, renderRightPanel, go, state, modal, folderPicker, openPath, isOwner }
 export async function showChatPage(ctx, id) {
@@ -76,10 +87,10 @@ function buildPage(ctx) {
       if (isRoot && !chats.length && data.folders.length) continue;
       const open = q || !closed.has(folder);
       const items = h('ul', { class: 'chat-items', hidden: !open }, ...chats.map((c) => h('li', {},
-        h('a', { class: `chat-item${cur?.id === c.id ? ' on' : ''}`, href: `/chat/${c.id}`, 'data-chat': c.id, 'aria-current': cur?.id === c.id ? 'page' : null,
+        withMenu(h('a', { class: `chat-item${cur?.id === c.id ? ' on' : ''}`, href: `/chat/${c.id}`, 'data-chat': c.id, 'aria-current': cur?.id === c.id ? 'page' : null,
           onclick: (e) => { e.preventDefault(); go(`/chat/${c.id}`); } },
         h('span', { class: 'chat-item-title', text: c.title || T('Nouvelle discussion') }),
-        h('small', { text: fmtWhen(c.updated) })))));
+        h('small', { text: fmtWhen(c.updated) })), c))));
       if (!chats.length) items.append(h('li', { class: 'chat-none', text: T('Aucune discussion ici.') }));
       if (isRoot && !data.folders.length) { listEl.append(items); continue; }
       const toggle = h('button', { class: 'chat-group-name', type: 'button', 'aria-expanded': String(Boolean(open)), onclick: () => {
@@ -95,6 +106,71 @@ function buildPage(ctx) {
       listEl.append(h('div', { class: 'chat-group', 'data-chat-folder': folder }, h('div', { class: 'chat-group-head' }, toggle, ...tools), items));
     }
     if (!data.chats.length) listEl.append(h('p', { class: 'chat-empty-list', text: T('Tes discussions s\'afficheront ici.') }));
+  }
+  // clic droit (ou appui long sur téléphone) sur une discussion : renommer, déplacer, supprimer
+  function withMenu(a, c) {
+    const openMenu = (at) => popover(at, [
+      { label: T('Renommer'), icon: 'pen', run: () => renameChat(c) },
+      { label: T('Déplacer vers…'), icon: 'folder', run: () => moveChat(c) },
+      '-',
+      { label: T('Supprimer'), icon: 'trash', danger: true, run: () => confirmDelete(c) },
+    ], { label: T('Discussion') });
+    a.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); });
+    let timer = 0; let fired = false; let sx = 0; let sy = 0;
+    a.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      fired = false; sx = e.clientX; sy = e.clientY;
+      timer = setTimeout(() => { fired = true; navigator.vibrate?.(10); openMenu({ x: sx, y: sy }); }, 500);
+    });
+    const cancel = () => clearTimeout(timer);
+    a.addEventListener('pointerup', cancel);
+    a.addEventListener('pointercancel', cancel);
+    a.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 10) cancel(); });
+    // après un appui long, le doigt levé ne doit pas ouvrir la discussion
+    a.addEventListener('click', (e) => { if (fired) { e.preventDefault(); e.stopImmediatePropagation(); fired = false; } }, true);
+    return a;
+  }
+  async function patchChat(c, body) {
+    try {
+      const r = await api('PATCH', `/api/v1/chats/${c.id}`, { body });
+      Object.assign(c, { title: r.title, folder: r.folder, updated: r.updated });
+      if (cur?.id === c.id) { cur.title = r.title; cur.folder = r.folder || ''; titleIn.value = r.title || ''; drawFolderSel(); }
+      drawList();
+    } catch (e) { toast(T(e.message), { err: true }); }
+  }
+  function renameChat(c) {
+    ctx.modal(T('Renommer la discussion'), (close) => {
+      const inp = h('input', { class: 'input', value: c.title || '', maxlength: 120, 'aria-label': T('Titre de la discussion') });
+      const form = h('form', {}, h('div', { class: 'field' }, inp),
+        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')), h('button', { class: 'btn primary', type: 'submit' }, T('OK'))));
+      form.addEventListener('submit', (e) => { e.preventDefault(); const t = inp.value.trim(); close(); if (t && t !== c.title) patchChat(c, { title: t }); });
+      setTimeout(() => { inp.focus(); inp.select(); });
+      return form;
+    });
+  }
+  function moveChat(c) {
+    ctx.modal(T('Déplacer la discussion'), (close) => {
+      const pick = async (f) => { close(); if (f === '__new') { f = await newFolder(); if (!f) return; } if ((c.folder || '') !== f) patchChat(c, { folder: f }); };
+      const opts = [['', T('Sans dossier')], ...data.folders.map((f) => [f, f]), ['__new', T('Nouveau dossier…')]];
+      return [h('ul', { class: 'chat-move-list' }, ...opts.map(([v, label]) => h('li', {}, h('button', { class: `btn ghost${(c.folder || '') === v ? ' on' : ''}`, type: 'button', 'data-move-to': v, onclick: () => pick(v) },
+        ico(v === '__new' ? 'plus' : 'folder', 'ic-s'), label)))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')))];
+    });
+  }
+  function confirmDelete(c) {
+    ctx.modal(T('Supprimer cette discussion ?'), (close) => [
+      h('p', { text: T('« {title} » sera supprimée pour de bon.', { title: c.title || T('Nouvelle discussion') }) }),
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')),
+        h('button', { class: 'btn danger', type: 'button', 'data-confirm-delete': '', onclick: async () => {
+          close();
+          try {
+            await api('DELETE', `/api/v1/chats/${c.id}`);
+            data.chats = data.chats.filter((x) => x.id !== c.id);
+            toast(T('Discussion supprimée'));
+            if (cur?.id === c.id) go('/chat'); else drawList();
+          } catch (e) { toast(T(e.message), { err: true }); }
+        } }, T('Supprimer'))),
+    ]);
   }
   function fmtWhen(iso) {
     const d = new Date(iso);
@@ -214,20 +290,20 @@ function buildPage(ctx) {
   titleIn.addEventListener('change', () => { const t = titleIn.value.trim(); cur.title = t; if (cur.id && t) save({ title: t }); });
   delBtn.addEventListener('click', () => {
     if (!cur?.id) { go('/chat'); return; }
-    ctx.modal(T('Supprimer cette discussion ?'), (close) => [
-      h('p', { text: T('« {title} » sera supprimée pour de bon.', { title: cur.title || T('Nouvelle discussion') }) }),
-      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')),
-        h('button', { class: 'btn danger', type: 'button', 'data-confirm-delete': '', onclick: async () => {
-          close();
-          try { await api('DELETE', `/api/v1/chats/${cur.id}`); data.chats = data.chats.filter((x) => x.id !== cur.id); toast(T('Discussion supprimée')); go('/chat'); } catch (e) { toast(T(e.message), { err: true }); }
-        } }, T('Supprimer'))),
-    ]);
+    confirmDelete(data.chats.find((x) => x.id === cur.id) || { id: cur.id, title: cur.title });
   });
 
   const SUGGEST = [T('Résume ce que j\'ai noté cette semaine'), T('Fais une liste des choses à faire à partir de mes notes'), T('Qu\'est-ce que j\'ai écrit sur ce sujet ?')];
   function bubble(m, i) {
     const el = h('div', { class: `chat-msg ${m.role}${m.error ? ' err' : ''}`, 'data-i': i });
-    if (m.role === 'user') { el.append(h('div', { class: 'chat-text', text: m.content })); return el; }
+    if (m.role === 'user') {
+      el.append(h('div', { class: 'chat-text', text: m.content }));
+      if (!busy) {
+        el.append(h('div', { class: 'chat-msg-tools' },
+          h('button', { class: 'icon-btn small', type: 'button', title: T('Modifier'), 'aria-label': T('Modifier le message'), 'data-edit-msg': String(i), onclick: () => editMsg(el, i) }, ico('pen', 'ic-s'))));
+      }
+      return el;
+    }
     if (m.error) { el.append(h('div', { class: 'chat-text', text: T(m.error) }), m.detail ? h('div', { class: 'ai-detail', text: m.detail }) : ''); return el; }
     if (m.live) el.append(m.live.el);
     else if (m.thought) el.append(thoughtView(m.thought));
@@ -258,7 +334,7 @@ function buildPage(ctx) {
   function fill(body, m) {
     body.hidden = !m.content && m.done === false; // pendant la réflexion, seul le bloc « Réfléchit » se voit
     if (body.hidden) return body.replaceChildren();
-    const { fragment } = renderMarkdown(m.content || '…', { path: '', resolve: state.resolve || (() => null) });
+    const { fragment } = renderMarkdown(webLinks(m.content || '…', m.web), { path: '', resolve: state.resolve || (() => null) });
     body.replaceChildren(fragment);
     revealWords(body, m, m.done === false);
     if (m.done === false) return;
@@ -312,10 +388,38 @@ function buildPage(ctx) {
     msgsEl.scrollTop = msgsEl.scrollHeight;
   }
 
-  async function ask() {
-    const text = input.value.trim();
+  // modifier un message déjà envoyé : la suite de la discussion est refaite à partir de lui
+  function editMsg(el, i) {
+    if (busy) return;
+    const m = cur.messages[i];
+    const ta = h('textarea', { class: 'input chat-edit', rows: 2, 'aria-label': T('Modifier le message') });
+    ta.value = m.content;
+    const later = cur.messages.length - i - 1;
+    const done = () => {
+      const v = ta.value.trim();
+      if (!v) return;
+      if (v === m.content && !later) { drawMsgs(); return; }
+      cur.messages.splice(i);
+      ask(v);
+    };
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`; };
+    ta.addEventListener('input', fit);
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); done(); }
+      else if (e.key === 'Escape') { e.preventDefault(); drawMsgs(); }
+    });
+    el.classList.add('editing');
+    el.replaceChildren(ta, h('div', { class: 'chat-edit-actions' },
+      later ? h('small', { class: 'muted', text: T('La réponse sera refaite.') }) : '',
+      h('button', { class: 'btn ghost small', type: 'button', onclick: () => drawMsgs() }, T('Annuler')),
+      h('button', { class: 'btn primary small', type: 'button', 'data-edit-send': '', onclick: done }, T('Envoyer'))));
+    fit(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  async function ask(given) {
+    const text = (typeof given === 'string' ? given : input.value).trim();
     if (!text || busy) return;
-    input.value = ''; grow();
+    if (typeof given !== 'string') { input.value = ''; grow(); }
     cur.messages.push({ role: 'user', content: text, at: new Date().toISOString() });
     const think = thinking();
     const st = stepsFor('notes', { context: cur.context });
@@ -349,8 +453,12 @@ function buildPage(ctx) {
         messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content })),
         on: {
           meta: (o) => { answer.sources = []; think.step(st.meta(o)); },
-          done: (o) => { answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; },
-          web: (o) => { const s = st.web(o); if (s) think.step(s); },
+          done: (o) => { answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; else delete answer.web; },
+          web: (o) => {
+            const s = st.web(o); if (s) think.step(s);
+            // pendant l'écriture, les [1], [2]… deviennent déjà des liens
+            if (o.results?.length) answer.web = o.results.map(({ title, url, n }) => ({ title, url, n }));
+          },
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); },
         },

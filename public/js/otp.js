@@ -29,7 +29,7 @@ export function otpField(attrs = {}, { length = 6, group = 3 } = {}) {
     slots.forEach((s, i) => {
       const ch = v[i] || '';
       const c = s.firstChild;
-      if (c.textContent !== ch) { c.textContent = ch; if (ch) { s.classList.remove('pop'); void s.offsetWidth; s.classList.add('pop'); } }
+      if (c.textContent !== ch) { c.textContent = ch; if (ch) { s.classList.remove('otp-pop'); void s.offsetWidth; s.classList.add('otp-pop'); } }
       s.classList.toggle('filled', !!ch);
       s.classList.toggle('active', focused && i === at && !(v.length === length && i < at));
       s.classList.toggle('caret', focused && i === v.length);

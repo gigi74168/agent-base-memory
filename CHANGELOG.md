@@ -2,6 +2,21 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.11.1] - 2026-12-17
+
+### Corrigé
+- Connexion : en tapant le code à 6 chiffres, la case se transformait en grosse bulle flottante (un nom de style partagé avec les menus de l'éditeur). Les chiffres restent maintenant dans leurs cases.
+- Le champ du code est compatible avec le remplissage automatique des gestionnaires de mots de passe (Bitwarden, 1Password…) : il n'est plus masqué pour eux, seulement transparent.
+- Recherche web du chat, plus fiable :
+  - l'IA ne recopie plus la consigne brute (« [[Web search results…]] ») et ne mélange plus les pages web avec tes notes : les résultats sont joints à ta question, clairement marqués comme venant du web ;
+  - elle cite ses sources par numéro, **[1]**, **[2]**… qui deviennent des liens cliquables dans la réponse ;
+  - la recherche est nettoyée (« Non Loïc Hervé » cherche « Loïc Hervé ») ;
+  - Wikipédia renvoie maintenant un vrai résumé de chaque article, et si DuckDuckGo bloque, sa version légère prend le relais.
+
+### Ajouté
+- Chat : **modifier un message déjà envoyé** (crayon sous ta bulle). La suite de la discussion est refaite à partir du message corrigé. Entrée pour envoyer, Échap pour annuler.
+- Liste des discussions : **clic droit** (ou **appui long** sur téléphone) sur une discussion pour la **renommer**, la **déplacer** dans un dossier ou la **supprimer**.
+
 ## [0.11.0] - 2026-12-17
 
 ### Recherche web dans le chat

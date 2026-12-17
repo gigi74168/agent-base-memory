@@ -6,7 +6,7 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { search as searchWeb, webContext, usedWeb } from './websearch.js';
+import { search as searchWeb, webContext, usedWeb, webQuery } from './websearch.js';
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
@@ -279,14 +279,19 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         let web = [];
         if (b.web && mode === 'notes' && codeAI.status().webReady) {
           const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
-          send({ type: 'web', query: String(q).slice(0, 200) });
+          send({ type: 'web', query: webQuery(q) });
           let failed = '';
           try { web = await searchWeb(codeAI.settings.webUrl, q, { signal: ctrl.signal, lang: langOf(req) }); } catch (e) {
             if (e.code === 'aborted') throw e;
             failed = e.message; // la réponse continue sans le web
           }
-          send({ type: 'web', results: web, error: failed || undefined });
-          conv.messages[0] = { ...conv.messages[0], content: conv.messages[0].content + (failed ? '\n\nWeb search failed: say so briefly, then answer without it.' : webContext(web)) };
+          send({ type: 'web', results: web.map((r, i) => ({ ...r, n: i + 1 })), error: failed || undefined });
+          // les résultats vont après la dernière question (pas dans le message système avec les notes)
+          for (let i = conv.messages.length - 1; i > 0; i--) {
+            if (conv.messages[i].role !== 'user') continue;
+            conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + webContext(web, webQuery(q), { failed }) };
+            break;
+          }
         }
         // L'IA peut demander à lire des fichiers (« @read chemin ») : on les lui donne, jusqu'à 3 fois.
         const msgs = [...conv.messages];

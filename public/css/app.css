@@ -769,6 +769,17 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 .chat-msg.err { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 9px 14px; border-radius: 12px; }
 .chat-msg-tools { display: flex; gap: 2px; margin-top: 4px; opacity: .6; }
 .chat-msg-tools:hover { opacity: 1; }
+.chat-msg.user .chat-msg-tools { justify-content: flex-end; margin: 2px -8px -5px 0; white-space: normal; }
+.chat-msg.user .chat-msg-tools .icon-btn { color: inherit; }
+@media (hover: hover) { .chat-msg.user .chat-msg-tools { opacity: 0; transition: opacity .15s; } .chat-msg.user:hover .chat-msg-tools, .chat-msg.user:focus-within .chat-msg-tools { opacity: .8; } }
+.chat-msg.user.editing { width: min(100%, 620px); max-width: 100%; background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border), var(--shadow-s, none); padding: 8px; border-radius: 14px; white-space: normal; }
+.chat-edit { width: 100%; resize: none; min-height: 44px; font: inherit; line-height: 1.5; }
+.chat-edit-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.chat-edit-actions small { margin-right: auto; }
+.chat-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.chat-move-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-move-list .btn { width: 100%; justify-content: flex-start; gap: 8px; }
+.chat-move-list .btn.on { background: var(--accent-soft); color: var(--link); }
 .chat-welcome { margin: auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--text-2); }
 .chat-welcome > .ic { width: 40px; height: 40px; color: var(--accent); }
 .chat-welcome h2 { margin: 6px 0 0; font-size: 22px; }
@@ -877,21 +888,29 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 .otp-slot.active { z-index: 1; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring, var(--accent-soft)); border-left-width: 1px; margin-left: -1px; }
 .otp-row > .otp-slot.active:first-child, .otp-sep + .otp-slot.active { margin-left: 0; }
 .otp-slot.caret::after { content: ''; position: absolute; width: 2px; height: 24px; border-radius: 1px; background: var(--text); animation: otpBlink 1s steps(1) infinite; }
-.otp-slot.pop .otp-char { animation: otpPop .18s ease-out; }
+.otp-slot.otp-pop .otp-char { animation: otpPop .18s ease-out; }
 .otp-sep { width: 14px; height: 2px; margin: 0 10px; border-radius: 2px; background: var(--border); }
 .otp.full .otp-slot { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .otp.error .otp-row { animation: otpShake .45s ease-in-out; }
 .otp.error .otp-slot { border-color: var(--danger); }
+/* Champ réel posé sur les cases : visible pour les gestionnaires de mots de passe (Bitwarden,
+   1Password… ignorent un champ à opacity 0), mais texte, fond et curseur transparents. */
 .otp-input {
-  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; margin: 0;
-  font-size: 16px; color: transparent; background: transparent; caret-color: transparent; letter-spacing: 2em; cursor: text;
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 1; border: 0; padding: 0 0 0 12px; margin: 0;
+  font-size: 16px; color: transparent; -webkit-text-fill-color: transparent; background: transparent;
+  caret-color: transparent; letter-spacing: 2em; cursor: text; outline: none; box-shadow: none; appearance: none; z-index: 2;
 }
+.otp-input::selection { background: transparent; color: transparent; }
+.otp-input:-webkit-autofill, .otp-input:-webkit-autofill:hover, .otp-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: transparent; transition: background-color 9999s 0s; box-shadow: none;
+}
+.otp-input:autofill { background: transparent; }
 .otp-input:focus-visible { outline: none; }
 @keyframes otpBlink { 50% { opacity: 0; } }
 @keyframes otpPop { from { transform: translateY(3px) scale(.85); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes otpShake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 @media (max-width: 380px) { .otp-slot { width: 42px; height: 52px; font-size: 21px; } .otp-sep { margin: 0 6px; } }
-@media (prefers-reduced-motion: reduce) { .otp-slot.caret::after, .otp-slot.pop .otp-char, .otp.error .otp-row { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .otp-slot.caret::after, .otp-slot.otp-pop .otp-char, .otp.error .otp-row { animation: none; } }
 
 /* ---------- v0.10 : les mots de l'IA apparaissent en fondu ---------- */
 .ai-w { animation: aiWordIn .9s cubic-bezier(.2, .7, .2, 1) both; }
