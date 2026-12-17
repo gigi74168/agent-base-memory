@@ -35,6 +35,11 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `UPDATE_CHECK` | `true` | Regarde toutes les 6 h si une nouvelle version existe et l'annonce dans la page (bandeau et Réglages → À propos). Une simple lecture du numéro de version publié, rien n'est envoyé. `false` pour couper. |
 | `UPDATE_URL` | dépôt public | Adresse d'un `package.json` à lire pour la recherche de mise à jour (pour un miroir ou une copie du dépôt). |
 | `RENDER_URL` | vide | Service de rendu pour les captures d'écran des agents (outil MCP `screenshot`), ex. `http://rendu:9222`. Vide = captures coupées. Voir [captures.md](captures.md). |
+| `CODE_AI_PROVIDER` | vide | Règle la prédiction de code par le conteneur au lieu de l'appli : `ollama`, `openai`, `elephantpool`, `openrouter`, `opencode` ou `custom`. Vide = réglage dans l'appli (Réglages › Paramètres supplémentaires). |
+| `CODE_AI_URL` | selon le fournisseur | Adresse de l'API (ex. `http://ollama:11434`, ou une adresse qui finit par `/v1` pour `custom`). |
+| `CODE_AI_MODEL` | vide | Modèle, ex. `qwen2.5-coder:1.5b`. |
+| `CODE_AI_KEY` / `CODE_AI_KEY_FILE` | vide | Clé API (ou fichier qui la contient). Jamais renvoyée au navigateur. |
+| `CODE_AI_MAX_TOKENS` | `128` | Longueur maximale d'une proposition. |
 | `RENDER_APP_URL` | `http://memory:3000` | Adresse où le service de rendu joint l'appli. À changer seulement si le service de l'appli ne s'appelle pas `memory` dans ton compose. |
 
 ## Compose (`.env`)

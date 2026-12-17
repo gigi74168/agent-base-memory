@@ -64,7 +64,7 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
       editor = docEditor(host, { path, content, onChange, prompt });
     } else {
       const { codeEditor } = await import('./code.js');
-      editor = await codeEditor(host, { path, content, onChange, wrap: kind === 'text' || kind === 'document', onSave: () => saver.save() });
+      editor = await codeEditor(host, { path, content, onChange, wrap: kind === 'text' || kind === 'document', ai: kind !== 'text', onSave: () => saver.save() });
     }
     if (!isMobile()) editor.focus?.();
   }

@@ -128,6 +128,10 @@
 .code-host .cm-editor { flex: 1; height: 100%; font-size: 14px; }
 .code-host .cm-editor.cm-focused { outline: none; }
 .code-host .cm-scroller { font-family: var(--font-mono); line-height: 1.6; }
+/* prédiction de code : texte grisé proposé par l'IA (Tab pour l'accepter) */
+.code-host .cm-ghost { color: var(--text-3); opacity: .75; white-space: pre; cursor: pointer; }
+.code-host .cm-ghost-accept { display: none; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 600 11.5px/1.6 var(--font, inherit); vertical-align: 1px; white-space: nowrap; }
+@media (pointer: coarse) { .code-host .cm-ghost-accept { display: inline-block; } }
 [data-theme="github"] {
   --syn-keyword: #ff7b72; --syn-string: #a5d6ff; --syn-number: #79c0ff; --syn-comment: #8b949e;
   --syn-function: #d2a8ff; --syn-type: #ffa657; --syn-property: #79c0ff; --syn-tag: #7ee787; --syn-punct: #c9d1d9;

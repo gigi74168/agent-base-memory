@@ -27,7 +27,7 @@ const pathParam = (req) => {
   return p;
 };
 
-export function apiRouter({ store, auth, config, tunnel, updates, renderer = null }) {
+export function apiRouter({ store, auth, config, tunnel, updates, renderer = null, codeAI = null }) {
   const r = express.Router();
 
   // Version installée et dernière version publiée (bandeau « mise à jour disponible »).
@@ -201,6 +201,23 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     if (!tpl) throw new HttpError(404, 'template_not_found', 'Modèle inconnu');
     res.json(await store.applyTemplate(tpl, { author: authorOf(req), name: req.params.id }));
   }));
+
+  // ---------- prédiction de code par IA (propriétaire seulement ; la clé n'est jamais renvoyée) ----------
+  if (codeAI) {
+    const owner = requireScope('admin');
+    const small = express.json({ limit: '20kb' });
+    r.get('/code-ai', owner, (_req, res) => res.json(codeAI.status()));
+    r.put('/code-ai', owner, small, ah(async (req, res) => res.json(await codeAI.update(req.body || {}))));
+    r.post('/code-ai/models', owner, small, ah(async (req, res) => res.json(await codeAI.models(req.body || {}))));
+    r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
+    r.post('/code-ai/complete', owner, express.json({ limit: '1mb' }), ah(async (req, res) => {
+      // si l'éditeur annule (tu continues de taper), on annule aussi la demande au fournisseur
+      const ctrl = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
+      const b = req.body || {};
+      res.json(await codeAI.complete({ prefix: b.prefix, suffix: b.suffix, file: b.file, language: b.language }, { signal: ctrl.signal }));
+    }));
+  }
 
   // ---------- tunnel Cloudflare (propriétaire seulement ; le jeton n'est jamais renvoyé) ----------
   r.get('/tunnel', requireScope('admin'), (_req, res) => res.json({ ...tunnel.status(), available: tunnelAvailable(tunnel.bin) }));

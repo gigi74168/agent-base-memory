@@ -1,0 +1,260 @@
+// Prédiction de code par IA : le texte grisé proposé dans l'éditeur de code (Tab pour l'accepter).
+// Le navigateur envoie le code autour du curseur à /api/v1/code-ai/complete ; le serveur appelle le
+// fournisseur choisi (Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI).
+// Réglages dans .agent-base-memory/code-ai.json (mode 600). La clé n'est jamais renvoyée au navigateur.
+// Si CODE_AI_PROVIDER est posé dans l'environnement, c'est lui qui décide et l'appli ne modifie rien.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { APP_DIR } from './store.js';
+import { badRequest, conflict, HttpError } from './errors.js';
+
+export const PROVIDERS = {
+  ollama: { name: 'Ollama', url: 'http://ollama:11434', key: false, kind: 'ollama' },
+  openai: { name: 'OpenAI', url: 'https://api.openai.com/v1', key: true, kind: 'openai' },
+  elephantpool: { name: 'ElephantPool', url: 'https://app.elephantpool.ai/api/gateway/v1', key: true, kind: 'openai' },
+  openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', key: true, kind: 'openai', headers: { 'HTTP-Referer': 'https://github.com/gigi74168/agent-base-memory', 'X-Title': 'Agent Base Memory' } },
+  opencode: { name: 'OpenCode', url: 'https://opencode.ai/inference/openai/v1', key: true, kind: 'openai', modelsUrl: 'https://opencode.ai/inference/v1/models' },
+  custom: { name: 'Autre (compatible OpenAI)', url: '', key: false, kind: 'openai' },
+};
+
+const MAX_PREFIX = 6000;
+const MAX_SUFFIX = 2000;
+const MAX_OUT = 2000;
+const TIMEOUT_MS = 20_000;
+
+const SYSTEM_PROMPT = [
+  'You are a code completion engine inside a code editor.',
+  'The user sends a file with the marker <CURSOR> where the caret is.',
+  'Reply with ONLY the text to insert at <CURSOR>: no explanation, no markdown fences, no repetition of the code before or after the cursor.',
+  'Keep it short: finish the current line or the current block. If nothing useful fits, reply with an empty message.',
+].join(' ');
+
+const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
+const cleanUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
+
+export function validUrl(u) {
+  try {
+    const x = new URL(u);
+    return (x.protocol === 'http:' || x.protocol === 'https:') && !x.username && !x.password;
+  } catch { return false; }
+}
+
+// Nettoie la réponse du modèle : réflexion, blocs ```, ligne courante répétée, texte déjà après le curseur.
+export function cleanCompletion(raw, { prefix = '', suffix = '' } = {}) {
+  let t = String(raw ?? '');
+  t = t.replace(/<think>[\s\S]*?(<\/think>|$)/gi, '');
+  const fence = t.match(/```[^\n]*\n([\s\S]*?)(```|$)/);
+  if (fence) t = fence[1];
+  t = t.replace(/<CURSOR>/g, '');
+  // le modèle recopie parfois le début de la ligne en cours
+  const line = prefix.slice(prefix.lastIndexOf('\n') + 1);
+  if (line.trim() && t.startsWith(line)) t = t.slice(line.length);
+  else if (line.trim() && t.trimStart().startsWith(line.trim()) && line.trim().length > 2) t = t.trimStart().slice(line.trim().length);
+  // le curseur est déjà après une espace (ou dans l'indentation) : pas d'espace en double
+  if (/[ \t]$/.test(prefix)) t = t.replace(/^[ \t]+/, '');
+  // ou ce qui suit déjà le curseur (une parenthèse fermante, la fin de la ligne…)
+  t = t.replace(/\s+$/, '');
+  const head = suffix.replace(/^[ \t]+/, '');
+  for (let k = Math.min(t.length, head.length, 400); k > 0; k--) {
+    const part = head.slice(0, k);
+    if (part.trim() && t.endsWith(part)) { t = t.slice(0, t.length - k).replace(/[ \t]+$/, ''); break; }
+  }
+  return t.slice(0, MAX_OUT);
+}
+
+export class CodeAI {
+  constructor(root, { env = process.env, log = console, fetchImpl = globalThis.fetch } = {}) {
+    this.file = path.join(root, APP_DIR, 'code-ai.json');
+    this.log = log;
+    this.fetch = fetchImpl;
+    this.managedByEnv = Boolean(env.CODE_AI_PROVIDER);
+    this.envSettings = this.managedByEnv ? {
+      enabled: true,
+      provider: env.CODE_AI_PROVIDER,
+      url: env.CODE_AI_URL || '',
+      model: env.CODE_AI_MODEL || '',
+      key: env.CODE_AI_KEY || '',
+      keyFile: env.CODE_AI_KEY_FILE || '',
+      maxTokens: Number(env.CODE_AI_MAX_TOKENS) || 128,
+    } : null;
+    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128 };
+  }
+
+  async init() {
+    if (this.managedByEnv) {
+      if (!PROVIDERS[this.envSettings.provider]) this.log.warn?.(`CODE_AI_PROVIDER inconnu : ${this.envSettings.provider}`);
+      if (!this.envSettings.key && this.envSettings.keyFile) this.envSettings.key = (await fs.readFile(this.envSettings.keyFile, 'utf8').catch(() => '')).trim();
+      return this;
+    }
+    const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
+    if (raw) { try { this.data = { ...this.data, ...JSON.parse(raw) }; } catch { this.log.warn?.('code-ai.json illisible : prédiction IA désactivée'); } }
+    return this;
+  }
+
+  get settings() { return this.managedByEnv ? this.envSettings : this.data; }
+
+  provider(s = this.settings) { return PROVIDERS[s.provider] || null; }
+
+  baseUrl(s = this.settings) { return cleanUrl(s.url || this.provider(s)?.url); }
+
+  configured(s = this.settings) {
+    const p = this.provider(s);
+    return Boolean(p && validUrl(this.baseUrl(s)) && s.model && (!p.key || s.key));
+  }
+
+  status() {
+    const s = this.settings;
+    return {
+      source: this.managedByEnv ? 'env' : 'app',
+      enabled: Boolean(s.enabled),
+      ready: Boolean(s.enabled) && this.configured(),
+      provider: s.provider,
+      url: this.baseUrl(),
+      model: s.model,
+      hasKey: Boolean(s.key),
+      maxTokens: s.maxTokens,
+      providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url, needsKey: p.key })),
+    };
+  }
+
+  // Champs absents : gardés. key: '' garde la clé ; clearKey: true l'efface.
+  async update(body = {}) {
+    if (this.managedByEnv) throw conflict('La prédiction de code est réglée par les variables CODE_AI_… du conteneur : change-les là-bas.');
+    const next = { ...this.data };
+    if ('provider' in body) {
+      if (!PROVIDERS[body.provider]) throw badRequest('Fournisseur inconnu.', 'bad_provider');
+      if (body.provider !== next.provider) { if (!('key' in body)) next.key = ''; if (!('url' in body)) next.url = ''; }
+      next.provider = body.provider;
+    }
+    if ('url' in body) {
+      const u = cleanUrl(str(body.url, 500));
+      if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+      next.url = u;
+    }
+    if ('model' in body) next.model = str(body.model, 200).trim();
+    if (typeof body.key === 'string' && body.key.trim()) next.key = body.key.trim().slice(0, 1000);
+    if (body.clearKey) next.key = '';
+    if ('maxTokens' in body) next.maxTokens = Math.min(512, Math.max(16, Number(body.maxTokens) || 128));
+    if ('enabled' in body) next.enabled = Boolean(body.enabled);
+    this.data = next;
+    await this.save();
+    return this.status();
+  }
+
+  async save() {
+    await fs.mkdir(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
+    await fs.rename(tmp, this.file);
+  }
+
+  headers(s) {
+    const p = this.provider(s);
+    return { 'Content-Type': 'application/json', ...(s.key ? { Authorization: `Bearer ${s.key}` } : {}), ...(p?.headers || {}) };
+  }
+
+  async call(url, { method = 'POST', body, s, signal }) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new Error('timeout')), TIMEOUT_MS);
+    const onAbort = () => ctrl.abort(new Error('aborted'));
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      let res;
+      try {
+        res = await this.fetch(url, { method, headers: this.headers(s), body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal });
+      } catch (e) {
+        if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
+        if (ctrl.signal.aborted) throw new HttpError(504, 'ai_timeout', 'Le fournisseur d\'IA n\'a pas répondu à temps.', { expose: true });
+        throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+      }
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch { /* réponse non JSON */ }
+      if (!res.ok) {
+        const msg = json?.error?.message || json?.error || json?.message || text.slice(0, 200);
+        const code = res.status === 401 || res.status === 403 ? 'ai_auth' : res.status === 404 ? 'ai_not_found' : res.status === 429 ? 'ai_rate_limited' : 'ai_error';
+        const human = code === 'ai_auth' ? 'Le fournisseur d\'IA refuse la clé.' : code === 'ai_not_found' ? 'Modèle ou adresse introuvable chez le fournisseur d\'IA.' : code === 'ai_rate_limited' ? 'Trop de demandes : le fournisseur d\'IA demande d\'attendre.' : 'Le fournisseur d\'IA a renvoyé une erreur.';
+        throw new HttpError(502, code, human, { expose: true, detail: String(msg).slice(0, 300), upstreamStatus: res.status });
+      }
+      if (!json) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: 'réponse illisible' });
+      return json;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  chatBody(s, { prefix, suffix, file, language }) {
+    return {
+      model: s.model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: `File: ${file || 'untitled'}${language ? ` (${language})` : ''}\n\n${prefix}<CURSOR>${suffix}` },
+      ],
+      temperature: 0.2,
+      max_tokens: s.maxTokens || 128,
+      stream: false,
+    };
+  }
+
+  // prefix : le code avant le curseur ; suffix : le code après.
+  // settings : pour « Tester » des réglages pas encore enregistrés.
+  async complete({ prefix = '', suffix = '', file = '', language = '' } = {}, { signal, settings = null } = {}) {
+    const s = settings || this.settings;
+    if ((!s.enabled && !settings) || !this.configured(s)) throw new HttpError(409, 'ai_off', 'La prédiction de code par IA n\'est pas activée.');
+    const input = { prefix: str(prefix, 200_000).slice(-MAX_PREFIX), suffix: str(suffix, 200_000).slice(0, MAX_SUFFIX), file: str(file, 200).split('/').pop(), language: str(language, 40) };
+    const base = this.baseUrl(s);
+    const t0 = Date.now();
+    let raw = '';
+    if (this.provider(s).kind === 'ollama') {
+      try {
+        // « fill in the middle » : le modèle voit le code avant ET après le curseur (modèles de code : qwen2.5-coder, codellama, starcoder2…)
+        const out = await this.call(`${base}/api/generate`, { s, signal, body: { model: s.model, prompt: input.prefix, suffix: input.suffix, stream: false, options: { temperature: 0.2, num_predict: s.maxTokens || 128 } } });
+        raw = out.response ?? '';
+      } catch (e) {
+        // modèle de discussion sans « insert » : on lui pose la question autrement
+        if (!/insert|suffix/i.test(`${e.detail || ''}`)) throw e;
+        const out = await this.call(`${base}/api/chat`, { s, signal, body: { model: s.model, messages: this.chatBody(s, input).messages, stream: false, options: { temperature: 0.2, num_predict: s.maxTokens || 128 } } });
+        raw = out.message?.content ?? '';
+      }
+    } else {
+      const out = await this.call(`${base}/chat/completions`, { s, signal, body: this.chatBody(s, input) });
+      raw = out.choices?.[0]?.message?.content ?? out.choices?.[0]?.text ?? '';
+    }
+    return { text: cleanCompletion(raw, input), ms: Date.now() - t0, model: s.model };
+  }
+
+  // Liste des modèles du fournisseur (pour le menu des réglages). Accepte des réglages pas encore enregistrés.
+  async models(draft = {}) {
+    const s = this.draft(draft);
+    const p = this.provider(s);
+    if (!p) throw badRequest('Fournisseur inconnu.', 'bad_provider');
+    const base = this.baseUrl(s);
+    if (!validUrl(base)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+    if (p.kind === 'ollama') {
+      const out = await this.call(`${base}/api/tags`, { method: 'GET', s });
+      return { models: (out.models || []).map((m) => m.name || m.model).filter(Boolean).sort() };
+    }
+    const url = !s.url || cleanUrl(s.url) === cleanUrl(p.url) ? (p.modelsUrl || `${base}/models`) : `${base}/models`;
+    const out = await this.call(url, { method: 'GET', s });
+    return { models: (out.data || out.models || []).map((m) => (typeof m === 'string' ? m : m.id || m.name)).filter(Boolean).sort() };
+  }
+
+  // Réglages du formulaire (pas encore enregistrés) par-dessus ceux enregistrés, pour « Tester » et la liste des modèles.
+  draft(body = {}) {
+    if (this.managedByEnv) return this.envSettings;
+    const s = { ...this.data };
+    if (PROVIDERS[body.provider]) { if (body.provider !== s.provider) { s.key = ''; s.url = ''; } s.provider = body.provider; }
+    if (typeof body.url === 'string') s.url = cleanUrl(body.url);
+    if (typeof body.model === 'string') s.model = body.model.trim();
+    if (typeof body.key === 'string' && body.key.trim()) s.key = body.key.trim();
+    return s;
+  }
+
+  async test(draft = {}) {
+    const s = this.draft(draft);
+    const sample = { prefix: 'function add(a, b) {\n  return ', suffix: '\n}\n', file: 'test.js', language: 'javascript' };
+    if (!this.configured(s)) throw badRequest(this.provider(s)?.key && !s.key ? 'Ce fournisseur demande une clé API.' : 'Choisis un modèle et une adresse.', 'ai_incomplete');
+    return { ok: true, ...(await this.complete(sample, { settings: s })) };
+  }
+}
