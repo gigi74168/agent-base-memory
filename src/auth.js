@@ -11,6 +11,8 @@ const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 export const TOKEN_PREFIX = 'abm_';
 export const SESSION_COOKIE = 'abm_session';
 const SHORT_SESSION_MS = 12 * 3600000;
+const INVITE_MS = 7 * 86400000; // un lien d'invitation marche 7 jours
+const MAX_MEMBERS = 50;
 
 function scryptAsync(password, salt) {
   return new Promise((resolve, reject) => {
@@ -65,6 +67,7 @@ export class AuthStore {
     this.data = null;
     this.setupToken = setupToken;
     this.pending = null; // configuration en cours (secret TOTP pas encore confirmé)
+    this.invitePending = new Map(); // invitations en cours : id du compte -> mot de passe et secret TOTP pas encore confirmés
     this.loginLimiter = new RateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
     this.globalLimiter = new RateLimiter({ max: 60, windowMs: 15 * 60 * 1000 });
     this.saving = Promise.resolve();
@@ -77,6 +80,7 @@ export class AuthStore {
     if (!this.data.sessionSecret) { this.data.sessionSecret = crypto.randomBytes(32).toString('base64'); await this.save(); }
     this.data.tokens ||= [];
     this.data.oauthClients ||= [];
+    this.data.members ||= [];
     if (!this.isConfigured() && !this.setupToken) this.setupToken = crypto.randomBytes(9).toString('base64url');
     this.diskMtime = await this.readMtime();
     return this;
@@ -97,6 +101,7 @@ export class AuthStore {
       const d = JSON.parse(raw);
       d.tokens ||= [];
       d.oauthClients ||= [];
+      d.members ||= [];
       if (!d.sessionSecret) return false;
       this.data = d;
       this.diskMtime = m;
@@ -122,6 +127,24 @@ export class AuthStore {
   }
 
   isConfigured() { return Boolean(this.data?.user?.totpEnabled); }
+
+  // ---------- comptes : le propriétaire (« owner ») et les personnes invitées ----------
+
+  userRecord(id) {
+    if (!id || id === 'owner') return this.data.user;
+    return this.data.members.find((m) => m.id === id) || null;
+  }
+
+  findByName(name) {
+    const n = String(name || '').trim().toLowerCase();
+    if (!n) return null;
+    if (this.data.user && this.data.user.username.toLowerCase() === n) return { id: 'owner', u: this.data.user };
+    const m = this.data.members.find((x) => x.totpEnabled && x.username.toLowerCase() === n);
+    return m ? { id: m.id, u: m } : null;
+  }
+
+  hasMembers() { return this.data.members.length > 0; }
+  epochOf(id) { return !id || id === 'owner' ? this.data.sessionEpoch : (this.userRecord(id)?.sessionEpoch || 1); }
 
   // ---------- première configuration ----------
 
@@ -161,10 +184,11 @@ export class AuthStore {
     const key = `ip:${ip}`;
     this.loginLimiter.check(key);
     this.globalLimiter.check('all');
-    const u = this.data.user;
-    const okUser = typeof username === 'string' && username.trim().toLowerCase() === u.username.toLowerCase();
-    const okPass = await verifyPassword(password ?? '', u.passwordHash);
-    if (!okUser || !okPass) {
+    const found = typeof username === 'string' ? this.findByName(username) : null;
+    const u = found?.u;
+    // même calcul (scrypt) que le compte existe ou non : pas d'indice sur les identifiants
+    const okPass = await verifyPassword(password ?? '', (u || this.data.user).passwordHash);
+    if (!u || !okPass) {
       this.loginLimiter.fail(key); this.globalLimiter.fail('all');
       throw new HttpError(401, 'bad_credentials', 'Identifiant ou mot de passe incorrect.');
     }
@@ -177,22 +201,26 @@ export class AuthStore {
     u.lastLoginAt = new Date().toISOString();
     await this.save();
     this.loginLimiter.reset(key);
-    return this.issueSession({ remember: remember !== false && remember !== 'false' && remember !== 0 });
+    return this.issueSession({ id: found.id, remember: remember !== false && remember !== 'false' && remember !== 0 });
   }
 
   // « Rester connecté » coché : cookie gardé SESSION_DAYS jours. Décoché : cookie de session
   // (oublié à la fermeture du navigateur), et de toute façon refusé après 12 h.
-  issueSession({ remember = true } = {}) {
+  issueSession({ remember = true, id = 'owner' } = {}) {
     const exp = Date.now() + (remember ? this.sessionDays * 86400000 : SHORT_SESSION_MS);
-    const payload = Buffer.from(JSON.stringify({ u: this.data.user.username, e: exp, v: this.data.sessionEpoch, ...(remember ? {} : { r: 0 }) })).toString('base64url');
+    const u = this.userRecord(id);
+    const payload = Buffer.from(JSON.stringify({ u: u.username, ...(id !== 'owner' ? { i: id } : {}), e: exp, v: this.epochOf(id), ...(remember ? {} : { r: 0 }) })).toString('base64url');
     const sig = crypto.createHmac('sha256', this.data.sessionSecret).update(payload).digest('base64url');
     return { token: `${payload}.${sig}`, expires: new Date(exp), remember };
   }
 
   // Session courte, en lecture seule, pour le navigateur sans écran qui fait les captures d'écran.
-  issueRenderSession(ms = 120000) {
+  // user / base : la capture montre la base de celui qui la demande (sa base ou l'espace partagé).
+  issueRenderSession(ms = 120000, { user = 'owner', base = 'me' } = {}) {
     const exp = Date.now() + ms;
-    const payload = Buffer.from(JSON.stringify({ u: this.data.user.username, e: exp, v: this.data.sessionEpoch, r: 0, s: 'read' })).toString('base64url');
+    const u = this.userRecord(user);
+    if (!u) throw new HttpError(403, 'forbidden', 'Compte supprimé.');
+    const payload = Buffer.from(JSON.stringify({ u: u.username, ...(user !== 'owner' ? { i: user } : {}), e: exp, v: this.epochOf(user), r: 0, s: 'read', ...(base === 'shared' ? { b: 'shared' } : {}) })).toString('base64url');
     const sig = crypto.createHmac('sha256', this.data.sessionSecret).update(payload).digest('base64url');
     return { token: `${payload}.${sig}`, expires: new Date(exp) };
   }
@@ -205,52 +233,68 @@ export class AuthStore {
     if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
     try {
       const p = JSON.parse(Buffer.from(payload, 'base64url').toString());
-      if (p.e < Date.now() || p.v !== this.data.sessionEpoch || p.u !== this.data.user.username) return null;
+      const id = typeof p.i === 'string' ? p.i : 'owner';
+      const u = this.userRecord(id);
+      if (!u || (id !== 'owner' && !u.totpEnabled)) return null;
+      if (p.e < Date.now() || p.v !== this.epochOf(id) || p.u !== u.username) return null;
+      const role = id === 'owner' ? 'owner' : 'member';
       // session de rendu (captures d'écran) : lecture seule, et pas une vraie session (ne peut ni valider OAuth ni changer de réglage)
-      if (p.s === 'read') return { kind: 'render', name: p.u, scope: 'read' };
-      return { kind: 'session', name: p.u, scope: 'admin', remember: p.r !== 0 };
+      if (p.s === 'read') return { kind: 'render', name: p.u, scope: 'read', user: id, role, base: p.b === 'shared' ? 'shared' : 'me' };
+      // le propriétaire a tous les droits (admin) ; une personne invitée lit et écrit, sans les réglages du serveur
+      return { kind: 'session', name: p.u, scope: role === 'owner' ? 'admin' : 'write', user: id, role, remember: p.r !== 0 };
     } catch { return null; }
   }
 
-  async logoutEverywhere() {
-    this.data.sessionEpoch = (this.data.sessionEpoch || 1) + 1;
+  bumpEpoch(id) {
+    if (!id || id === 'owner') this.data.sessionEpoch = (this.data.sessionEpoch || 1) + 1;
+    else { const m = this.userRecord(id); if (m) m.sessionEpoch = (m.sessionEpoch || 1) + 1; }
+  }
+
+  async logoutEverywhere(id = 'owner') {
+    this.bumpEpoch(id);
     await this.save();
   }
 
-  async changePassword({ currentPassword, newPassword, code, remember = true }) {
-    const u = this.data.user;
+  async changePassword({ currentPassword, newPassword, code, remember = true, user = 'owner' }) {
+    const u = this.userRecord(user);
+    if (!u) throw new HttpError(401, 'unauthorized', 'Compte introuvable.');
     if (!(await verifyPassword(currentPassword ?? '', u.passwordHash))) throw new HttpError(401, 'bad_credentials', 'Mot de passe actuel incorrect.');
     const counter = verifyTotp(u.totpSecret, code, { lastCounter: u.lastTotpCounter ?? -1 });
     if (counter == null) throw new HttpError(401, 'bad_code', 'Code à 6 chiffres incorrect.');
     validatePassword(newPassword);
     u.passwordHash = await hashPassword(newPassword);
     u.lastTotpCounter = counter;
-    this.data.sessionEpoch = (this.data.sessionEpoch || 1) + 1;
+    this.bumpEpoch(user);
     await this.save();
-    return this.issueSession({ remember });
+    return this.issueSession({ remember, id: user });
   }
 
   // ---------- jetons d'agents ----------
 
-  listTokens() {
-    return this.data.tokens.map(({ hash, oauth, ...t }) => (oauth ? { ...t, via: 'oauth' } : t));
+  // Chaque compte ne voit et ne gère que ses jetons.
+  listTokens(user = 'owner') {
+    return this.data.tokens.filter((t) => (t.user || 'owner') === user)
+      .map(({ hash, oauth, user: _u, ...t }) => ({ ...t, base: t.base === 'shared' ? 'shared' : 'me', ...(oauth ? { via: 'oauth' } : {}) }));
   }
 
-  async createToken({ name, scope = 'write' }) {
+  // base : « me » (la base du compte) ou « shared » (l'espace partagé par tous les comptes)
+  async createToken({ name, scope = 'write', user = 'owner', base = 'me' }) {
     const n = String(name || '').trim();
     if (!n || n.length > 60) throw badRequest('Donne un nom au jeton (ex : claude, open-webui).', 'bad_name');
     if (!['read', 'write'].includes(scope)) throw badRequest('Portée : « read » ou « write ».', 'bad_scope');
+    if (!['me', 'shared'].includes(base)) throw badRequest('Base : « me » ou « shared ».', 'bad_base');
+    if (user !== 'owner' && !this.userRecord(user)) throw new HttpError(404, 'not_found', 'Compte introuvable.');
     const secret = TOKEN_PREFIX + crypto.randomBytes(24).toString('base64url');
-    const t = { id: crypto.randomBytes(6).toString('hex'), name: n, scope, prefix: secret.slice(0, 10), createdAt: new Date().toISOString(), lastUsedAt: null, hash: sha256(secret) };
+    const t = { id: crypto.randomBytes(6).toString('hex'), name: n, scope, user, base, prefix: secret.slice(0, 10), createdAt: new Date().toISOString(), lastUsedAt: null, hash: sha256(secret) };
     this.data.tokens.push(t);
     await this.save();
-    const { hash, ...pub } = t;
+    const { hash, user: _u, ...pub } = t;
     return { ...pub, token: secret };
   }
 
-  async revokeToken(id) {
+  async revokeToken(id, user = 'owner') {
     const before = this.data.tokens.length;
-    this.data.tokens = this.data.tokens.filter((t) => t.id !== id);
+    this.data.tokens = this.data.tokens.filter((t) => !(t.id === id && (t.user || 'owner') === user));
     if (this.data.tokens.length === before) throw new HttpError(404, 'not_found', 'Jeton introuvable.');
     await this.save();
     return { revoked: id };
@@ -261,9 +305,100 @@ export class AuthStore {
     const h = sha256(secret);
     const t = this.data.tokens.find((x) => x.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.hash), Buffer.from(h)));
     if (!t) return null;
+    const user = t.user || 'owner';
+    // le jeton d'une personne dont le compte a été supprimé ou remis à zéro ne marche plus
+    if (user !== 'owner' && !this.data.members.some((m) => m.id === user && m.totpEnabled)) return null;
     const now = Date.now();
     if (!t.lastUsedAt || now - Date.parse(t.lastUsedAt) > 60000) { t.lastUsedAt = new Date(now).toISOString(); this.save().catch(() => {}); }
-    return { kind: 'token', id: t.id, name: t.name, scope: t.scope };
+    return { kind: 'token', id: t.id, name: t.name, scope: t.scope, user, role: user === 'owner' ? 'owner' : 'member', base: t.base === 'shared' ? 'shared' : 'me' };
+  }
+
+  // ---------- personnes invitées (une base chacune + l'espace partagé) ----------
+
+  listMembers() {
+    return this.data.members.map((m) => ({
+      id: m.id, username: m.username, createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null, active: Boolean(m.totpEnabled),
+      inviteExpires: !m.totpEnabled && m.invite ? new Date(m.invite.expires).toISOString() : null,
+    }));
+  }
+
+  newInvite(m) {
+    const token = 'abmi_' + crypto.randomBytes(24).toString('base64url');
+    m.invite = { hash: sha256(token), expires: Date.now() + INVITE_MS };
+    return token;
+  }
+
+  async inviteMember({ username }) {
+    const u = String(username || '').trim();
+    if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u)) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
+    const low = u.toLowerCase();
+    if (this.data.user?.username.toLowerCase() === low || this.data.members.some((m) => m.username.toLowerCase() === low)) {
+      throw new HttpError(409, 'username_taken', 'Cet identifiant est déjà pris.');
+    }
+    if (this.data.members.length >= MAX_MEMBERS) throw new HttpError(409, 'too_many_members', `${MAX_MEMBERS} comptes au maximum.`);
+    const m = { id: crypto.randomBytes(6).toString('hex'), username: u, createdAt: new Date().toISOString(), totpEnabled: false, sessionEpoch: 1 };
+    const invite = this.newInvite(m);
+    this.data.members.push(m);
+    await this.save();
+    return { ...this.listMembers().find((x) => x.id === m.id), invite };
+  }
+
+  // Nouveau lien d'invitation : mot de passe et code à 6 chiffres à refaire, appareils déconnectés.
+  async resetMember(id) {
+    const m = this.data.members.find((x) => x.id === id);
+    if (!m) throw new HttpError(404, 'not_found', 'Compte introuvable.');
+    Object.assign(m, { passwordHash: null, totpSecret: null, totpEnabled: false, lastTotpCounter: -1, sessionEpoch: (m.sessionEpoch || 1) + 1 });
+    const invite = this.newInvite(m);
+    this.invitePending.delete(id);
+    await this.save();
+    return { ...this.listMembers().find((x) => x.id === id), invite };
+  }
+
+  // Supprime le compte et ses jetons. Ses notes restent dans le dossier de données.
+  async removeMember(id) {
+    const before = this.data.members.length;
+    this.data.members = this.data.members.filter((m) => m.id !== id);
+    if (this.data.members.length === before) throw new HttpError(404, 'not_found', 'Compte introuvable.');
+    this.data.tokens = this.data.tokens.filter((t) => (t.user || 'owner') !== id);
+    this.invitePending.delete(id);
+    await this.save();
+    return { removed: id };
+  }
+
+  memberByInvite(token) {
+    if (typeof token !== 'string' || !token.startsWith('abmi_')) return null;
+    const h = sha256(token);
+    return this.data.members.find((m) => m.invite && m.invite.expires > Date.now()
+      && m.invite.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(m.invite.hash), Buffer.from(h))) || null;
+  }
+
+  inviteInfo(token) {
+    const m = this.memberByInvite(token);
+    if (!m) throw new HttpError(404, 'invite_invalid', 'Invitation expirée ou déjà utilisée : demande un nouveau lien.');
+    return { username: m.username };
+  }
+
+  async startInvite({ token, password }) {
+    const m = this.memberByInvite(token);
+    if (!m) throw new HttpError(404, 'invite_invalid', 'Invitation expirée ou déjà utilisée : demande un nouveau lien.');
+    validatePassword(password);
+    const secret = generateSecret();
+    this.invitePending.set(m.id, { passwordHash: await hashPassword(password), totpSecret: secret, expires: Date.now() + 15 * 60 * 1000 });
+    return { secret, otpauth: otpauthUri({ secret, account: m.username, issuer: 'Agent Base Memory' }), username: m.username };
+  }
+
+  async confirmInvite({ token, code }) {
+    const m = this.memberByInvite(token);
+    if (!m) throw new HttpError(404, 'invite_invalid', 'Invitation expirée ou déjà utilisée : demande un nouveau lien.');
+    const p = this.invitePending.get(m.id);
+    if (!p || p.expires < Date.now()) throw badRequest('Configuration expirée, recommence.', 'setup_expired');
+    const counter = verifyTotp(p.totpSecret, code);
+    if (counter == null) throw badRequest('Code à 6 chiffres incorrect. Vérifie l\'heure du téléphone.', 'bad_code');
+    Object.assign(m, { passwordHash: p.passwordHash, totpSecret: p.totpSecret, totpEnabled: true, lastTotpCounter: counter, lastLoginAt: new Date().toISOString() });
+    delete m.invite;
+    this.invitePending.delete(m.id);
+    await this.save();
+    return this.issueSession({ id: m.id });
   }
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
@@ -284,14 +419,14 @@ export class AuthStore {
   getClient(id) { return this.data.oauthClients.find((c) => c.client_id === id) || null; }
 
   // Crée (ou renouvelle) le jeton d'agent d'un client OAuth : il apparaît dans Réglages > Agents IA.
-  async issueOAuthToken({ clientId, scope }) {
+  async issueOAuthToken({ clientId, scope, user = 'owner' }) {
     const client = this.getClient(clientId);
     if (!client) throw new HttpError(400, 'invalid_client', 'Client inconnu.');
     const access = TOKEN_PREFIX + crypto.randomBytes(24).toString('base64url');
     const refresh = 'abmr_' + crypto.randomBytes(32).toString('base64url');
-    let t = this.data.tokens.find((x) => x.oauth?.clientId === clientId);
+    let t = this.data.tokens.find((x) => x.oauth?.clientId === clientId && (x.user || 'owner') === user);
     if (!t) {
-      t = { id: crypto.randomBytes(6).toString('hex'), name: String(client.client_name || 'Client MCP').slice(0, 60), createdAt: new Date().toISOString(), lastUsedAt: null };
+      t = { id: crypto.randomBytes(6).toString('hex'), name: String(client.client_name || 'Client MCP').slice(0, 60), user, base: 'me', createdAt: new Date().toISOString(), lastUsedAt: null };
       this.data.tokens.push(t);
     }
     Object.assign(t, { scope, prefix: access.slice(0, 10), hash: sha256(access), oauth: { clientId, refreshHash: sha256(refresh) } });
@@ -304,7 +439,7 @@ export class AuthStore {
     const h = sha256(refreshToken);
     const t = this.data.tokens.find((x) => x.oauth && x.oauth.refreshHash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.oauth.refreshHash), Buffer.from(h)));
     if (!t || (clientId && t.oauth.clientId !== clientId)) return null;
-    return this.issueOAuthToken({ clientId: t.oauth.clientId, scope: t.scope });
+    return this.issueOAuthToken({ clientId: t.oauth.clientId, scope: t.scope, user: t.user || 'owner' });
   }
 
   // Signature courte liée à la session, pour le formulaire de validation (anti-CSRF).

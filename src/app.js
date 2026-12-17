@@ -18,6 +18,7 @@ import { ShareStore } from './shares.js';
 import { sharesOwnerRouter, sharePublicRouter } from './share-api.js';
 import { APP_DIR } from './store.js';
 import { StatsStore, apiAction, mcpActions } from './stats.js';
+import { Bases, BASE_COOKIE, SHARED } from './bases.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../public');
@@ -35,9 +36,12 @@ function parseCookies(header = '') {
 
 export async function createApp(config, { log = console, tunnel: tunnelOpts = {} } = {}) {
   const git = new GitHistory(config.dataDir, { enabled: config.git, log });
-  const store = new NoteStore(config.dataDir, { git, attachmentsDir: config.attachmentsDir, maxImageBytes: config.maxImageMb * 1024 * 1024, maxFileBytes: config.maxFileMb * 1024 * 1024, log });
+  const storeOpts = { attachmentsDir: config.attachmentsDir, maxImageBytes: config.maxImageMb * 1024 * 1024, maxFileBytes: config.maxFileMb * 1024 * 1024 };
+  const store = new NoteStore(config.dataDir, { git, ...storeOpts, log });
   await store.init();
   await git.init();
+  // une base par compte + l'espace partagé (ouverts à la demande)
+  const bases = new Bases(config, { owner: store, ownerGit: git, storeOpts, log });
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
   const stopAuthWatch = auth.watch();
   const shares = await new ShareStore(config.dataDir, { store, log }).init();
@@ -48,10 +52,10 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   const stats = await new StatsStore(config.dataDir, { log }).init();
   const codeAI = await new CodeAI(config.dataDir, { log, env: config.codeAiEnv || {} }).init();
   // commit régulier des changements faits directement dans le dossier de l'hôte
-  const timer = setInterval(() => git.commitAll('Changements faits hors de l\'appli', 'hote'), 60000);
+  const timer = setInterval(() => bases.each((b) => b.git.commitAll('Changements faits hors de l\'appli', 'hote')), 60000);
   timer.unref();
   // corbeille : vidée au bout de config.trashDays jours (au démarrage puis toutes les 6 h)
-  const purge = () => store.trashEmpty({ olderThanDays: config.trashDays }).catch((e) => log.warn?.(`corbeille: ${e.message}`));
+  const purge = () => bases.each((b) => b.store.trashEmpty({ olderThanDays: config.trashDays }).catch((e) => log.warn?.(`corbeille: ${e.message}`)));
   purge();
   const purgeTimer = setInterval(purge, 6 * 3600 * 1000);
   purgeTimer.unref();
@@ -97,6 +101,12 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     next();
   });
 
+  // Quelle base ? Celle du compte connecté, ou l'espace partagé (voir bases.js).
+  app.use(ah(async (req, _res, next) => {
+    if (req.principal) req.store = await bases.forReq(req, parseCookies(req.get('Cookie')));
+    next();
+  }));
+
   const setCookie = (req, res, session) => {
     const secure = config.cookieSecure === 'auto' ? req.secure : /^(1|true|yes)$/i.test(config.cookieSecure);
     // Sans « Rester connecté », pas de date d'expiration : le navigateur oublie le cookie en se fermant.
@@ -111,9 +121,27 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   authR.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   authR.get('/status', (req, res) => {
     const configured = auth.isConfigured();
+    const session = req.principal?.kind === 'session';
     // avant la création du compte, l'assistant demande s'il y a déjà des notes (pour proposer de les garder)
-    res.json({ configured, loggedIn: req.principal?.kind === 'session', user: req.principal?.kind === 'session' ? req.principal.name : null, ...(configured ? {} : { notes: store.notes.size }) });
+    res.json({
+      configured, loggedIn: session, user: session ? req.principal.name : null, ...(configured ? {} : { notes: store.notes.size }),
+      // plusieurs comptes : rôle, et base ouverte (la sienne ou l'espace partagé)
+      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me' } : {}),
+    });
   });
+  // ---------- invitation d'une personne (lien envoyé par le propriétaire) ----------
+  authR.get('/invite', (req, res) => res.json(auth.inviteInfo(String(req.query.token || ''))));
+  authR.post('/invite', ah(async (req, res) => {
+    const out = await auth.startInvite(req.body || {});
+    const qr = await QRCode.toString(out.otpauth, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    res.json({ username: out.username, secret: out.secret, otpauth: out.otpauth, qrSvg: qr });
+  }));
+  authR.post('/invite/confirm', ah(async (req, res) => {
+    const s = await auth.confirmInvite(req.body || {});
+    setCookie(req, res, s);
+    res.clearCookie(BASE_COOKIE, { path: '/' });
+    res.json({ ok: true });
+  }));
   authR.post('/setup', ah(async (req, res) => {
     const out = await auth.startSetup(req.body || {});
     const qr = await QRCode.toString(out.otpauth, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
@@ -129,10 +157,10 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     setCookie(req, res, s);
     res.json({ ok: true });
   }));
-  authR.post('/logout', (req, res) => { res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); });
-  authR.post('/logout-all', requireScope('admin'), ah(async (req, res) => { await auth.logoutEverywhere(); res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); }));
-  authR.post('/password', requireScope('admin'), ah(async (req, res) => {
-    const s = await auth.changePassword({ ...(req.body || {}), remember: req.principal?.remember !== false });
+  authR.post('/logout', (req, res) => { res.clearCookie(SESSION_COOKIE, { path: '/' }); res.clearCookie(BASE_COOKIE, { path: '/' }); res.json({ ok: true }); });
+  authR.post('/logout-all', requireScope('session'), ah(async (req, res) => { await auth.logoutEverywhere(req.principal.user); res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); }));
+  authR.post('/password', requireScope('session'), ah(async (req, res) => {
+    const s = await auth.changePassword({ ...(req.body || {}), remember: req.principal?.remember !== false, user: req.principal.user });
     setCookie(req, res, s);
     res.json({ ok: true });
   }));
@@ -140,7 +168,12 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   // ---------- API REST ----------
   // ---------- partage par lien ----------
-  app.use('/api/v1/shares', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, sharesOwnerRouter({ shares }));
+  // le partage par lien ne concerne que la base du propriétaire
+  app.use('/api/v1/shares', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.method !== 'GET' && req.baseKey && req.baseKey !== 'owner') return next(new HttpError(409, 'share_base', 'Le partage par lien marche seulement depuis ta propre base.'));
+    next();
+  }, sharesOwnerRouter({ shares }));
   app.use('/api/share', sharePublicRouter({ shares, store, config }));
 
   // compte chaque requête de l'API (qui, quoi, erreur ou pas) pour l'onglet Stats des réglages
@@ -160,7 +193,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.use(oauthRouter({ auth, config }));
 
   // ---------- MCP ----------
-  const mcp = mcpHandler(store, { renderer });
+  const mcp = mcpHandler(store, { renderer });  // utilise req.store (base du jeton)
   const countMcp = (req) => { if (req.method === 'POST') for (const action of mcpActions(req.body)) stats.record({ who: req.principal.name, kind: req.principal.kind, via: 'mcp', action }); };
   const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });
   app.all('/mcp', mcpJson, (req, res, next) => {
@@ -174,19 +207,20 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     mcp(req, res);
   });
   // Variante avec le jeton dans l'URL, pour les clients MCP qui ne savent pas envoyer d'en-tête.
-  app.all('/mcp/:token', mcpJson, (req, res, next) => {
+  app.all('/mcp/:token', mcpJson, ah(async (req, res, next) => {
     if (!config.mcpTokenInUrl) return next(new HttpError(404, 'not_found', 'Désactivé (MCP_TOKEN_IN_URL=false).'));
     const p = auth.verifyToken(req.params.token);
     if (!p) return next(new HttpError(401, 'unauthorized', 'Jeton invalide.'));
     req.principal = p;
+    req.store = await bases.forReq(req, {});
     res.set('Referrer-Policy', 'no-referrer');
     countMcp(req);
     mcp(req, res);
-  });
+  }));
 
   // ---------- fichiers du coffre (images, pièces jointes) ----------
   app.get('/files/*', requireScope('read'), ah(async (req, res) => {
-    const f = await store.readFile(req.params[0]);
+    const f = await req.store.readFile(req.params[0]);
     res.set({
       'Content-Type': f.type,
       // un SVG ou un HTML ouvert directement ne peut exécuter aucun script
@@ -231,7 +265,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.get('/view/*', requireScope('read'), ah(async (req, res) => {
     const rel = req.params[0];
     if (!/\.html?$/i.test(rel)) throw new HttpError(404, 'not_found', 'Seules les pages .html s\'affichent ici. Les autres fichiers sont sous /files/.');
-    const f = await store.readFile(rel);
+    const f = await req.store.readFile(rel);
     res.set(VIEW_HEADERS);
     res.sendFile(f.abs);
   }));
@@ -277,5 +311,5 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.status(status).json(body);
   });
 
-  return { app, store, auth, shares, git, tunnel, updates, renderer, stats, codeAI, close: () => { clearInterval(timer); clearInterval(purgeTimer); stats.flushSync(); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
+  return { app, store, auth, shares, git, tunnel, updates, renderer, stats, codeAI, bases, close: () => { clearInterval(timer); clearInterval(purgeTimer); stats.flushSync(); updates.stop(); stopAuthWatch(); tunnel.stop(); bases.close(); store.close(); } };
 }

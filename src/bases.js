@@ -1,0 +1,71 @@
+// Une base de notes par compte, plus l'espace « Partagé » que tous les comptes voient et modifient ensemble.
+//  - propriétaire : le dossier de données lui-même (comme avant, rien ne bouge) ;
+//  - personne invitée : <données>/.agent-base-memory/users/<id>/ ;
+//  - espace partagé : <données>/.agent-base-memory/shared/.
+// Chaque base a son index, sa corbeille et son historique Git. Elles s'ouvrent à la première utilisation.
+import path from 'node:path';
+import { NoteStore, APP_DIR } from './store.js';
+import { GitHistory } from './git.js';
+
+export const SHARED = 'shared';
+export const BASE_COOKIE = 'abm_base';
+
+export function baseKey(user, base) {
+  if (base === SHARED) return SHARED;
+  return !user || user === 'owner' ? 'owner' : `u:${user}`;
+}
+
+export class Bases {
+  constructor(config, { owner, ownerGit, storeOpts = {}, log = console }) {
+    this.config = config;
+    this.storeOpts = storeOpts;
+    this.log = log;
+    this.map = new Map([['owner', { store: owner, git: ownerGit }]]);
+    owner.baseKey = 'owner';
+    this.loading = new Map();
+  }
+
+  rootOf(key) {
+    if (key === 'owner') return this.config.dataDir;
+    if (key === SHARED) return path.join(this.config.dataDir, APP_DIR, 'shared');
+    const id = key.slice(2);
+    if (!/^[a-f0-9]{6,32}$/.test(id)) throw new Error('compte invalide');
+    return path.join(this.config.dataDir, APP_DIR, 'users', id);
+  }
+
+  async get(key) {
+    const have = this.map.get(key);
+    if (have) return have.store;
+    if (!this.loading.has(key)) {
+      this.loading.set(key, (async () => {
+        const root = this.rootOf(key);
+        const git = new GitHistory(root, { enabled: this.config.git, log: this.log });
+        const store = new NoteStore(root, { git, ...this.storeOpts, log: this.log });
+        await store.init();
+        await git.init();
+        store.baseKey = key;
+        this.map.set(key, { store, git });
+        return store;
+      })().finally(() => this.loading.delete(key)));
+    }
+    return this.loading.get(key);
+  }
+
+  // Base choisie par la requête : imposée pour un jeton d'agent et une capture d'écran,
+  // sinon celle choisie dans l'appli (cookie abm_base, posé par le sélecteur de base).
+  chosen(req, cookies) {
+    const p = req.principal;
+    if (p.kind === 'token' || p.kind === 'render') return p.base === SHARED ? SHARED : 'me';
+    return cookies[BASE_COOKIE] === SHARED ? SHARED : 'me';
+  }
+
+  async forReq(req, cookies) {
+    const key = baseKey(req.principal.user, this.chosen(req, cookies));
+    req.baseKey = key;
+    return this.get(key);
+  }
+
+  each(fn) { for (const [key, b] of this.map) fn(b, key); }
+
+  close() { for (const [key, b] of this.map) if (key !== 'owner') b.store.close(); }
+}

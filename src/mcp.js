@@ -120,7 +120,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ path, slide, device, width, full_page, theme }) => {
     if (!renderer) throw new HttpError(503, 'render_unavailable', 'Captures d\'écran indisponibles.');
-    const shot = await renderer.screenshot({ path, slide, device, width, fullPage: full_page !== false, theme });
+    const shot = await renderer.screenshot({ path, slide, device, width, fullPage: full_page !== false, theme, as: { user: principal?.user || 'owner', base: principal?.base || 'me' } });
     return { content: [
       { type: 'image', data: shot.png.toString('base64'), mimeType: 'image/png' },
       { type: 'text', text: `Rendu de ${path}${slide ? ` (diapo ${slide})` : ''} : ${shot.width}×${shot.height} px.` },
@@ -254,7 +254,7 @@ export function mcpHandler(store, opts = {}) {
       res.status(405).set('Allow', 'POST').json({ jsonrpc: '2.0', error: { code: -32000, message: 'Méthode non autorisée : ce serveur MCP est sans état (POST uniquement).' }, id: null });
       return;
     }
-    const server = buildMcpServer(store, req.principal, opts);
+    const server = buildMcpServer(req.store || store, req.principal, opts);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
     try {
