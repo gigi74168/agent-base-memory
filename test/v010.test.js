@@ -114,3 +114,20 @@ test('chat : seules les notes utilisées sont montrées en sources', () => {
   assert.deepEqual(usedSources('Voir [[activite 5]].', src).map((s) => s.path), ['art/Activite 5.md']);
   assert.deepEqual(usedSources('Rien.', src, { read: ['cours/Journal de Claude.md'], pinned: ['eco/Cahier.md'] }).map((s) => s.path), ['cours/Journal de Claude.md', 'eco/Cahier.md']);
 });
+
+test('chat : « ce dossier » = le dossier choisi, et l\'IA tutoie', async () => {
+  const { buildConversation } = await import('../src/assistant.js');
+  const notes = [{ path: 'memory/projects/Base.md', title: 'Base', folder: 'memory/projects', mtime: '2026-12-17', content: '# Base\n\nProjet NAS.' }];
+  const store = {
+    search: async () => [],
+    list: async () => notes,
+    listFiles: async () => [{ path: 'memory/data.csv', kind: 'csv' }],
+    get: async (p) => notes.find((n) => n.path === p),
+  };
+  const conv = await buildConversation(store, { messages: [{ role: 'user', content: 'Regarde dans ce dossier' }], context: { folders: ['memory'] } });
+  const sys = conv.messages[0].content;
+  assert.match(sys, /never ask which folder/);
+  assert.match(sys, /"memory"/);
+  assert.match(sys, /memory\/projects\/Base\.md \(shown above\)/);
+  assert.match(sys, /informal « tu »/);
+});
