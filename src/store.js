@@ -912,7 +912,7 @@ export class NoteStore extends EventEmitter {
     await this.ensureFresh();
     const used = this.usedBytes();
     if (used - removed + add > q) {
-      throw new HttpError(507, 'quota_exceeded', `Espace plein : ${fmtBytes(used)} utilisés sur ${fmtBytes(q)}. Libère de la place (vide aussi la corbeille) ou demande plus d'espace au propriétaire.`, { expose: true });
+      throw new HttpError(507, 'quota_exceeded', `Espace plein : ${fmtBytes(used)} utilisés sur ${fmtBytes(q)}. Supprime des fichiers ou demande plus d'espace au propriétaire.`, { expose: true });
     }
   }
 }

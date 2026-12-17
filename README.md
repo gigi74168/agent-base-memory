@@ -89,6 +89,7 @@ Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 - Un [skill prêt à l'emploi](skills/agent-base-memory/SKILL.md) apprend aux agents à bien s'en servir.
 
 ### Partout et en sécurité
+- **Plusieurs comptes** : une base par personne, un espace « Partagé » commun, une limite d'espace en Go par compte. Voir [docs/comptes.md](docs/comptes.md).
 - **Mot de passe + code à 6 chiffres (2FA)**, « rester connecté » au choix, protection CSRF, limite d'essais, jetons révocables. Voir [docs/securite.md](docs/securite.md).
 - **Pensé pour le téléphone** : barre du bas, appui long pour les menus, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli, elle est en ligne en HTTPS sans ouvrir de port.
@@ -126,6 +127,7 @@ Sur téléphone :
 | API REST | [api.md](docs/api.md) |
 | Éditeurs, explorateur, PDF, présentations | [editeurs.md](docs/editeurs.md) |
 | Partage par lien et modifications en direct | [partage.md](docs/partage.md) |
+| Plusieurs comptes, espace partagé, limite d'espace | [comptes.md](docs/comptes.md) |
 | Toutes les options | [configuration.md](docs/configuration.md) |
 | Sécurité | [securite.md](docs/securite.md) |
 | Développement et tests | [developpement.md](docs/developpement.md) |
