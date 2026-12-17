@@ -89,10 +89,12 @@ export function sheetEditor(mount, { path, content, onChange }) {
   }
 
   function paintSel({ instant = false } = {}) {
-    table.querySelectorAll('.sel, .in-range, .hl').forEach((el) => el.classList.remove('sel', 'in-range', 'hl'));
+    table.querySelectorAll('.sel, .cur, .in-range, .hl').forEach((el) => el.classList.remove('sel', 'cur', 'in-range', 'hl'));
     const { r1, r2, c1, c2 } = rangeBox();
     const multi = r1 !== r2 || c1 !== c2;
     if (multi) for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) cellEl(r, c)?.classList.add('in-range');
+    // la cellule de départ d'une plage garde son petit cadre (comme dans un tableur classique)
+    if (multi) cellEl(anchor.r, anchor.c)?.classList.add('cur');
     for (let c = c1; c <= c2; c++) table.querySelector(`th[data-c="${c}"]`)?.classList.add('hl');
     for (let r = r1; r <= r2; r++) table.querySelector(`th[data-r="${r}"]`)?.classList.add('hl');
     const el = cellEl(sel.r, sel.c);
