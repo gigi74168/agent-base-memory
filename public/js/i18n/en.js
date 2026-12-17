@@ -1158,4 +1158,6 @@ export default {
   "L'IA lit :": "The AI reads:",
   "L'IA cherche dans toute ta base.": "The AI searches your whole base.",
   "Discussion introuvable": "Chat not found",
+  "Comptes": "Accounts",
+  "Inviter des personnes, limite d'espace, accès à l'IA": "Invite people, storage limit, AI access",
 };

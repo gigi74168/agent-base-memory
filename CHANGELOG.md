@@ -16,6 +16,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Bouton **Agrandir** pour un panneau plus large.
 
 ### Plusieurs comptes
+- **Rubrique à part** : Réglages › **Comptes**. La gestion des comptes n'est plus mélangée aux options IA (Paramètres supplémentaires).
 - **Interrupteur « IA »** pour chaque compte dans la liste des comptes (et à l'invitation). **Coupé par défaut** : c'est toi qui donnes l'accès au chatbot, à l'assistant de code et à la prédiction IA.
 - Tout le monde utilise **le même fournisseur et la même clé** (les tiens). La clé n'est jamais montrée aux autres comptes.
 

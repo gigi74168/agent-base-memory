@@ -161,7 +161,8 @@ test('comptes : l\'IA est coupée par défaut, le propriétaire la donne avec l\
   test.skip(ti.project.name !== 'ordinateur', 'gestion des comptes : un seul appareil suffit');
   await chatOn(page.request);
   const who = `ia-${Date.now().toString(36)}`;
-  await page.goto('/settings/plus');
+  await page.goto('/settings/comptes');
+  await expect(page.locator('.settings-nav [data-section="plus"]')).toBeVisible();
   await page.locator('#member-name').fill(who);
   await page.getByRole('button', { name: 'Inviter' }).click();
   const link = (await page.locator('.invite-link').textContent()).trim();

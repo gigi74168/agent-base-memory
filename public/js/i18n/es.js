@@ -1158,4 +1158,6 @@ export default {
   "L'IA lit :": "La IA lee:",
   "L'IA cherche dans toute ta base.": "La IA busca en toda tu base.",
   "Discussion introuvable": "Conversación no encontrada",
+  "Comptes": "Cuentas",
+  "Inviter des personnes, limite d'espace, accès à l'IA": "Invitar personas, límite de espacio, acceso a la IA",
 };

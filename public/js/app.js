@@ -2149,7 +2149,8 @@ const SETTINGS = [
   { id: 'stats', owner: true, icon: 'bolt', title: () => T('Stats'), desc: () => T('Requêtes API et MCP de chaque agent') },
   { id: 'partages', owner: true, icon: 'users', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes') },
   { id: 'securite', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés') },
-  { id: 'plus', icon: 'gears', title: () => T('Paramètres supplémentaires'), desc: () => (isOwner() ? T('Prédiction de code IA, chatbot IA, plusieurs comptes') : T('Prédiction de code IA, chatbot IA')) },
+  { id: 'plus', icon: 'gears', title: () => T('Paramètres supplémentaires'), desc: () => T('Prédiction de code IA, chatbot IA') },
+  { id: 'comptes', owner: true, icon: 'users', title: () => T('Comptes'), desc: () => T('Inviter des personnes, limite d\'espace, accès à l\'IA') },
   { id: 'apropos', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide') },
 ];
 async function showSettings(sub = '') {
@@ -2210,8 +2211,8 @@ function settingsSection(id) {
     h('h2', { text: T('Chatbot IA') }),
     note(T('L\'écran Assistant (bouton ✨ ou Ctrl+J) : tes discussions rangées dans des dossiers, et l\'IA peut lire un dossier ou une note de ta base. Dans un fichier de code, l\'assistant lit le dossier et modifie un ou plusieurs fichiers pour toi.')),
     isOwner() ? chatAiPanel({ onOpen: () => go('/chat') }) : state.me?.ai === false ? note(T('Le propriétaire ne t\'a pas donné accès à l\'IA.')) : h('button', { class: 'btn', type: 'button', onclick: () => go('/chat') }, ico('sparkles'), T('Ouvrir l\'assistant')),
-    ...(isOwner() ? [h('h2', { text: T('Plusieurs comptes') }), membersPanel({ modal })] : []),
   ];
+  if (id === 'comptes') return [h('h2', { text: T('Plusieurs comptes') }), membersPanel({ modal })];
   if (id === 'memoire') {
     const stats = h('div', { class: 'settings-stats', 'aria-live': 'polite' });
     api('GET', '/api/v1/status').then((st) => {

@@ -12,7 +12,7 @@ test('invitation, base à soi, espace partagé et limite d\'espace', async ({ pa
   const shared = `Partagé ${ti.project.name}.md`;
 
   // 1. le propriétaire invite Léa avec 1 Go
-  await page.goto('/settings/plus');
+  await page.goto('/settings/comptes');
   await expect(page.getByRole('heading', { name: 'Plusieurs comptes' })).toBeVisible();
   await page.locator('#member-name').fill(who);
   await page.locator('#member-quota').fill('1');
@@ -57,6 +57,7 @@ test('invitation, base à soi, espace partagé et limite d\'espace', async ({ pa
   // 5. ses réglages : pas de gestion des comptes, pas d'accès Internet ni de partages
   await lea.goto('/settings/plus');
   await expect(lea.getByRole('heading', { name: 'Plusieurs comptes' })).toHaveCount(0);
+  await expect(lea.locator('.settings-nav [data-section="comptes"]')).toHaveCount(0);
   await expect(lea.locator('.settings-nav')).not.toContainText('Partages');
   await expect(lea.locator('.settings-nav')).not.toContainText('Accès depuis Internet');
 

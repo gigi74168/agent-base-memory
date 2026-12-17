@@ -17,7 +17,7 @@ Tu ne vois pas la base d'une personne dans l'appli, et elle ne voit pas la tienn
 
 ## Inviter
 
-1. Réglages › Paramètres supplémentaires › **Plusieurs comptes**.
+1. Réglages › **Comptes** (avant la 0.9 : dans Paramètres supplémentaires).
 2. Tape son identifiant (ex. `lea`) et, si tu veux, une limite en Go. **Inviter**.
 3. Envoie-lui le lien affiché. Il marche **7 jours, une seule fois**, et n'est montré qu'une fois.
 4. La personne ouvre le lien, choisit son mot de passe, scanne le QR code et tape son code à 6 chiffres.

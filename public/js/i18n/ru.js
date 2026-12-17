@@ -1158,4 +1158,6 @@ export default {
   "L'IA lit :": "ИИ читает:",
   "L'IA cherche dans toute ta base.": "ИИ ищет по всей твоей базе.",
   "Discussion introuvable": "Беседа не найдена",
+  "Comptes": "Аккаунты",
+  "Inviter des personnes, limite d'espace, accès à l'IA": "Приглашения, лимит места, доступ к ИИ",
 };
