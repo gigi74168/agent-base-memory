@@ -10,7 +10,7 @@ Depuis la 0.8, tu peux inviter d'autres personnes sur ton serveur.
 | Espace « Partagé » | oui | oui |
 | Ses jetons et agents MCP | oui | oui, limités à sa base (ou au Partagé) |
 | Chatbot et assistant de code | oui | oui, avec le fournisseur que tu as réglé |
-| Inviter, limiter l'espace | oui | non |
+| Inviter, limiter l'espace (le sien, celui des autres, le Partagé) | oui | non |
 | Accès Internet, partages par lien, mises à jour | oui | non |
 
 Tu ne vois pas la base d'une personne dans l'appli, et elle ne voit pas la tienne. Les deux bases sont dans ton dossier de données : pense à le dire aux personnes que tu invites.
@@ -35,7 +35,8 @@ Le partage par lien (envoyer une note à quelqu'un sans compte) ne marche que de
 ## Limite d'espace
 
 - Se règle à l'invitation, ou plus tard en touchant l'espace utilisé dans la liste des comptes. Vide = sans limite.
-- Compte : notes, fichiers et images de la personne (pas sa corbeille). Le Partagé n'est pas compté.
+- Compte : notes, fichiers et images de la personne (pas sa corbeille). Le Partagé n'est pas compté dans sa limite.
+- Le **Partagé** a sa propre limite : la ligne « Partagé » en haut de la liste des comptes. Elle vaut pour tout le monde, toi compris.
 - Au-delà : les nouvelles notes et les nouveaux fichiers sont refusés (« Espace plein »). Rien n'est effacé ; la personne peut supprimer des fichiers pour faire de la place.
 - Chacun voit son espace utilisé dans Réglages › Mémoire.
 

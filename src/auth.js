@@ -340,6 +340,15 @@ export class AuthStore {
   // Limite d'espace de la base d'une personne (null : pas de limite). En octets.
   quotaOf(id) { return this.data.members.find((m) => m.id === id)?.quotaBytes || null; }
 
+  // Limite de l'espace « Partagé » (compte pour tout le monde, propriétaire compris).
+  sharedQuota() { return this.data.sharedQuotaBytes || null; }
+
+  async setSharedQuota(quotaGb) {
+    this.data.sharedQuotaBytes = parseQuota(quotaGb);
+    await this.save();
+    return this.sharedQuota();
+  }
+
   async setMemberQuota(id, quotaGb) {
     const m = this.data.members.find((x) => x.id === id);
     if (!m) throw new HttpError(404, 'not_found', 'Compte introuvable.');

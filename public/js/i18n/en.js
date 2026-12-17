@@ -1085,4 +1085,8 @@ export default {
   "Cet identifiant est déjà pris.": "This username is already taken.",
   "Base : « me » ou « shared ».": "Base: “me” or “shared”.",
   "Limite d'espace invalide : un nombre de Go entre 0,01 et 100000 (vide = sans limite).": "Invalid space limit: a number of GB between 0.01 and 100000 (empty = no limit).",
+  "Espace « Partagé »": "“Shared” space",
+  "Utilisé : {used}. Au-delà de la limite, personne (toi compris) ne peut ajouter de notes ou de fichiers dans le Partagé ; ce qui existe reste là.": "Used: {used}. Past the limit, nobody (you included) can add notes or files to Shared; what already exists stays.",
+  "Utilisé : {used}. Au-delà de la limite, ses nouvelles notes et ses fichiers sont refusés ; ce qui existe reste là. L'espace « Partagé » a sa propre limite.": "Used: {used}. Past the limit, new notes and files are refused; what already exists stays. The “Shared” space has its own limit.",
+  "Commun à tous les comptes": "Common to all accounts",
 };

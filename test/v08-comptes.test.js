@@ -195,5 +195,28 @@ test('limite d\'espace par compte : écriture refusée au-delà, réglable par l
     // pas de limite pour le propriétaire ; Léa ne peut pas changer sa limite
     assert.equal((await s.req('PUT', `/api/v1/members/${inv2.json.id}`, { ...as(lea.cookie), body: { quotaGb: 100 } })).status, 403);
     assert.equal((await s.req('GET', '/api/v1/status')).json.quota, null);
+
+    // limite de l'espace « Partagé » : vaut pour tout le monde, propriétaire compris
+    const sh = '; abm_base=shared';
+    assert.equal((await s.req('PUT', '/api/v1/shared-quota', { ...as(lea.cookie), body: { quotaGb: 1 } })).status, 403);
+    let q = await s.req('PUT', '/api/v1/shared-quota', { body: { quotaGb: '0,01' } });
+    assert.equal(q.status, 200, q.text);
+    assert.equal(q.json.quotaBytes, Math.round(0.01 * 1024 ** 3));
+    s.ctx.auth.data.sharedQuotaBytes = 3000;
+    w = await s.req('PUT', '/api/v1/notes/commun.md', { ...as(lea.cookie, sh), body: { content: 'x'.repeat(2000) } });
+    assert.equal(w.status, 201, w.text);
+    w = await s.req('PUT', '/api/v1/notes/commun2.md', { ...as(s.cookie, sh), body: { content: 'y'.repeat(2000) } });
+    assert.equal(w.status, 507, 'le propriétaire aussi');
+    // la base de Léa n'est pas touchée par la limite du Partagé
+    w = await s.req('PUT', '/api/v1/notes/c.md', { ...as(lea.cookie), body: { content: 'z'.repeat(2000) } });
+    assert.equal(w.status, 201);
+    m = await s.req('GET', '/api/v1/members');
+    assert.equal(m.json.shared.quotaBytes, 3000);
+    assert.ok(m.json.shared.usedBytes >= 2000);
+    assert.equal((await s.req('GET', '/api/v1/status', as(lea.cookie, sh))).json.quota, 3000);
+    q = await s.req('PUT', '/api/v1/shared-quota', { body: { quotaGb: '' } });
+    assert.equal(q.json.quotaBytes, null);
+    w = await s.req('PUT', '/api/v1/notes/commun2.md', { ...as(s.cookie, sh), body: { content: 'y'.repeat(2000) } });
+    assert.equal(w.status, 201);
   } finally { await s.close(); }
 });

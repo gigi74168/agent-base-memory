@@ -1085,4 +1085,8 @@ export default {
   "Cet identifiant est déjà pris.": "Questo nome utente è già in uso.",
   "Base : « me » ou « shared ».": "Base: «me» o «shared».",
   "Limite d'espace invalide : un nombre de Go entre 0,01 et 100000 (vide = sans limite).": "Limite di spazio non valido: un numero di GB tra 0,01 e 100000 (vuoto = nessun limite).",
+  "Espace « Partagé »": "Spazio «Condiviso»",
+  "Utilisé : {used}. Au-delà de la limite, personne (toi compris) ne peut ajouter de notes ou de fichiers dans le Partagé ; ce qui existe reste là.": "Usato: {used}. Oltre il limite, nessuno (tu compreso) può aggiungere note o file in Condiviso; ciò che esiste resta.",
+  "Utilisé : {used}. Au-delà de la limite, ses nouvelles notes et ses fichiers sont refusés ; ce qui existe reste là. L'espace « Partagé » a sa propre limite.": "Usato: {used}. Oltre il limite, le nuove note e i nuovi file vengono rifiutati; ciò che esiste resta. Lo spazio «Condiviso» ha il suo limite.",
+  "Commun à tous les comptes": "Comune a tutti gli account",
 };

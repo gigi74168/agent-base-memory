@@ -22,6 +22,8 @@ test('invitation, base à soi, espace partagé et limite d\'espace', async ({ pa
   const row = page.locator(`.member-row[data-member="${who}"]`);
   await expect(row).toContainText('invité');
   await expect(row.locator('.quota-btn')).toContainText('sur 1 Go');
+  // l'espace « Partagé » a sa propre ligne et sa propre limite
+  await expect(page.locator('.shared-row .quota-btn')).toContainText('sans limite');
 
   // 2. un document dans l'espace partagé (le cookie abm_base choisit la base)
   const origin = new URL(page.url()).origin;

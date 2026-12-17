@@ -31,16 +31,22 @@ export function membersPanel({ modal }) {
   };
 
   // Limite d'espace de sa base, en Go (vide = sans limite)
-  const quotaModal = (m) => modal(T('Espace de {name}', { name: m.username }), (close) => {
+  // m.shared : l'espace « Partagé » (sa limite compte pour tout le monde)
+  const quotaModal = (m) => modal(m.shared ? T('Espace « Partagé »') : T('Espace de {name}', { name: m.username }), (close) => {
     const input = h('input', { class: 'input', id: 'quota-gb', inputmode: 'decimal', placeholder: T('Sans limite'), value: gbOf(m.quotaBytes) });
     const e2 = h('div', { class: 'msg err hidden', role: 'alert' });
     const save = async () => {
-      try { await api('PUT', `/api/v1/members/${encodeURIComponent(m.id)}`, { body: { quotaGb: input.value.trim() } }); close(); load(); toast(T('Réglage enregistré')); } catch (ex) { e2.textContent = T(ex.message); e2.classList.remove('hidden'); }
+      try {
+        await api('PUT', m.shared ? '/api/v1/shared-quota' : `/api/v1/members/${encodeURIComponent(m.id)}`, { body: { quotaGb: input.value.trim() } });
+        close(); load(); toast(T('Réglage enregistré'));
+      } catch (ex) { e2.textContent = T(ex.message); e2.classList.remove('hidden'); }
     };
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); save(); } });
     setTimeout(() => input.focus(), 30);
     return [
-      h('p', { text: T('Utilisé : {used}. Au-delà de la limite, ses nouvelles notes et ses fichiers sont refusés ; ce qui existe reste là. L\'espace « Partagé » n\'est pas compté.', { used: fmtSize(m.usedBytes || 0) }) }),
+      h('p', { text: m.shared
+        ? T('Utilisé : {used}. Au-delà de la limite, personne (toi compris) ne peut ajouter de notes ou de fichiers dans le Partagé ; ce qui existe reste là.', { used: fmtSize(m.usedBytes || 0) })
+        : T('Utilisé : {used}. Au-delà de la limite, ses nouvelles notes et ses fichiers sont refusés ; ce qui existe reste là. L\'espace « Partagé » a sa propre limite.', { used: fmtSize(m.usedBytes || 0) }) }),
       e2,
       h('div', { class: 'field' }, h('label', { for: 'quota-gb', text: T('Limite en Go (vide : sans limite)') }), input),
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')), h('button', { class: 'btn primary', 'data-save-quota': '', onclick: save }, T('Enregistrer'))),
@@ -49,19 +55,26 @@ export function membersPanel({ modal }) {
 
   const load = async () => {
     let members = [];
-    try { members = (await api('GET', '/api/v1/members')).members; } catch (e) { list.replaceChildren(h('p', { class: 'empty', text: T(e.message) })); return; }
+    let shared = { quotaBytes: null, usedBytes: 0 };
+    try { ({ members, shared = shared } = await api('GET', '/api/v1/members')); } catch (e) { list.replaceChildren(h('p', { class: 'empty', text: T(e.message) })); return; }
+    const quotaLabel = (m) => (m.quotaBytes ? T('{used} sur {max}', { used: fmtSize(m.usedBytes || 0), max: fmtSize(m.quotaBytes) }) : `${fmtSize(m.usedBytes || 0)} · ${T('sans limite')}`);
+    // l'espace commun, avec sa propre limite
+    const sharedRow = h('div', { class: 'token-row member-row shared-row', 'data-member-shared': '' },
+      ico('users'),
+      h('div', { class: 'meta' }, h('b', { text: T('Partagé') }), h('small', { text: T('Commun à tous les comptes') })),
+      h('button', { class: 'btn small quota-btn', type: 'button', 'data-quota-shared': '', title: T('Changer la limite d\'espace'), onclick: () => quotaModal({ ...shared, shared: true }) }, quotaLabel(shared)));
     if (!members.length) {
-      list.replaceChildren(h('p', { class: 'empty', style: { padding: 0 }, text: T('Personne d\'autre pour l\'instant. Invite quelqu\'un : il aura sa propre base, et vous partagerez l\'espace « Partagé ».') }));
+      list.replaceChildren(sharedRow, h('p', { class: 'empty', style: { padding: 0 }, text: T('Personne d\'autre pour l\'instant. Invite quelqu\'un : il aura sa propre base, et vous partagerez l\'espace « Partagé ».') }));
       return;
     }
-    list.replaceChildren(...members.map((m) => h('div', { class: 'token-row member-row', 'data-member': m.username },
+    list.replaceChildren(sharedRow, ...members.map((m) => h('div', { class: 'token-row member-row', 'data-member': m.username },
       ico('user'),
       h('div', { class: 'meta' }, h('b', { text: m.username }),
         h('small', { text: m.active
           ? `${T('compte actif')}${m.lastLoginAt ? ` · ${T('vu le {date}', { date: fmt(m.lastLoginAt) })}` : ''}`
           : T('invitation en attente (jusqu\'au {date})', { date: fmt(m.inviteExpires) }) })),
       h('button', { class: 'btn small quota-btn', type: 'button', 'data-quota': m.username, title: T('Changer la limite d\'espace'), onclick: () => quotaModal(m) },
-        m.quotaBytes ? T('{used} sur {max}', { used: fmtSize(m.usedBytes || 0), max: fmtSize(m.quotaBytes) }) : `${fmtSize(m.usedBytes || 0)} · ${T('sans limite')}`),
+        quotaLabel(m)),
       h('span', { class: `badge${m.active ? ' ok' : ''}`, text: m.active ? T('actif') : T('invité') }),
       h('button', { class: 'btn small', type: 'button', title: T('Nouveau lien : mot de passe et code à refaire, appareils déconnectés'), onclick: () => modal(T('Nouveau lien pour {name} ?', { name: m.username }), (close) => [
         h('p', { text: T('Son mot de passe et son code à 6 chiffres seront à refaire, et ses appareils et agents seront déconnectés. Ses notes ne bougent pas.') }),

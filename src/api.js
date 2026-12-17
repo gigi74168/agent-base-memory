@@ -287,7 +287,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const st = await (await bases.get(`u:${m.id}`)).stats();
     return { ...m, usedBytes: st.used };
   };
-  r.get('/members', admin, ah(async (_req, res) => res.json({ members: await Promise.all(auth.listMembers().map(withUsage)) })));
+  const sharedUsage = async () => ({ quotaBytes: auth.sharedQuota(), usedBytes: bases ? (await (await bases.get('shared')).stats()).used : 0 });
+  r.get('/members', admin, ah(async (_req, res) => res.json({ members: await Promise.all(auth.listMembers().map(withUsage)), shared: await sharedUsage() })));
+  r.put('/shared-quota', admin, express.json({ limit: '10kb' }), ah(async (req, res) => { await auth.setSharedQuota(req.body?.quotaGb); res.json(await sharedUsage()); }));
   r.post('/members', admin, express.json({ limit: '10kb' }), ah(async (req, res) => res.status(201).json(await auth.inviteMember(req.body || {}))));
   r.put('/members/:id', admin, express.json({ limit: '10kb' }), ah(async (req, res) => res.json(await withUsage(await auth.setMemberQuota(req.params.id, req.body?.quotaGb)))));
   r.post('/members/:id/reset', admin, ah(async (req, res) => res.json(await auth.resetMember(req.params.id))));

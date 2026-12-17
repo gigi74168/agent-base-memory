@@ -1085,4 +1085,8 @@ export default {
   "Cet identifiant est déjà pris.": "Этот логин уже занят.",
   "Base : « me » ou « shared ».": "База: «me» или «shared».",
   "Limite d'espace invalide : un nombre de Go entre 0,01 et 100000 (vide = sans limite).": "Неверный лимит места: число ГБ от 0,01 до 100000 (пусто = без лимита).",
+  "Espace « Partagé »": "Пространство «Общее»",
+  "Utilisé : {used}. Au-delà de la limite, personne (toi compris) ne peut ajouter de notes ou de fichiers dans le Partagé ; ce qui existe reste là.": "Занято: {used}. Сверх лимита никто (включая тебя) не может добавлять заметки или файлы в Общее; существующее остаётся.",
+  "Utilisé : {used}. Au-delà de la limite, ses nouvelles notes et ses fichiers sont refusés ; ce qui existe reste là. L'espace « Partagé » a sa propre limite.": "Занято: {used}. Сверх лимита новые заметки и файлы не принимаются; существующее остаётся. У пространства «Общее» свой лимит.",
+  "Commun à tous les comptes": "Общее для всех учётных записей",
 };

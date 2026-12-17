@@ -16,7 +16,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - **Inviter quelqu'un** : Réglages › Paramètres supplémentaires › **Plusieurs comptes**. Tu donnes un identifiant, l'appli crée un lien (7 jours, une seule fois). La personne choisit son mot de passe et active son code à 6 chiffres.
 - **Une base par personne** : chacun a ses notes, ses agents et ses jetons. Tu ne vois pas sa base, elle ne voit pas la tienne.
 - **Espace « Partagé »** commun : en haut de la liste des fichiers, **Ma base** / **Partagé**. Tout le monde y voit et modifie les mêmes documents, et l'historique dit qui a changé quoi. Un jeton d'agent peut viser l'espace partagé.
-- **Limite d'espace en Go** par compte, réglable à l'invitation ou plus tard. Au-delà, les nouvelles notes et fichiers sont refusés ; rien n'est effacé. L'espace « Partagé » n'est pas compté. Chacun voit son espace utilisé dans Réglages › Mémoire.
+- **Limite d'espace en Go** par compte, réglable à l'invitation ou plus tard. Au-delà, les nouvelles notes et fichiers sont refusés ; rien n'est effacé. L'espace « Partagé » a sa propre limite, qui vaut pour tout le monde. Chacun voit son espace utilisé dans Réglages › Mémoire.
 - **Nouveau lien** (mot de passe et code à refaire) et **Supprimer le compte** (ses notes restent dans le dossier de données).
 
 ## [0.7.1] - 2026-12-17

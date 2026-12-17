@@ -41,7 +41,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   await store.init();
   await git.init();
   // une base par compte + l'espace partagé (ouverts à la demande)
-  const bases = new Bases(config, { owner: store, ownerGit: git, storeOpts, log, quotaOf: (key) => (key.startsWith('u:') ? auth.quotaOf(key.slice(2)) : null) });
+  const bases = new Bases(config, { owner: store, ownerGit: git, storeOpts, log, quotaOf: (key) => (key.startsWith('u:') ? auth.quotaOf(key.slice(2)) : key === 'shared' ? auth.sharedQuota() : null) });
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
   const stopAuthWatch = auth.watch();
   const shares = await new ShareStore(config.dataDir, { store, log }).init();
