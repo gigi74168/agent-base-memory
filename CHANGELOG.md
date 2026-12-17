@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.6.3] - 2026-12-17
+
+### Modifié
+- Tableur : le cadre de sélection porte un petit carré en bas à droite, comme dans un tableur classique.
+- Tableur : quand on sélectionne une ligne, une colonne ou une plage, la cellule de départ garde son propre cadre.
+
 ## [0.6.2] - 2026-12-17
 
 ### Corrigé
