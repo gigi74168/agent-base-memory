@@ -78,6 +78,7 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 - **Présentations** en Markdown : réglages par diapo (fond, police, couleurs), diapos libres en HTML/SVG, mode présentateur.
 - **PDF** : lecture, recherche, et modification (dessin, rectangle, rond, flèche, surligneur, zones de texte, pages à tourner, déplacer, ajouter ou supprimer). Le fichier reste un vrai PDF.
 - **Code** coloré avec **prédiction de code** (suggestions des mots du fichier et texte grisé d'une IA : Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode…), **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
+- **Assistant IA** : un écran de chat sur tes notes (discussions gardées et rangées en dossiers, l'IA peut lire un dossier précis), et un assistant de code qui lit le dossier et modifie plusieurs fichiers pour toi.
 
 Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 

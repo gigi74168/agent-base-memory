@@ -1,14 +1,23 @@
 // Chatbot IA et assistant de code : prépare la conversation envoyée au fournisseur d'IA.
 // - mode « notes » : l'IA répond à partir des notes trouvées dans la base (avec leurs titres en sources).
-// - mode « code » : l'IA voit le fichier ouvert (ou la sélection) et peut proposer une nouvelle version
-//   dans un bloc de code, que l'éditeur applique en un clic.
+//   On peut lui donner des dossiers et des notes à lire en priorité (context.folders / context.notes).
+// - mode « code » : l'IA travaille sur le dossier du fichier ouvert. Elle voit le fichier (ou la sélection),
+//   la liste des fichiers du dossier et une partie de leur contenu ; elle peut demander à lire un fichier
+//   (lignes « @read chemin ») et proposer de modifier ou créer plusieurs fichiers d'un coup
+//   (un bloc de code par fichier, avec « file=chemin »). L'appli applique chaque bloc en un clic.
 import { badRequest } from './errors.js';
+import { cleanRelPath, dirName, fileKind, TEXT_KINDS } from './paths.js';
 
 const MAX_HISTORY = 20; // messages gardés de la conversation
 const MAX_MSG = 20_000; // caractères par message
 const MAX_NOTE = 3500; // caractères par note envoyée à l'IA
+const MAX_PINNED = 8_000; // caractères par note donnée à lire
 const MAX_NOTES = 6;
 const MAX_FILE = 60_000; // caractères du fichier de code envoyés
+const MAX_EXTRA = 24_000; // caractères des autres fichiers du dossier (assistant de code)
+const MAX_LIST = 200; // fichiers listés
+const MAX_READ = 20_000; // caractères par fichier lu à la demande de l'IA
+export const MAX_READ_ROUNDS = 3;
 
 const STOP = new Set(`le la les un une des du de d l au aux et ou où en dans sur sous pour par avec sans ce cet cette ces mon ma mes ton ta tes son sa ses notre nos votre vos leur leurs je tu il elle on nous vous ils elles me te se y ne pas plus moins que qui quoi quel quelle quels quelles est sont été être avoir ai as a ont fait faire comment pourquoi quand combien
   the a an and or of to in on for with without is are was were be been what which who how why when where do does did i you he she it we they my your this that these those can could should would will est-ce c qu j s n m t veux peux dis donne moi toi alors aussi très tout tous toutes rien`.split(/\s+/));
@@ -39,16 +48,27 @@ function cleanMessages(messages) {
   return list;
 }
 
+const safePath = (p) => { try { return cleanRelPath(p); } catch { return null; } };
+const cleanFolders = (v) => (Array.isArray(v) ? v : []).map((f) => (f === '' ? '' : safePath(f))).filter((f) => f != null).slice(0, 10);
+const inFolders = (p, folders) => !folders.length || folders.some((f) => !f || p === f || p.startsWith(`${f}/`));
+
 // Notes les plus proches de la question : chaque mot-clé cherché séparément, scores additionnés.
-export async function findNotes(store, question, { current = null, limit = MAX_NOTES } = {}) {
+// folders : ne garder que les notes de ces dossiers (et compléter avec les plus récentes du dossier).
+export async function findNotes(store, question, { current = null, limit = MAX_NOTES, folders = [], exclude = new Set() } = {}) {
   const scores = new Map();
   for (const w of keywords(question)) {
-    const hits = await store.search(w, { limit: 15 }).catch(() => []);
-    for (const h of hits) scores.set(h.path, (scores.get(h.path) || 0) + h.score);
+    const hits = await store.search(w, { limit: 25 }).catch(() => []);
+    for (const h of hits) if (inFolders(h.path, folders) && !exclude.has(h.path)) scores.set(h.path, (scores.get(h.path) || 0) + h.score);
   }
   let ranked = [...scores.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
   // la note ouverte passe en premier
-  if (current && /\.md$/i.test(current)) ranked = [current, ...ranked.filter((p) => p !== current)];
+  if (current && /\.md$/i.test(current) && !folders.length && !exclude.has(current)) ranked = [current, ...ranked.filter((p) => p !== current)];
+  if (folders.length && ranked.length < limit) {
+    const recent = [];
+    for (const f of folders) recent.push(...(await store.list({ folder: f || null }).catch(() => [])));
+    recent.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
+    for (const n of recent) if (!ranked.includes(n.path) && !exclude.has(n.path)) ranked.push(n.path);
+  }
   const notes = [];
   for (const p of ranked.slice(0, limit)) {
     try {
@@ -59,52 +79,149 @@ export async function findNotes(store, question, { current = null, limit = MAX_N
   return notes;
 }
 
+// Lit une note ou un fichier texte pour l'IA (null s'il n'existe pas ou ne se lit pas comme du texte).
+export async function readForAI(store, input, max = MAX_READ) {
+  const p = safePath(String(input || '').trim().replace(/^["'`]+|["'`]+$/g, '').replace(/^\/+/, ''));
+  if (!p) return null;
+  try {
+    if (/\.md$/i.test(p)) {
+      const n = await store.get(p);
+      const text = String(n.content || '');
+      return { path: n.path, title: n.title, content: text.slice(0, max), cut: text.length > max };
+    }
+    if (!TEXT_KINDS.has(fileKind(p))) return null;
+    const f = await store.readText(p);
+    return { path: f.path, title: f.name, content: f.content.slice(0, max), cut: f.content.length > max };
+  } catch { return null; }
+}
+
+// L'IA a-t-elle seulement demandé à lire des fichiers ? (lignes « @read chemin », rien d'autre)
+export function readRequest(text) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  const paths = [];
+  for (const line of t.split('\n')) {
+    const l = line.trim();
+    if (!l) continue;
+    const m = l.match(/^@read\s+(.+)$/i);
+    if (!m) return null;
+    paths.push(m[1].trim());
+  }
+  return paths.length ? paths.slice(0, 6) : null;
+}
+
+// Contenu des fichiers demandés, renvoyé à l'IA comme un message de l'utilisateur.
+export async function readReply(store, paths) {
+  const parts = [];
+  const read = [];
+  for (const p of paths) {
+    const f = await readForAI(store, p);
+    if (!f) { parts.push(`### ${p}\n(not found or not a text file)`); continue; }
+    read.push(f.path);
+    parts.push(`### ${f.path}${f.cut ? ' (cut)' : ''}\n\`\`\`\n${f.content}\n\`\`\``);
+  }
+  return { read, message: `Here are the files you asked for:\n\n${parts.join('\n\n')}\n\nNow answer my previous request. Do not ask to read the same files again.` };
+}
+
 const NOTES_SYSTEM = [
   'You are the assistant of a personal knowledge base made of Markdown notes.',
   'Answer in the language of the user\'s last message, in a friendly and concise way, using Markdown.',
   'Use the notes below when they are relevant. When you use a note, cite it with its title in double brackets, like [[Title]].',
   'If the notes do not contain the answer, say so plainly and answer from general knowledge, making clear it does not come from the notes.',
   'Never invent the content of a note.',
+  'If you need the full text of a note or file from the list below that is not shown, reply ONLY with one line per file: @read path/to/file (nothing else), and you will get it.',
 ].join(' ');
 
 const CODE_SYSTEM = [
-  'You are a coding assistant inside a code editor. The user works on the file shown below.',
+  'You are a coding agent inside the code editor of the user\'s workspace. The user works on the file shown below, inside the folder "{folder}".',
   'Answer in the language of the user\'s last message, briefly, using Markdown.',
-  'When the user asks you to write, change, fix or refactor code, first explain the change in one or two sentences,',
-  'then give the COMPLETE new version of the {target} in ONE fenced code block (```), with nothing left out: no "..." and no "rest of the code unchanged".',
-  'The editor replaces the {target} with that block when the user clicks Apply, so the block must contain only code.',
-  'If the user only asks a question, answer without a code block unless code helps.',
+  'You can change several files at once and create new files.',
+  'To create or change a file, first explain the change in one or two sentences, then give the COMPLETE new content of each file in its own fenced code block',
+  'whose opening line is the language followed by file=<full path, written like the paths in the list below>, for example:\n```js file={example}\n...\n```\n',
+  'Write the whole file, with nothing left out: no "..." and no "rest of the code unchanged". The editor writes each block to its file when the user clicks Apply.',
+  '{selection}',
+  'If you need to see a file of the folder that is not shown before changing it, reply ONLY with one line per file: @read path/to/file (nothing else), and you will get it.',
+  'If the user only asks a question, answer without a code block unless code helps. Never delete files.',
 ].join(' ');
 
-// Construit la conversation complète (avec les notes ou le fichier) et la liste des sources.
+// Construit la conversation complète (avec les notes ou le dossier) et la liste des sources.
 export async function buildConversation(store, { messages, mode = 'notes', context = {} } = {}) {
   const list = cleanMessages(messages);
-  if (mode === 'code') {
-    const file = String(context.path || 'sans-titre').split('/').pop().slice(0, 200);
-    const language = String(context.language || '').slice(0, 40);
-    const content = typeof context.content === 'string' ? context.content : '';
-    const sel = typeof context.selection === 'string' && context.selection.trim() ? context.selection.slice(0, MAX_FILE) : '';
-    const target = sel ? 'selected code' : 'file';
-    let ctx;
-    if (sel) {
-      ctx = `File: ${file}${language ? ` (${language})` : ''}\n\nThe user selected this part of the file (your code block replaces only this selection):\n\`\`\`\n${sel}\n\`\`\`\n\nWhole file for context:\n\`\`\`\n${content.slice(0, MAX_FILE)}\n\`\`\``;
-    } else {
-      if (content.length > MAX_FILE) throw badRequest('Fichier trop long pour l\'assistant : sélectionne la partie à modifier.', 'too_large');
-      ctx = `File: ${file}${language ? ` (${language})` : ''}\n\n\`\`\`\n${content}\n\`\`\``;
-    }
-    return {
-      messages: [{ role: 'system', content: `${CODE_SYSTEM.replaceAll('{target}', target)}\n\n${ctx}` }, ...list],
-      sources: [],
-      target: sel ? 'selection' : 'file',
-    };
-  }
-  const notes = await findNotes(store, list.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' '), { current: context.path || null });
-  const ctx = notes.length
-    ? notes.map((n) => `### [[${n.title}]] (${n.path})\n${n.content}`).join('\n\n---\n\n')
+  const lastUser = list.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' ');
+  if (mode === 'code') return codeConversation(store, list, lastUser, context);
+
+  const folders = cleanFolders(context.folders);
+  const pinnedPaths = (Array.isArray(context.notes) ? context.notes : []).slice(0, 4);
+  const pinned = [];
+  for (const p of pinnedPaths) { const n = await readForAI(store, p, MAX_PINNED); if (n) pinned.push(n); }
+  const exclude = new Set(pinned.map((n) => n.path));
+  const notes = await findNotes(store, lastUser, { current: context.path || null, folders, exclude, limit: folders.length ? 8 : MAX_NOTES });
+  const all = [...pinned, ...notes];
+  const ctx = all.length
+    ? all.map((n) => `### [[${n.title}]] (${n.path})\n${n.content}`).join('\n\n---\n\n')
     : '(no matching note found)';
+  let extra = '';
+  if (folders.length) {
+    const shown = new Set(all.map((n) => n.path));
+    const others = [];
+    for (const f of folders) {
+      for (const n of await store.list({ folder: f || null }).catch(() => [])) if (!shown.has(n.path)) others.push(n.path);
+      for (const x of await store.listFiles({ folder: f || null }).catch(() => [])) if (TEXT_KINDS.has(x.kind)) others.push(x.path);
+    }
+    const names = folders.map((f) => (f ? `"${f}"` : 'the whole base')).join(', ');
+    extra = `\n\nThe user asked you to work with the folder(s) ${names}.${others.length ? ` Other files there (not shown):\n${[...new Set(others)].slice(0, MAX_LIST).map((p) => `- ${p}`).join('\n')}` : ''}`;
+  }
   return {
-    messages: [{ role: 'system', content: `${NOTES_SYSTEM}\n\nNotes:\n\n${ctx}` }, ...list],
-    sources: notes.map((n) => ({ path: n.path, title: n.title })),
+    messages: [{ role: 'system', content: `${NOTES_SYSTEM}\n\nNotes:\n\n${ctx}${extra}` }, ...list],
+    sources: all.map((n) => ({ path: n.path, title: n.title })),
     target: null,
+  };
+}
+
+async function codeConversation(store, list, lastUser, context) {
+  const filePath = safePath(context.path) || 'sans-titre.txt';
+  const language = String(context.language || '').slice(0, 40);
+  const content = typeof context.content === 'string' ? context.content : '';
+  const sel = typeof context.selection === 'string' && context.selection.trim() ? context.selection.slice(0, MAX_FILE) : '';
+  const folder = context.folder === '' ? '' : (safePath(context.folder) ?? dirName(filePath));
+  if (!sel && content.length > MAX_FILE) throw badRequest('Fichier trop long pour l\'assistant : sélectionne la partie à modifier.', 'too_large');
+
+  // les fichiers du dossier (code, texte, notes), sans le fichier ouvert
+  const files = [];
+  for (const f of await store.listFiles({ folder: folder || null }).catch(() => [])) if (TEXT_KINDS.has(f.kind)) files.push({ path: f.path, size: f.size });
+  for (const n of await store.list({ folder: folder || null }).catch(() => [])) files.push({ path: n.path, size: n.size });
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  const listed = files.filter((f) => f.path !== filePath).slice(0, MAX_LIST);
+
+  // d'autres fichiers à montrer : ceux nommés dans la demande, puis les petits du même dossier
+  const said = norm(lastUser);
+  const named = listed.filter((f) => said.includes(norm(f.path.split('/').pop())));
+  const near = listed.filter((f) => dirName(f.path) === dirName(filePath) && !named.includes(f)).sort((a, b) => a.size - b.size);
+  let budget = MAX_EXTRA;
+  const shown = [];
+  for (const f of [...named, ...near]) {
+    if (budget < 400) break;
+    const r = await readForAI(store, f.path, Math.min(budget, 12_000));
+    if (!r || (r.cut && !named.includes(f))) continue;
+    shown.push(r);
+    budget -= r.content.length;
+  }
+
+  const ext = filePath.includes('.') ? filePath.split('.').pop() : 'txt';
+  const example = `${folder ? `${folder}/` : ''}new-file.${ext}`;
+  const selRule = sel
+    ? 'The user selected part of the open file: a code block WITHOUT file= replaces only that selection; use file= to write whole files.'
+    : 'A code block without file= replaces the whole open file.';
+  let ctx = `Workspace folder: ${folder || '(root of the base)'}\nOpen file: ${filePath}${language ? ` (${language})` : ''}\n\n`;
+  if (sel) ctx += `Selected part of the open file:\n\`\`\`\n${sel}\n\`\`\`\n\nWhole open file:\n\`\`\`\n${content.slice(0, MAX_FILE)}\n\`\`\``;
+  else ctx += `\`\`\`\n${content}\n\`\`\``;
+  if (listed.length) ctx += `\n\nOther files in the folder:\n${listed.map((f) => `- ${f.path}`).join('\n')}`;
+  if (shown.length) ctx += `\n\n${shown.map((f) => `### ${f.path}${f.cut ? ' (cut)' : ''}\n\`\`\`\n${f.content}\n\`\`\``).join('\n\n')}`;
+  const system = CODE_SYSTEM.replaceAll('{folder}', folder || '/').replace('{example}', example).replace('{selection}', selRule);
+  return {
+    messages: [{ role: 'system', content: `${system}\n\n${ctx}` }, ...list],
+    sources: shown.map((f) => ({ path: f.path, title: f.title })),
+    target: sel ? 'selection' : 'file',
+    folder,
   };
 }

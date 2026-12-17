@@ -28,7 +28,9 @@ test('réglages : la section « Paramètres supplémentaires » règle le fourni
   const press = (l) => (ti.project.name === 'ordinateur' ? l.click() : l.tap());
   await page.goto('/settings/plus');
   await expect(page.locator('#settings-title')).toHaveText('Paramètres supplémentaires');
-  for (const t of ['Prédiction de code (IA)', 'Chatbot IA', 'Plusieurs comptes']) await expect(page.locator('.settings h2', { hasText: t })).toBeVisible();
+  for (const t of ['Prédiction de code (IA)', 'Chatbot IA']) await expect(page.locator('.settings h2', { hasText: t })).toBeVisible();
+  // v0.9 : la gestion des comptes a sa propre rubrique, séparée des options IA
+  await expect(page.locator('.settings h2', { hasText: 'Plusieurs comptes' })).toHaveCount(0);
   // le moteur se choisit ici : les deux (par défaut), IA seulement, sans IA, désactivée
   const engine = page.locator('[role="radiogroup"][aria-label="Moteur de prédiction (sur cet appareil)"]');
   await expect(engine.locator('.lang-chip')).toHaveCount(4);

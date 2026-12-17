@@ -126,7 +126,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.json({
       configured, loggedIn: session, user: session ? req.principal.name : null, ...(configured ? {} : { notes: store.notes.size }),
       // plusieurs comptes : rôle, et base ouverte (la sienne ou l'espace partagé)
-      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me' } : {}),
+      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me', ai: auth.aiAllowed(req.principal.user) } : {}),
     });
   });
   // ---------- invitation d'une personne (lien envoyé par le propriétaire) ----------
@@ -287,7 +287,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     setHeaders: (res) => res.set('Cache-Control', REVALIDATE),
   }));
   const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
-  app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/settings/*', '/login', '/setup', '/invite', '/search', '/render', '/browse', '/browse/*', '/trash'], (_req, res) => {
+  app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/settings/*', '/chat', '/chat/*', '/login', '/setup', '/invite', '/search', '/render', '/browse', '/browse/*', '/trash'], (_req, res) => {
     res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' }).sendFile(path.join(PUBLIC, 'index.html'));
   });
 

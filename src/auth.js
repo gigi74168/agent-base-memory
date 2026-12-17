@@ -327,6 +327,7 @@ export class AuthStore {
     return this.data.members.map((m) => ({
       id: m.id, username: m.username, createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null, active: Boolean(m.totpEnabled),
       quotaBytes: m.quotaBytes || null,
+      ai: m.ai === true,
       inviteExpires: !m.totpEnabled && m.invite ? new Date(m.invite.expires).toISOString() : null,
     }));
   }
@@ -349,15 +350,26 @@ export class AuthStore {
     return this.sharedQuota();
   }
 
-  async setMemberQuota(id, quotaGb) {
+  async setMemberQuota(id, quotaGb) { return this.updateMember(id, { quotaGb }); }
+
+  // Réglages d'un compte invité : limite d'espace (quotaGb) et accès à l'IA (ai).
+  async updateMember(id, body = {}) {
     const m = this.data.members.find((x) => x.id === id);
     if (!m) throw new HttpError(404, 'not_found', 'Compte introuvable.');
-    m.quotaBytes = parseQuota(quotaGb);
+    if ('quotaGb' in body) m.quotaBytes = parseQuota(body.quotaGb);
+    if ('ai' in body) m.ai = body.ai === true;
     await this.save();
     return this.listMembers().find((x) => x.id === id);
   }
 
-  async inviteMember({ username, quotaGb = null }) {
+  // L'IA (chatbot, assistant et prédiction de code) : toujours pour le propriétaire,
+  // pour une personne invitée seulement si le propriétaire le lui a permis.
+  aiAllowed(user) {
+    if (!user || user === 'owner') return true;
+    return this.data.members.find((m) => m.id === user)?.ai === true;
+  }
+
+  async inviteMember({ username, quotaGb = null, ai = false }) {
     const u = String(username || '').trim();
     if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u)) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
     const low = u.toLowerCase();
@@ -365,7 +377,7 @@ export class AuthStore {
       throw new HttpError(409, 'username_taken', 'Cet identifiant est déjà pris.');
     }
     if (this.data.members.length >= MAX_MEMBERS) throw new HttpError(409, 'too_many_members', `${MAX_MEMBERS} comptes au maximum.`);
-    const m = { id: crypto.randomBytes(6).toString('hex'), username: u, createdAt: new Date().toISOString(), totpEnabled: false, sessionEpoch: 1, quotaBytes: parseQuota(quotaGb) };
+    const m = { id: crypto.randomBytes(6).toString('hex'), username: u, createdAt: new Date().toISOString(), totpEnabled: false, sessionEpoch: 1, quotaBytes: parseQuota(quotaGb), ai: ai === true };
     const invite = this.newInvite(m);
     this.data.members.push(m);
     await this.save();

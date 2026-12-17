@@ -1,0 +1,184 @@
+// Discussions du chatbot IA, gardées sur le serveur : chaque compte a les siennes (même s'il
+// travaille dans l'espace « Partagé »), rangées dans des dossiers de discussions.
+// Stockage : <base du compte>/.agent-base-memory/chats/<id>.json, et folders.json pour les dossiers vides.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { badRequest, notFound } from './errors.js';
+
+const MAX_CHATS = 500;
+const MAX_MESSAGES = 200;
+const MAX_MSG = 60_000; // caractères par message gardé
+const MAX_FOLDERS = 100;
+const MAX_CONTEXT = 10; // dossiers et notes donnés à lire
+const ID = /^[a-f0-9]{16}$/;
+
+const str = (v, max) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+
+// Nom de dossier de discussions : un seul niveau, sans / ni caractères bizarres.
+export function cleanFolder(v) {
+  const s = str(v, 60).replace(/[/\\]+/g, '-');
+  if (s === '.' || s === '..') throw badRequest('Nom de dossier invalide.', 'bad_folder');
+  return s;
+}
+
+function cleanContext(c) {
+  const list = (v) => [...new Set((Array.isArray(v) ? v : []).map((x) => str(x, 400).replace(/^\/+|\/+$/g, '')).filter((x) => x && !x.split('/').includes('..')))].slice(0, MAX_CONTEXT);
+  return { folders: list(c?.folders), notes: list(c?.notes) };
+}
+
+function cleanMessages(v) {
+  if (!Array.isArray(v)) throw badRequest('Liste de messages attendue.', 'bad_messages');
+  return v.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .slice(-MAX_MESSAGES)
+    .map((m) => {
+      const out = { role: m.role, content: m.content.slice(0, MAX_MSG) };
+      if (m.error) out.error = str(m.error, 300);
+      if (Array.isArray(m.sources)) out.sources = m.sources.slice(0, 12).map((s) => ({ path: str(s?.path, 400), title: str(s?.title, 200) })).filter((s) => s.path);
+      if (Array.isArray(m.applied)) out.applied = m.applied.slice(0, 50).map((x) => str(x, 400));
+      if (m.at) out.at = str(m.at, 40);
+      return out;
+    });
+}
+
+const autoTitle = (msgs) => {
+  const first = msgs.find((m) => m.role === 'user')?.content || '';
+  const t = first.replace(/\s+/g, ' ').trim();
+  return t.length > 60 ? `${t.slice(0, 57).trimEnd()}…` : t;
+};
+
+export class ChatStore {
+  constructor(dir) {
+    this.dir = dir;
+    this.lock = Promise.resolve();
+  }
+
+  withLock(fn) {
+    const run = this.lock.then(fn, fn);
+    this.lock = run.catch(() => {});
+    return run;
+  }
+
+  file(id) {
+    if (!ID.test(String(id || ''))) throw notFound('Discussion introuvable', 'chat_not_found');
+    return path.join(this.dir, `${id}.json`);
+  }
+
+  async readAll() {
+    const names = await fs.readdir(this.dir).catch(() => []);
+    const out = [];
+    for (const n of names) {
+      if (!/^[a-f0-9]{16}\.json$/.test(n)) continue;
+      try {
+        const c = JSON.parse(await fs.readFile(path.join(this.dir, n), 'utf8'));
+        if (c && typeof c === 'object' && !Array.isArray(c) && c.id) out.push(c);
+      } catch { /* fichier abîmé : ignoré */ }
+    }
+    return out;
+  }
+
+  async folderNames() {
+    try { const f = JSON.parse(await fs.readFile(path.join(this.dir, 'folders.json'), 'utf8')); return Array.isArray(f) ? f.filter((x) => typeof x === 'string') : []; } catch { return []; }
+  }
+
+  async saveFolders(list) {
+    await fs.mkdir(this.dir, { recursive: true });
+    await fs.writeFile(path.join(this.dir, 'folders.json'), JSON.stringify([...new Set(list)].sort((a, b) => a.localeCompare(b, 'fr'))));
+  }
+
+  async list() {
+    const chats = (await this.readAll())
+      .map((c) => ({ id: c.id, title: c.title || '', folder: c.folder || '', mode: c.mode || 'notes', updated: c.updated, created: c.created, count: (c.messages || []).length, context: c.context || { folders: [], notes: [] } }))
+      .sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+    const folders = new Set(await this.folderNames());
+    for (const c of chats) if (c.folder) folders.add(c.folder);
+    return { chats, folders: [...folders].sort((a, b) => a.localeCompare(b, 'fr')) };
+  }
+
+  async get(id) {
+    try { return JSON.parse(await fs.readFile(this.file(id), 'utf8')); } catch (e) {
+      if (e.status) throw e;
+      throw notFound('Discussion introuvable', 'chat_not_found');
+    }
+  }
+
+  async write(chat) {
+    await fs.mkdir(this.dir, { recursive: true });
+    const tmp = `${this.file(chat.id)}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(chat));
+    await fs.rename(tmp, this.file(chat.id));
+    return chat;
+  }
+
+  create(body = {}) {
+    return this.withLock(async () => {
+      const names = (await fs.readdir(this.dir).catch(() => [])).filter((n) => /^[a-f0-9]{16}\.json$/.test(n));
+      if (names.length >= MAX_CHATS) throw badRequest(`Trop de discussions (${MAX_CHATS} au plus) : supprime les anciennes.`, 'too_many_chats');
+      const now = new Date().toISOString();
+      const messages = body.messages ? cleanMessages(body.messages) : [];
+      const chat = {
+        id: crypto.randomBytes(8).toString('hex'),
+        title: str(body.title, 120) || autoTitle(messages),
+        folder: body.folder ? cleanFolder(body.folder) : '',
+        mode: body.mode === 'code' ? 'code' : 'notes',
+        context: cleanContext(body.context),
+        created: now, updated: now,
+        messages,
+      };
+      return this.write(chat);
+    });
+  }
+
+  update(id, body = {}) {
+    return this.withLock(async () => {
+      const chat = await this.get(id);
+      if ('title' in body) chat.title = str(body.title, 120);
+      if ('folder' in body) chat.folder = body.folder ? cleanFolder(body.folder) : '';
+      if ('context' in body) chat.context = cleanContext(body.context);
+      if ('messages' in body) {
+        chat.messages = cleanMessages(body.messages);
+        if (!chat.title) chat.title = autoTitle(chat.messages);
+      }
+      chat.updated = new Date().toISOString();
+      return this.write(chat);
+    });
+  }
+
+  remove(id) {
+    return this.withLock(async () => {
+      await fs.rm(this.file(id), { force: true });
+      return { deleted: id };
+    });
+  }
+
+  addFolder(name) {
+    return this.withLock(async () => {
+      const n = cleanFolder(name);
+      if (!n) throw badRequest('Donne un nom au dossier.', 'bad_folder');
+      const list = await this.folderNames();
+      if (!list.includes(n)) {
+        if (list.length >= MAX_FOLDERS) throw badRequest('Trop de dossiers de discussions.', 'too_many_folders');
+        list.push(n);
+        await this.saveFolders(list);
+      }
+      return { folder: n };
+    });
+  }
+
+  // Renomme un dossier (to) ou le supprime (to = null : ses discussions reviennent hors dossier).
+  renameFolder(from, to) {
+    return this.withLock(async () => {
+      const a = cleanFolder(from);
+      const b = to == null ? '' : cleanFolder(to);
+      if (!a) throw badRequest('Dossier manquant.', 'bad_folder');
+      if (to != null && !b) throw badRequest('Donne un nom au dossier.', 'bad_folder');
+      for (const c of await this.readAll()) {
+        if (c.folder === a) { c.folder = b; await this.write(c); }
+      }
+      const list = (await this.folderNames()).filter((x) => x !== a);
+      if (b) list.push(b);
+      await this.saveFolders(list);
+      return { folder: b || null };
+    });
+  }
+}
