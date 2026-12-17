@@ -127,23 +127,26 @@ export async function readReply(store, paths) {
 
 // Outil de recherche web, ajouté au message système quand la recherche web est prête.
 export const MAX_SEARCH_ROUNDS = 2;
-export const SEARCH_TOOL = [
+export const searchTool = (lines = 3) => [
   'You have a web search tool.',
-  'If you need facts you are not sure about (a person, a recent event, a place, a figure) and the question has no web search block, or its results do not answer, reply ONLY with one line per search: @search keywords (nothing else, at most 3 lines, short keywords, one subject per line, names exactly as the user wrote them), and you will get the results.',
+  `If you need facts you are not sure about (a person, a recent event, a place, a figure) and the question has no web search block, or its results do not answer, reply ONLY with one line per search: @search keywords (nothing else, at most ${lines} lines, short keywords, one subject per line, names exactly as the user wrote them), and you will get the results.`,
   'Never search the whole question as one sentence. Never make up facts about real people.',
 ].join(' ');
+export const SEARCH_TOOL = searchTool(3);
 
 // Effort choisi dans la barre de saisie : « Rapide » répond vite (une recherche au plus),
 // « Poussé » cherche partout (base + web, plusieurs fois) et lit plus de fichiers avant de répondre.
 export const EFFORT = {
-  low: { reads: 1, searches: 1, notes: 4, prompt: 'Effort: quick. Give a short, direct answer (a few sentences or a short list). Use what is already shown; ask to read a file or to search again only if you cannot answer at all without it.' },
-  medium: { reads: MAX_READ_ROUNDS, searches: MAX_SEARCH_ROUNDS, notes: MAX_NOTES, prompt: '' },
-  high: { reads: 5, searches: 4, notes: 10, alwaysWeb: true, prompt: 'Effort: thorough. Look everywhere before answering: use the notes shown, ask to read (@read) every listed file that may help, and when facts are missing or should be checked, search the web (@search) again with other keywords. Cross-check what you find, then give a complete, well-organised answer that says where each fact comes from.' },
+  low: { reads: 1, searches: 1, maxQueries: 3, planMax: 2, lines: 3, notes: 4, prompt: 'Effort: quick. Give a short, direct answer (a few sentences or a short list). Use what is already shown; ask to read a file or to search again only if you cannot answer at all without it.' },
+  medium: { reads: MAX_READ_ROUNDS, searches: MAX_SEARCH_ROUNDS, maxQueries: 6, planMax: 3, lines: 3, notes: MAX_NOTES, prompt: '' },
+  // « Poussé » : jusqu'à 25 recherches en tout, que l'IA choisit elle-même (6 d'un coup au plus)
+  high: { reads: 5, searches: 10, maxQueries: 25, planMax: 6, lines: 6, notes: 10, alwaysWeb: true, prompt: 'Effort: thorough. Look everywhere before answering: use the notes shown, ask to read (@read) every listed file that may help. You may search the web many times (up to 25 searches in total): you choose each search yourself, so for a complex question search each part separately (each option, each figure, each person or party), then search again with other keywords (@search) whenever facts are missing, outdated or contradictory. Cross-check what you find, then give a complete, well-organised answer with figures, that says where each fact comes from.' },
 };
 export const effortOf = (v) => (v === 'low' || v === 'high' ? v : 'medium');
 // Ce que l'utilisateur veut créer (menu « + » de la barre de saisie).
 const MAKE = {
-  note: 'a note (.md)', slides: 'a presentation (.slides.md)', document: 'a rich document (.html)', sheet: 'a spreadsheet (.csv)', board: 'a project board (.board.json)', code: 'a code file',
+  note: 'a note (.md)', slides: 'a presentation (.slides.md)', document: 'a rich document (.html)', sheet: 'a spreadsheet (.csv)', board: 'a project board (.board.json)',
+  code: 'code: a web page or small app (ONE complete .html file with its CSS and JavaScript inside, like an artifact; it runs live in the app), or a code file in the language asked (.js, .py, …)',
 };
 export const makeHint = (k) => (MAKE[k] ? `The user picked "${MAKE[k]}" in the menu: create it with a file= block, unless the message clearly asks for something else.` : '');
 
@@ -155,8 +158,8 @@ const NOTES_SYSTEM = [
   'If the notes do not contain the answer, say so plainly and answer from general knowledge, making clear it does not come from the notes.',
   'Never invent the content of a note.',
   'If you need the full text of a note or file from the list below that is not shown, reply ONLY with one line per file: @read path/to/file (nothing else), and you will get it.',
-  'When the user asks you to create a note, a presentation, a document or a spreadsheet, say in one sentence what you made, then write its COMPLETE content in a fenced code block whose opening line is the language followed by file=<path>, for example:\n```markdown file=Cours/Résumé.md\n...\n```\n',
-  'Use .md for a note; .slides.md for a presentation (Markdown, one slide per block separated by a line with only ---, a title per slide); .html for a rich document (one complete page with its styles inside); .csv for a spreadsheet (comma-separated, first line = column names); .board.json for a project board / kanban (JSON: {"title": "...", "columns": [{"name": "Backlog", "cards": [{"title": "...", "priority": "low|medium|high|urgent", "area": "...", "project": "...", "people": ["..."], "notes": "..."}]}, {"name": "À faire", "cards": []}, {"name": "En cours", "cards": []}, {"name": "À vérifier", "cards": []}, {"name": "Fait", "cards": []}]}), written in a ```json file=... block.',
+  'When the user asks you to create a note, a presentation, a document, a spreadsheet, a web page or code, say in one sentence what you made, then write its COMPLETE content in a fenced code block whose opening line is the language followed by file=<path>, for example:\n```markdown file=Cours/Résumé.md\n...\n```\n',
+  'Use .md for a note; .slides.md for a presentation (Markdown, one slide per block separated by a line with only ---, a title per slide); .html for a rich document (one complete page with its styles inside); .csv for a spreadsheet (comma-separated, first line = column names); .board.json for a project board / kanban (JSON: {"title": "...", "columns": [{"name": "Backlog", "cards": [{"title": "...", "priority": "low|medium|high|urgent", "area": "...", "project": "...", "people": ["..."], "notes": "..."}]}, {"name": "À faire", "cards": []}, {"name": "En cours", "cards": []}, {"name": "À vérifier", "cards": []}, {"name": "Fait", "cards": []}]}), written in a ```json file=... block; for a web page, a small app, a game or a visual (like an artifact), ONE complete .html file (```html file=...) with its CSS and JavaScript inside, no other local file (https libraries are fine), it runs live in the app; for other code, its usual extension (.js, .py, .sh, …).',
   'Choose a clear file name and a sensible folder (the chosen folder if there is one). The user then clicks Create to save it in their base. Do not use file= for anything else.',
 ].join(' ');
 

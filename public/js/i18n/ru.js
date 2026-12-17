@@ -1375,4 +1375,5 @@ export default {
   "Tokens par {unit}": "Токенов за {unit}",
   "heure": "час",
   "jour": "день",
+  "Code ou page web": "Код или веб-страница",
 };

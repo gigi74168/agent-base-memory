@@ -2,6 +2,17 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.12.2] - 2026-12-17
+
+### Modifié
+- **Recherche web en mode Poussé** : l'IA choisit elle-même ses recherches, jusqu'à 25 au total (avant : 3). Pour une question complexe, elle cherche chaque partie à part (chaque option, chaque personne, chaque chiffre), puis relance des recherches tant que des faits manquent. Les modes Rapide et Normal ne changent pas.
+
+### Ajouté
+- **Créer : code ou page web** dans le menu + du chat : l'IA écrit une page HTML complète (CSS et JavaScript dedans, comme un artefact) ou un fichier de code. Une fois la page créée dans ta base, le bouton « Aperçu » l'affiche en direct sous le code.
+
+### Corrigé
+- 3 tests navigateur de la 0.12.0 (tableau de projet, tableau des comptes, dossier « projets ») : c'était les tests, pas l'appli.
+
 ## [0.12.0] - 2026-12-17
 
 ### Ajouté

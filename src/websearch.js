@@ -86,28 +86,29 @@ export function planQueries(text) {
 }
 
 // Ce que le modèle a proposé comme recherches (une par ligne), nettoyé ; vide si inutilisable.
-export function parsePlan(text) {
+export function parsePlan(text, max = 3) {
   const out = [];
   for (const line of String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').split('\n')) {
     const l = line.replace(/^\s*(?:[-*•]|\d+[.)]|@search|search:|recherche\s*:)\s*/i, '').replace(/^["«“']+|["»”']+$/gu, '').trim();
     // une recherche, pas une réponse : courte, sans lien, sans phrase finie
     if (!l || l.length > 80 || l.split(/\s+/).length > 8 || /```|https?:|www\.|[[\]()]|[.!:]$|^(?:none|aucune?|rien)$/i.test(l)) continue;
     if (!out.some((x) => x.toLowerCase() === l.toLowerCase())) out.push(l);
-    if (out.length >= 3) break;
+    if (out.length >= max) break;
   }
   return out;
 }
 
-// Consigne donnée au modèle pour choisir ses recherches.
-export function planMessages(question) {
+// Consigne donnée au modèle pour choisir ses recherches (3 au plus, davantage en effort « Poussé »).
+export function planMessages(question, max = 3) {
+  const more = max > 3 ? ` For a complex question, split it into its parts (each option, each fact, each person, each figure to check) and write one query per part.` : '';
   return [
-    { role: 'system', content: 'You write web search queries. Reply ONLY with 1 to 3 short keyword queries, one per line, nothing else. One query per distinct subject (person, place, thing). Keep names exactly as written. Use the language of the question.' },
+    { role: 'system', content: `You write web search queries. Reply ONLY with 1 to ${max} short keyword queries, one per line, nothing else. One query per distinct subject (person, place, thing).${more} Keep names exactly as written. Use the language of the question.` },
     { role: 'user', content: clip(question, 600) },
   ];
 }
 
 // L'IA demande une recherche pendant sa réponse : lignes « @search requête », rien d'autre.
-export function searchRequest(text) {
+export function searchRequest(text, max = 3) {
   const t = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   if (!t) return null;
   const qs = [];
@@ -118,13 +119,13 @@ export function searchRequest(text) {
     if (!m) return null;
     qs.push(clip(m[1].replace(/^["«“']+|["»”']+$/gu, ''), 120));
   }
-  return qs.length ? qs.slice(0, 3) : null;
+  return qs.length ? qs.slice(0, max) : null;
 }
 
 // Plusieurs recherches en même temps, mélangées (1er résultat de chaque, puis 2e…), sans doublon,
 // numérotées à partir de `from` (pour continuer la numérotation d'une recherche précédente).
-export async function searchMany(webUrl, queries, { from = 1, seen = new Set(), max = MAX_TOTAL, ...opts } = {}) {
-  const qs = (Array.isArray(queries) ? queries : [queries]).map((q) => String(q || '').trim()).filter(Boolean).slice(0, 3);
+export async function searchMany(webUrl, queries, { from = 1, seen = new Set(), max = MAX_TOTAL, maxQueries = 3, ...opts } = {}) {
+  const qs = (Array.isArray(queries) ? queries : [queries]).map((q) => String(q || '').trim()).filter(Boolean).slice(0, maxQueries);
   if (!qs.length) return [];
   const settled = await Promise.allSettled(qs.map((q) => search(webUrl, q, opts)));
   const aborted = settled.find((r) => r.status === 'rejected' && r.reason?.code === 'aborted');
