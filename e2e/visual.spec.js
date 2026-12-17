@@ -73,6 +73,7 @@ test.describe('captures sans connexion', () => {
     await page.screenshot({ path: `${d}/connexion.png` });
     const l = await layout(page);
     fs.writeFileSync(`${d}/connexion.json`, JSON.stringify(l, null, 1));
+    console.log(`[mise-en-page ${ti.project.name}] connexion ${JSON.stringify(l)}`);
     expect(l.scrollWidth).toBeLessThanOrEqual(l.width + 1);
   });
 });
@@ -132,6 +133,8 @@ test('captures de chaque écran', async ({ page, request }, ti) => {
   await page.keyboard.press('Escape');
 
   fs.writeFileSync(`${d}/mise-en-page.json`, JSON.stringify(report, null, 1));
+  // résumé lisible dans le journal de la CI : ce qui dépasse de l'écran, écran par écran
+  for (const [name, l] of Object.entries(report)) console.log(`[mise-en-page ${pn}] ${name} ${JSON.stringify({ width: l.width, scrollWidth: l.scrollWidth, overflow: l.overflow, zero: l.zero })}`);
   // rien ne doit faire défiler la page sur le côté
   for (const [name, l] of Object.entries(report)) expect(l.scrollWidth, name).toBeLessThanOrEqual(l.width + 1);
 });
