@@ -5,15 +5,18 @@
 // Sur téléphone : la liste, puis la discussion en plein écran avec un bouton retour.
 import { T } from './i18n.js';
 import { h, ico, toast, isMobile } from './ui.js';
-import { api } from './api.js';
+import { api, notes as notesApi, files as filesApi } from './api.js';
 import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
-import { streamChat } from './ai-stream.js';
+import { streamChat, codeBlocks } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
 const ROOT = '';
 const nameOf = (p) => p.split('/').pop();
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
+const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
 const noteTitle = (p) => nameOf(p).replace(/\.md$/i, '');
 
 // ctx : { setView, topbar, setNav, renderRightPanel, go, state, modal, folderPicker, openPath, isOwner }
@@ -47,11 +50,15 @@ function buildPage(ctx) {
   const msgsEl = h('div', { class: 'chat-msgs', role: 'log', 'aria-live': 'polite' });
   const input = h('textarea', { class: 'input chat-input', rows: 1, placeholder: T('Écris ton message…'), 'aria-label': T('Message pour l\'assistant') });
   const send = h('button', { class: 'btn primary chat-send', type: 'button', 'aria-label': T('Envoyer'), title: T('Envoyer (Entrée)') }, ico('arrow-up'));
+  // recherche web (v0.11) : bouton « Web » si un SearXNG est réglé ; le choix est gardé sur l'appareil
+  let webOn = localStorage.getItem('abm-chat-web') === '1';
+  const webBtn = h('button', { class: 'btn ghost small chat-web', type: 'button', hidden: true, 'data-chat-web': '', title: T('Chercher aussi sur le web'), 'aria-pressed': String(webOn) }, ico('globe', 'ic-s'), T('Web'));
+  webBtn.addEventListener('click', () => { webOn = !webOn; localStorage.setItem('abm-chat-web', webOn ? '1' : '0'); webBtn.setAttribute('aria-pressed', String(webOn)); });
   const stop = h('button', { class: 'btn chat-stop', type: 'button', hidden: true, onclick: () => busy?.abort() }, ico('cross', 'ic-s'), T('Arrêter'));
   const main = h('section', { class: 'chat-main', 'aria-label': T('Discussion') },
     h('header', { class: 'chat-head' }, backBtn, titleIn, folderSel, delBtn),
     ctxBar, msgsEl,
-    h('footer', { class: 'chat-foot' }, h('div', { class: 'chat-compose' }, input, send), stop,
+    h('footer', { class: 'chat-foot' }, h('div', { class: 'chat-compose' }, webBtn, input, send), stop,
       h('p', { class: 'chat-hint', text: T('L\'IA peut se tromper : vérifie ce qui compte.') })));
   const blocked = h('div', { class: 'chat-blocked', hidden: true });
   const layout = h('div', { class: 'chat-layout' }, side, main, blocked);
@@ -238,6 +245,10 @@ function buildPage(ctx) {
       }
       el.append(box);
     }
+    if (m.web?.length && m.done !== false) {
+      el.append(h('div', { class: 'ai-sources ai-web' }, h('span', { text: T('Sur le web :') }),
+        ...m.web.map((w) => h('a', { class: 'chip', href: w.url, target: '_blank', rel: 'noopener noreferrer', 'data-web': w.url, title: w.title }, ico('globe', 'ic-s'), hostOf(w.url)))));
+    }
     if (m.done !== false) {
       el.append(h('div', { class: 'chat-msg-tools' },
         h('button', { class: 'icon-btn small', type: 'button', title: T('Copier'), 'aria-label': T('Copier la réponse'), onclick: () => { navigator.clipboard?.writeText(m.content); toast(T('Copié')); } }, ico('copy', 'ic-s'))));
@@ -250,6 +261,37 @@ function buildPage(ctx) {
     const { fragment } = renderMarkdown(m.content || '…', { path: '', resolve: state.resolve || (() => null) });
     body.replaceChildren(fragment);
     revealWords(body, m, m.done === false);
+    if (m.done === false) return;
+    // fichiers proposés par l'IA (```csv file=…) : un bouton les crée dans la base
+    const blocks = codeBlocks(m.content);
+    body.querySelectorAll('pre').forEach((pre, k) => {
+      const blk = blocks[k];
+      if (!blk?.path) return;
+      const target = blk.path;
+      const made = (m.created || []).includes(target);
+      const openBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-ai-open': target, hidden: !made, onclick: () => ctx.openPath(target) }, ico('external-link', 'ic-s'), T('Ouvrir'));
+      const makeBtn = h('button', { class: `btn ${made ? 'ghost' : 'primary'} small`, type: 'button', 'data-ai-create': target, disabled: made }, ico(made ? 'check' : kindIcon(target), 'ic-s'), made ? T('Créé') : T('Créer dans ta base'));
+      makeBtn.onclick = () => createFile(m, target, blk.code, makeBtn);
+      pre.before(h('div', { class: 'ai-file-head', 'data-ai-file': target }, ico(kindIcon(target), 'ic-s'), h('b', { text: target }), h('span', { class: 'ai-file-kind', text: kindName(target) })));
+      pre.after(h('div', { class: 'ai-code-tools' }, makeBtn, openBtn,
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), T('Copier'))));
+    });
+  }
+  async function createFile(m, target, text, btn) {
+    btn.disabled = true;
+    const content = text.endsWith('\n') ? text : `${text}\n`;
+    const isNote = /\.md$/i.test(target);
+    try {
+      let exists = true;
+      try { await (isNote ? notesApi.get(target) : filesApi.get(target)); } catch { exists = false; }
+      if (exists && !confirm(T('« {name} » existe déjà. Le remplacer ?', { name: target }))) { btn.disabled = false; return; }
+      if (isNote) await notesApi.put(target, content); else await filesApi.put(target, content);
+      m.created = [...new Set([...(m.created || []), target])];
+      if (cur.id) await save({ messages: cur.messages.map(({ done, live, ...x }) => x) });
+      ctx.refresh?.();
+      drawMsgs();
+      toast(T('Fichier créé : {name}', { name: target }), { ms: 4000 });
+    } catch (e) { btn.disabled = false; toast(T(e.message), { err: true }); }
   }
   msgsEl.addEventListener('click', (e) => {
     const a = e.target.closest('a.wikilink');
@@ -303,11 +345,12 @@ function buildPage(ctx) {
     const paint = () => { raf = 0; const b = el(); if (b) { fill(b, answer); msgsEl.scrollTop = msgsEl.scrollHeight; } };
     try {
       await streamChat({
-        mode: 'notes', context: cur.context, signal: ctrl.signal,
+        mode: 'notes', context: cur.context, signal: ctrl.signal, web: webOn && !webBtn.hidden,
         messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content })),
         on: {
           meta: (o) => { answer.sources = []; think.step(st.meta(o)); },
-          done: (o) => { answer.sources = o.sources || []; },
+          done: (o) => { answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; },
+          web: (o) => { const s = st.web(o); if (s) think.step(s); },
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); },
         },
@@ -371,6 +414,7 @@ function buildPage(ctx) {
     try { st = await api('GET', '/api/v1/ai'); } catch { st = { chat: false }; }
     if (st.denied) return showBlocked('denied');
     if (!st.chat) return showBlocked('off');
+    webBtn.hidden = !st.web;
     side.hidden = false; main.hidden = false; blocked.hidden = true;
     try { await reload(); } catch (e) { if (e.code === 'ai_denied') return showBlocked('denied'); toast(T(e.message), { err: true }); }
     await open(id);

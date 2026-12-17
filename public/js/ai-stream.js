@@ -6,8 +6,9 @@ import { h } from './ui.js';
 // Envoie la discussion et lit la réponse morceau par morceau.
 // on.meta({ sources, target, folder }), on.delta(text), on.read({ paths, read }) : l'IA a lu des fichiers,
 // le texte reçu jusque-là (la demande de lecture) est à oublier.
-export function streamChat({ mode = 'notes', context = {}, messages, signal, on = {} }) {
-  return streamLines('/api/v1/ai/chat', { mode, context, messages }, { signal, on });
+// on.web({ query } puis { results, error }) : recherche web en cours, puis ses résultats.
+export function streamChat({ mode = 'notes', context = {}, messages, web = false, signal, on = {} }) {
+  return streamLines('/api/v1/ai/chat', { mode, context, messages, web: web || undefined }, { signal, on });
 }
 
 // Éditeur IA : réécrit un passage. on.delta(text) ; renvoie le texte final nettoyé par le serveur.
@@ -42,6 +43,7 @@ async function streamLines(url, body, { signal, on = {} }) {
       if (o.type === 'meta') on.meta?.(o);
       else if (o.type === 'delta') on.delta?.(o.text);
       else if (o.type === 'read') on.read?.(o);
+      else if (o.type === 'web') on.web?.(o);
       else if (o.type === 'done') on.done?.(o);
       else if (o.type === 'error') throw Object.assign(new Error(o.message), { code: o.error, detail: o.detail });
     }

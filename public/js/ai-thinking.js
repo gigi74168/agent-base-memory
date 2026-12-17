@@ -90,6 +90,12 @@ export function stepsFor(mode, { context, target } = {}) {
       if (!paths.length) return T('Cherche un fichier de plus');
       return T('Lit {files}', { files: paths.slice(0, 3).map(name).join(', ') + (paths.length > 3 ? '…' : '') });
     },
+    web(o) {
+      if (o?.query != null && !o.results) return T('Cherche sur le web');
+      if (o?.error) return T('Recherche web indisponible');
+      const n = o?.results?.length || 0;
+      return n === 0 ? T('Rien trouvé sur le web') : n === 1 ? T('Trouve 1 page web') : T('Trouve {n} pages web', { n });
+    },
     write() { return mode === 'code' ? T('Écrit le code') : T('Écrit la réponse'); },
   };
 }

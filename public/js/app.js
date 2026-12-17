@@ -90,7 +90,7 @@ function assistant(extra = {}) {
   openAssistant({ resolve: state.resolve, go, code, exists: (p) => known.has(p), onChanged: () => loadIndex().catch(() => {}), ...extra });
 }
 function chatCtx() {
-  return { setView, topbar, setNav, renderRightPanel, go, state, modal, folderPicker, openPath, isOwner };
+  return { setView, topbar, setNav, renderRightPanel, go, state, modal, folderPicker, openPath, isOwner, refresh: () => loadIndex().catch(() => {}) };
 }
 
 async function route() {

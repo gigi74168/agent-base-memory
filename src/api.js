@@ -6,6 +6,7 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
+import { search as searchWeb, webContext, usedWeb } from './websearch.js';
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
@@ -226,6 +227,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const small = express.json({ limit: '20kb' });
     // une personne invitée n'a l'IA que si le propriétaire le lui permet (réglage par compte)
     const aiOk = (req) => auth.aiAllowed(req.principal.user);
+    const langOf = (req) => String(req.get('Accept-Language') || 'fr').slice(0, 2).toLowerCase();
     const needAi = (req, _res, next) => (aiOk(req) ? next() : next(new HttpError(403, 'ai_denied', 'Le propriétaire ne t\'a pas donné accès à l\'IA.')));
     // les personnes invitées voient seulement si c'est prêt (pas l'adresse du fournisseur)
     r.get('/code-ai', session, (req, res) => {
@@ -237,6 +239,14 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.put('/code-ai', owner, small, ah(async (req, res) => res.json(await codeAI.update(req.body || {}))));
     r.post('/code-ai/models', owner, small, ah(async (req, res) => res.json(await codeAI.models(req.body || {}))));
     r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
+    // essaie le SearXNG (adresse du formulaire ou celle enregistrée)
+    r.post('/code-ai/web-test', owner, small, ah(async (req, res) => {
+      const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
+      if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
+      const t0 = Date.now();
+      const results = await searchWeb(url, 'Wikipedia', { lang: langOf(req) });
+      res.json({ ok: true, count: results.length, first: results[0]?.title || '', ms: Date.now() - t0 });
+    }));
     r.post('/code-ai/complete', session, needAi, express.json({ limit: '1mb' }), ah(async (req, res) => {
       // si l'éditeur annule (tu continues de taper), on annule aussi la demande au fournisseur
       const ctrl = new AbortController();
@@ -250,7 +260,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.get('/ai', session, (req, res) => {
       const st = codeAI.status();
       if (!aiOk(req)) return res.json({ chat: false, complete: false, denied: true });
-      res.json({ chat: st.chatReady, complete: st.ready, model: st.chatModel || st.model, provider: st.provider });
+      res.json({ chat: st.chatReady, complete: st.ready, web: st.webReady, model: st.chatModel || st.model, provider: st.provider });
     });
     // Réponse en flux : une ligne JSON par morceau ({ type: 'meta' | 'delta' | 'done' | 'error' }).
     r.post('/ai/chat', session, needAi, express.json({ limit: '2mb' }), ah(async (req, res) => {
@@ -265,6 +275,19 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
       send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: codeAI.status().chatModel || codeAI.status().model });
       try {
+        // Recherche web (si demandée et un SearXNG est réglé) : les résultats vont dans le message système.
+        let web = [];
+        if (b.web && mode === 'notes' && codeAI.status().webReady) {
+          const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
+          send({ type: 'web', query: String(q).slice(0, 200) });
+          let failed = '';
+          try { web = await searchWeb(codeAI.settings.webUrl, q, { signal: ctrl.signal, lang: langOf(req) }); } catch (e) {
+            if (e.code === 'aborted') throw e;
+            failed = e.message; // la réponse continue sans le web
+          }
+          send({ type: 'web', results: web, error: failed || undefined });
+          conv.messages[0] = { ...conv.messages[0], content: conv.messages[0].content + (failed ? '\n\nWeb search failed: say so briefly, then answer without it.' : webContext(web)) };
+        }
         // L'IA peut demander à lire des fichiers (« @read chemin ») : on les lui donne, jusqu'à 3 fois.
         const msgs = [...conv.messages];
         let out;
@@ -281,7 +304,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
-        send({ type: 'done', ms: out.ms, model: out.model, sources: used });
+        send({ type: 'done', ms: out.ms, model: out.model, sources: used, web: usedWeb(text, web) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }
