@@ -1,11 +1,12 @@
 // Agent Base Memory : interface web (sans framework).
-import { T, LANG } from './i18n.js';
+import { T, LANG, LOCALE } from './i18n.js';
 import { renderOnboarding, onboardingPending, langPicker, templatePicker, applyTemplate, remotePanel } from './onboarding.js';
 import { startTour } from './tour.js';
-import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as foldersApi } from './api.js';
+import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as foldersApi, trash as trashApi } from './api.js';
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 import { shareModal, sharesSection } from './shares-ui.js';
+import { folderPicker } from './folder-picker.js';
 
 // ---------- petits outils ----------
 import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
@@ -81,6 +82,7 @@ async function route() {
   if (p === '/graph') return showGraph();
   if (p === '/search') return showSearch(new URLSearchParams(location.search));
   if (p === '/settings' || p.startsWith('/settings/')) return showSettings(p.slice(10));
+  if (p === '/trash') return showTrash();
   return showHome();
 }
 
@@ -160,7 +162,8 @@ async function startApp() {
       iconBtn('grid', T('Ouvrir l’explorateur de fichiers'), () => { closeDrawers(); go('/browse'); }, { class: 'icon-btn', 'data-open-explorer': '' }),
       iconBtn('gears', T('Réglages'), () => { closeDrawers(); go('/settings'); }, { class: 'icon-btn only-mobile' }),
       iconBtn('cross', T('Fermer'), () => closeDrawers(), { class: 'icon-btn only-mobile' })),
-    h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })));
+    h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })),
+    h('div', { class: 'side-foot' }, h('button', { class: 'side-trash', type: 'button', 'data-nav': 'trash', onclick: () => { closeDrawers(); go('/trash'); } }, ico('trash', 'ic-s'), h('span', { text: T('Corbeille') }))));
   const right = h('aside', { class: 'sidebar right', 'aria-label': T('Liens') },
     h('div', { class: 'side-head' }, h('h2', { text: T('Liens') }), iconBtn('cross', T('Fermer le panneau'), () => (els.app.classList.contains('right-open') ? closeDrawers() : toggleRight()))),
     h('div', { class: 'side-body', id: 'right-body' }));
@@ -173,6 +176,7 @@ async function startApp() {
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
     h('div', { class: 'spacer' }),
+    iconBtn('trash', T('Corbeille'), () => go('/trash'), { 'data-nav': 'trash' }),
     iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
     iconBtn('gears', T('Réglages'), () => go('/settings'), { 'data-nav': 'settings', 'data-tour': 'settings' }));
   // Téléphone : l'accueil est toujours à un toucher ; les réglages sont en haut à droite de l'accueil et dans le tiroir des fichiers.
@@ -898,22 +902,27 @@ function modal(title, build, { cls = '' } = {}) {
   setTimeout(() => box.querySelector('input:not([type=hidden]), button.primary, button')?.focus(), 30);
   return close;
 }
-function formModal(title, fields, submitLabel, onSubmit, { danger = false } = {}) {
+function formModal(title, fields, submitLabel, onSubmit, { danger = false, cls = '' } = {}) {
   modal(title, (close) => {
     const err = errBox();
-    const inputs = fields.map((f) => h('input', { class: 'input', id: `f-${f.name}`, name: f.name, value: f.value || '', placeholder: f.placeholder || '', list: f.list || null, autocomplete: 'off', autocapitalize: 'off' }));
+    // type 'folder' : un vrai sélecteur de dossier (arborescence), sinon un champ texte
+    const inputs = fields.map((f) => (f.type === 'folder'
+      ? folderPicker({ folders: state.folders, value: f.value || '', label: f.label })
+      : h('input', { class: 'input', id: `f-${f.name}`, name: f.name, value: f.value || '', placeholder: f.placeholder || '', list: f.list || null, autocomplete: 'off', autocapitalize: 'off' })));
+    const valueOf = (x) => (typeof x.value === 'function' ? x.value() : x.value.trim());
     const btn = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, type: 'submit' }, submitLabel);
     const form = h('form', {},
       err,
-      fields.map((f, i) => h('div', { class: 'field' }, f.label ? h('label', { for: `f-${f.name}`, text: f.label }) : null, inputs[i])),
+      fields.map((f, i) => h('div', { class: `field${f.type === 'folder' ? ' field-folder' : ''}` }, f.label ? h('label', { for: f.type === 'folder' ? null : `f-${f.name}`, text: f.label }) : null, inputs[i].el || inputs[i])),
       fields.find((f) => f.list) ? h('datalist', { id: 'dl-folders' }, state.folders.map((x) => h('option', { value: x }))) : null,
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')), btn));
+    form.addEventListener('pick', () => form.requestSubmit());
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); btn.disabled = true;
-      try { await onSubmit(Object.fromEntries(fields.map((f, i) => [f.name, inputs[i].value.trim()]))); close(); } catch (ex) { showErr(err, ex); } finally { btn.disabled = false; }
+      try { await onSubmit(Object.fromEntries(fields.map((f, i) => [f.name, valueOf(inputs[i])]))); close(); } catch (ex) { showErr(err, ex); } finally { btn.disabled = false; }
     });
     return form;
-  });
+  }, { cls: fields.some((f) => f.type === 'folder') ? `modal-picker ${cls}`.trim() : cls });
 }
 
 function currentFolder() {
@@ -923,17 +932,22 @@ function currentFolder() {
 function newNoteModal(folder = null) {
   formModal(T('Nouvelle note'), [
     { name: 'title', label: T('Titre'), placeholder: T('Ma nouvelle note') },
-    { name: 'folder', label: T('Dossier (vide = racine)'), value: folder ?? currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
+    { name: 'folder', type: 'folder', label: T('Où la ranger ?'), value: folder ?? currentFolder() },
   ], T('Créer'), async ({ title, folder: f }) => {
     if (!title) throw new Error(T('Donne un titre à la note.'));
     await createNote(f ? `${f.replace(/\/+$/, '')}/${title}` : title, { title, edit: true });
   });
 }
-function newFolderModal() {
-  formModal(T('Nouveau dossier'), [{ name: 'folder', label: T('Nom du dossier'), placeholder: 'projets/2027' }], T('Créer'), async ({ folder }) => {
-    if (!folder) throw new Error(T('Donne un nom au dossier.'));
-    // un dossier vide n'a pas d'existence dans les notes : on y crée une première note
-    await createNote(`${folder.replace(/\/+$/, '')}/${T('Sans titre')}`, { title: T('Sans titre'), edit: true });
+function newFolderModal(parent = null) {
+  formModal(T('Nouveau dossier'), [
+    { name: 'name', label: T('Nom du dossier'), placeholder: '2027' },
+    { name: 'parent', type: 'folder', label: T('Dans quel dossier ?'), value: parent ?? currentFolder() },
+  ], T('Créer'), async ({ name, parent: dir }) => {
+    if (!name) throw new Error(T('Donne un nom au dossier.'));
+    const r = await foldersApi.create(joinPath(dir, name.replace(/^\/+|\/+$/g, '')));
+    await loadIndex();
+    go(browseUrl(r.path));
+    toast(T('Dossier créé'));
   });
 }
 async function createNote(path, { title = null, edit = true } = {}) {
@@ -956,16 +970,16 @@ function moveNoteModal(path) {
 }
 function deleteNoteModal(path) {
   modal(T('Supprimer cette note ?'), (close) => [
-    h('p', { text: T('« {name} » sera supprimée. Si l\'historique Git est activé, tu peux encore la récupérer depuis le dossier.', { name: stripMd(path) }) }),
+    h('p', { text: T('« {name} » ira dans la corbeille. Tu pourras la restaurer pendant {n} jours.', { name: stripMd(path), n: state.trashDays || 30 }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
         try {
-          await notesApi.remove(path);
+          const r = await notesApi.remove(path);
           const here = state.current?.path === path;
           if (here) state.current = null;
           await loadIndex(); close();
           if (here) go('/');
-          toast(T('Note supprimée'));
+          undoToast(T('Note mise à la corbeille'), r);
         } catch (e) { toast(T(e.message), { err: true }); }
       } }, ico('trash'), T('Supprimer'))),
   ]);
@@ -1082,14 +1096,14 @@ function moveFileModal(path) {
 }
 function deleteFileModal(path) {
   modal(T('Supprimer ce fichier ?'), (close) => [
-    h('p', { text: T('« {path} » sera supprimé. Si l\'historique Git est activé, tu peux encore le récupérer depuis le dossier.', { path }) }),
+    h('p', { text: T('« {path} » ira dans la corbeille. Tu pourras le restaurer pendant {n} jours.', { path, n: state.trashDays || 30 }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
         try {
           if (state.file?.path === path) { state.file.view?.saver?.schedule.cancel(); if (state.file.view?.saver) state.file.view.saver.dirty = false; }
-          await filesApi.remove(path); await loadIndex(); close();
+          const r = await filesApi.remove(path); await loadIndex(); close();
           if (state.file?.path === path) go('/');
-          toast(T('Fichier supprimé'));
+          undoToast(T('Fichier mis à la corbeille'), r);
         } catch (e) { toast(T(e.message), { err: true }); }
       } }, ico('trash'), T('Supprimer'))),
   ]);
@@ -1193,12 +1207,12 @@ function newMenu(anchor) {
 }
 function newFileModal(kind, folder = null) {
   const isCode = kind === 'code';
-  formModal(`Nouveau : ${KINDS[kind].label.toLowerCase()}`, [
+  formModal(T('Nouveau : {kind}', { kind: KINDS[kind].label.toLowerCase() }), [
     { name: 'title', label: isCode ? T('Nom du fichier (avec l\'extension)') : T('Titre'), placeholder: isCode ? 'script.py' : `Mon ${kind === 'sheet' ? 'tableau' : kind === 'slides' ? 'diaporama' : 'document'}` },
-    { name: 'folder', label: T('Dossier (vide = racine)'), value: folder ?? currentFolder(), list: 'dl-folders', placeholder: T('projets/idées') },
+    { name: 'folder', type: 'folder', label: T('Où le ranger ?'), value: folder ?? currentFolder() },
   ], T('Créer'), async ({ title, folder }) => {
     if (!title) throw new Error(T('Donne un nom.'));
-    if (/[\\/]/.test(title)) throw new Error(T('Le nom ne doit pas contenir de / (utilise le champ Dossier).'));
+    if (/[\\/]/.test(title)) throw new Error(T('Le nom ne doit pas contenir de / (choisis le dossier en dessous).'));
     const { newDocumentHtml } = await import('./editors/doc.js');
     const { newSlidesMd } = await import('./editors/slides.js');
     let name = title, content = '';
@@ -1345,14 +1359,26 @@ function newFolderHere(dir) {
   });
 }
 function deleteFolderModal(dir) {
-  if (!folderIsEmpty(dir)) { toast(T('Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.'), { err: true, ms: 4000 }); return; }
+  const empty = folderIsEmpty(dir);
+  const n = state.notes.filter((x) => x.path.startsWith(`${dir}/`)).length + state.files.filter((x) => x.path.startsWith(`${dir}/`)).length;
   modal(T('Supprimer ce dossier ?'), (close) => [
-    h('p', { text: T('Le dossier vide « {name} » sera supprimé.', { name: dir }) }),
+    h('p', { text: empty ? T('Le dossier vide « {name} » sera supprimé.', { name: dir }) : T('Le dossier « {name} » et ses {n} éléments iront dans la corbeille. Tu pourras tout restaurer pendant {d} jours.', { name: dir, n, d: state.trashDays || 30 }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
-        try { await foldersApi.remove(dir); await loadIndex(); close(); if (state.route === 'explorer' && (exp.dir === dir || exp.dir.startsWith(`${dir}/`))) go(browseUrl(parentOf(dir))); toast(T('Dossier supprimé')); } catch (e) { toast(T(e.message), { err: true }); }
+        try {
+          const r = await foldersApi.remove(dir, { all: !empty }); await loadIndex(); close();
+          if (state.route === 'explorer' && (exp.dir === dir || exp.dir.startsWith(`${dir}/`))) go(browseUrl(parentOf(dir)));
+          if (r.trashId) undoToast(T('Dossier mis à la corbeille'), r); else toast(T('Dossier supprimé'));
+        } catch (e) { toast(T(e.message), { err: true }); }
       } }, ico('trash'), T('Supprimer'))),
   ]);
+}
+// Après une suppression : « Annuler » remet l'élément à sa place depuis la corbeille.
+function undoToast(text, r) {
+  if (!r?.trashId) return toast(text);
+  toast(text, { action: { label: T('Annuler'), run: async () => {
+    try { const b = await trashApi.restore(r.trashId); await loadIndex(); toast(b.renamed ? T('Restauré sous « {path} »', { path: b.path }) : T('Restauré')); } catch (e) { toast(T(e.message), { err: true }); }
+  } } });
 }
 function itemIcon(it, big) {
   if (it.kind === 'image' && big) return h('img', { class: 'exp-thumb', src: `/files/${enc(it.path)}`, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
@@ -1549,21 +1575,20 @@ function deleteSelection() {
     return /\.md$/i.test(p) ? deleteNoteModal(p) : deleteFileModal(p);
   }
   modal(T('Supprimer {n} éléments ?', { n: paths.length }), (close) => [
-    h('p', { text: T('Ils seront supprimés. Si l\'historique Git est activé, tu peux encore les récupérer depuis le dossier.') }),
+    h('p', { text: T('Ils iront dans la corbeille. Tu pourras les restaurer pendant {n} jours.', { n: state.trashDays || 30 }) }),
     h('ul', { class: 'exp-del-list' }, paths.slice(0, 8).map((p) => h('li', { text: p.split('/').pop() })), paths.length > 8 ? h('li', { text: '…' }) : null),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
       h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
         let ok = 0;
         for (const p of paths) {
           try {
-            if (state.folders.includes(p)) { if (!folderIsEmpty(p)) continue; await foldersApi.remove(p); }
+            if (state.folders.includes(p)) await foldersApi.remove(p, { all: !folderIsEmpty(p) });
             else if (/\.md$/i.test(p)) await notesApi.remove(p); else await filesApi.remove(p);
             ok++;
           } catch (e) { toast(`${p.split('/').pop()} : ${T(e.message)}`, { err: true, ms: 5000 }); }
         }
         exp.sel.clear(); close(); await loadIndex();
-        toast(T('Éléments supprimés : {n}', { n: ok }));
-        if (ok < paths.length) toast(T('Les dossiers qui ne sont pas vides ont été gardés.'), { ms: 4000 });
+        toast(T('Éléments mis à la corbeille : {n}', { n: ok }), { action: { label: T('Voir la corbeille'), run: () => go('/trash') } });
       } }, ico('trash'), T('Supprimer'))),
   ]);
 }
@@ -1872,6 +1897,133 @@ async function loadGraphData(first = false) {
     ...tops.map((t) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, h('i', { style: { width: '8px', height: '8px', borderRadius: '50%', background: folderColor(t), display: 'inline-block' } }), t || T('racine'))));
 }
 
+// ---------- corbeille ----------
+// Ce qui est supprimé (par toi, un agent ou une personne avec un lien de partage) reste ici trashDays jours.
+async function showTrash() {
+  state.route = 'trash'; setNav('trash');
+  renderRightPanel();
+  document.title = `${T('Corbeille')} · ${T('Mémoire')}`;
+  const list = h('div', { class: 'trash-list', 'aria-live': 'polite' }, h('p', { class: 'empty', text: T('Chargement…') }));
+  const emptyBtn = h('button', { class: 'btn ghost small danger-text', type: 'button', disabled: true, onclick: () => emptyTrashModal() }, ico('trash', 'ic-s'), T('Vider la corbeille'));
+  const intro = h('p', { class: 'settings-desc trash-intro' });
+  setView(topbar(h('div', { class: 'crumbs' }, ico('trash', 'ic-s'), h('b', { text: T('Corbeille') }))),
+    h('div', { class: 'view' }, h('section', { class: 'doc trash', 'aria-labelledby': 'trash-title' },
+      h('div', { class: 'trash-head' }, h('h1', { id: 'trash-title', text: T('Corbeille') }), emptyBtn), intro, list)));
+  const who = (a) => (a === 'web' ? T('toi') : a);
+  const draw = async () => {
+    let r;
+    try { r = await trashApi.list(); } catch (e) { list.replaceChildren(h('p', { class: 'empty', text: T(e.message) })); return; }
+    state.trashDays = r.days;
+    intro.textContent = T('Ce que tu supprimes reste ici {n} jours, puis disparaît tout seul. Les agents peuvent aussi restaurer ce qu\'ils ont supprimé.', { n: r.days });
+    emptyBtn.disabled = !r.items.length;
+    if (!r.items.length) {
+      list.replaceChildren(h('div', { class: 'trash-empty' }, h('span', { class: 'trash-empty-ico' }, ico('trash')), h('p', { text: T('La corbeille est vide.') })));
+      return;
+    }
+    list.replaceChildren(...r.items.map((it, i) => {
+      const folder = it.path.includes('/') ? it.path.slice(0, it.path.lastIndexOf('/')) : T('racine');
+      const name = it.type === 'folder' ? it.name : it.name.replace(/\.md$/i, '');
+      const left = Math.max(0, Math.ceil((Date.parse(it.deletedAt) + r.days * 86400000 - Date.now()) / 86400000));
+      const row = h('div', { class: 'trash-row', 'data-trash-id': it.id, style: { '--i': String(Math.min(i, 12)) } },
+        h('span', { class: `exp-ico k-${it.kind}` }, ico(it.type === 'folder' ? 'folder' : (KINDS[it.kind]?.icon || 'paper'))),
+        h('div', { class: 'trash-meta' },
+          h('b', { text: name }),
+          h('small', { text: [T('dans {folder}', { folder }), it.type === 'folder' ? T('{n} éléments', { n: it.count }) : fmtSize(it.size || 0)].join(' · ') }),
+          h('small', { text: T('Supprimé {date} par {who} · encore {n} j', { date: fmtDate(it.deletedAt), who: who(it.author), n: left }) })),
+        h('div', { class: 'trash-acts' },
+          h('button', { class: 'btn small trash-restore', type: 'button', title: T('Restaurer'), 'aria-label': T('Restaurer'), onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            try {
+              const b = await trashApi.restore(it.id);
+              row.classList.add('leaving'); await loadIndex();
+              toast(b.renamed ? T('Restauré sous « {path} »', { path: b.path }) : T('Restauré'), { action: { label: T('Ouvrir'), run: () => go(b.type === 'folder' ? browseUrl(b.path) : (/\.md$/i.test(b.path) ? noteUrl(b.path) : `/file/${enc(b.path)}`)) } });
+              setTimeout(draw, 260);
+            } catch (err) { e.currentTarget.disabled = false; toast(T(err.message), { err: true }); }
+          } }, ico('archive', 'ic-s'), h('span', { text: T('Restaurer') })),
+          iconBtn('cross', T('Supprimer pour de bon'), () => modal(T('Supprimer pour de bon ?'), (close) => [
+            h('p', { text: T('« {name} » sera effacé définitivement. Impossible de revenir en arrière.', { name }) }),
+            h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+              h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+                try { await trashApi.remove(it.id); close(); row.classList.add('leaving'); setTimeout(draw, 260); toast(T('Supprimé pour de bon')); } catch (err) { toast(T(err.message), { err: true }); }
+              } }, ico('trash'), T('Supprimer'))),
+          ]), { class: 'icon-btn trash-del' })));
+      return row;
+    }));
+  };
+  const emptyTrashModal = () => modal(T('Vider la corbeille ?'), (close) => [
+    h('p', { text: T('Tout ce qui est dans la corbeille sera effacé définitivement.') }),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+        try { const r = await trashApi.empty(); close(); toast(T('Corbeille vidée : {n} élément(s)', { n: r.removed })); draw(); } catch (err) { toast(T(err.message), { err: true }); }
+      } }, ico('trash'), T('Vider'))),
+  ]);
+  state.onIndex = () => { if (state.route === 'trash') draw(); };
+  await draw();
+}
+
+// ---------- réglages : stats d'utilisation ----------
+function statsSection() {
+  const note = (text) => h('p', { class: 'empty', style: { padding: 0 }, text });
+  let days = LS.get('abm-stats-days', 7);
+  const fmtN = (n) => new Intl.NumberFormat(LOCALE).format(n || 0);
+  const cols = h('div', { class: 'settings-stats stats-cols', 'aria-live': 'polite' });
+  const chart = h('div', { class: 'stats-chart', role: 'img' });
+  const agentsBox = h('div', { class: 'stats-agents' }, h('p', { class: 'empty', text: T('Chargement…') }));
+  const periods = [7, 30, 90].map((d) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-days': String(d), onclick: () => { days = d; LS.set('abm-stats-days', d); sync(); load(); } }, T('{n} jours', { n: d })));
+  const sync = () => periods.forEach((b) => { const on = Number(b.dataset.days) === days; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  sync();
+  const reset = h('button', { class: 'btn ghost small danger-text', type: 'button', onclick: () => modal(T('Remettre les stats à zéro ?'), (close) => [
+    h('p', { text: T('Tous les compteurs repartent de zéro, pour tous les agents.') }),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
+      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => { await api('DELETE', '/api/v1/stats'); close(); load(); toast(T('Stats remises à zéro')); } }, T('Remettre à zéro'))),
+  ]) }, T('Remettre à zéro'));
+  const shortDay = (k) => new Date(`${k}T12:00:00`).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+  const bars = (vals, labels, cls) => {
+    const max = Math.max(1, ...vals);
+    return vals.map((v, i) => h('span', { class: cls, style: { '--h': `${Math.round((v / max) * 100)}%`, '--i': String(i) }, title: `${labels[i]} : ${fmtN(v)}` }, cls === 'bar' ? h('i', {}) : null));
+  };
+  let first = true;
+  const load = async () => {
+    let st;
+    try { st = await api('GET', `/api/v1/stats?days=${days}`); } catch (e) { agentsBox.replaceChildren(h('p', { class: 'empty', text: T(e.message) })); return; }
+    const agents = st.agents.filter((a) => !a.web);
+    const web = st.agents.find((a) => a.web);
+    const errors = agents.reduce((n, a) => n + a.errors, 0);
+    const totalAgents = agents.reduce((n, a) => n + a.total, 0);
+    cols.replaceChildren(...[[totalAgents, T('requêtes des agents')], [agents.length, T('agents actifs')], [errors, T('erreurs')]].map(([n, l]) => h('div', {}, h('b', { class: 'count', text: fmtN(n) }), h('small', { text: l }))));
+    const labels = st.days.map((d) => shortDay(d.day));
+    const perDay = st.days.map((_, i) => agents.reduce((n, a) => n + a.perDay[i], 0));
+    chart.setAttribute('aria-label', T('Requêtes des agents par jour'));
+    chart.classList.toggle('dense', days > 30);
+    chart.replaceChildren(h('div', { class: 'stats-bars' }, ...bars(perDay, labels, 'bar')),
+      h('div', { class: 'stats-axis' }, h('span', { text: labels[0] }), h('span', { text: labels.at(-1) })));
+    const row = (a, label, sub) => h('div', { class: `stats-agent${a.web ? ' web' : ''}` },
+      h('div', { class: 'stats-agent-head' },
+        h('span', { class: 'stats-avatar', text: a.web ? '' : (a.name.trim()[0] || '?').toUpperCase() }, a.web ? ico('user', 'ic-s') : null),
+        h('div', { class: 'stats-agent-name' }, h('b', { text: label }), h('small', { text: sub })),
+        h('b', { class: 'stats-agent-total', text: fmtN(a.total) })),
+      h('div', { class: 'stats-spark', 'aria-hidden': 'true' }, ...bars(a.perDay, labels, 'tick')),
+      h('div', { class: 'stats-chips' },
+        a.api ? h('span', { class: 'badge', text: `API ${fmtN(a.api)}` }) : null,
+        a.mcp ? h('span', { class: 'badge', text: `MCP ${fmtN(a.mcp)}` }) : null,
+        a.errors ? h('span', { class: 'badge err', text: T('{n} erreur(s)', { n: fmtN(a.errors) }) }) : null,
+        ...a.top.slice(0, 4).map(([k, n]) => h('span', { class: 'stats-act', text: `${k} · ${fmtN(n)}` }))));
+    const rows = agents.map((a) => row(a, a.name, a.last ? T('Dernière requête {date}', { date: fmtDate(a.last) }) : ''));
+    if (web) rows.push(row(web, T('Toi, depuis l\'appli'), T('Les pages et actions de l\'appli comptent aussi comme des requêtes')));
+    agentsBox.classList.toggle('first', first); first = false;
+    agentsBox.replaceChildren(...(rows.length ? rows : [h('p', { class: 'empty', text: T('Aucune requête sur cette période. Dès qu\'un agent utilise l\'API ou le MCP, il apparaît ici.') })]));
+  };
+  load();
+  // rafraîchi toutes les 15 s tant que la rubrique est affichée
+  const timer = setInterval(() => { if (!document.contains(agentsBox)) return clearInterval(timer); if (!document.hidden) load(); }, 15000);
+  return [
+    h('div', { class: 'field' }, h('label', { text: T('Période') }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': T('Période') }, periods)),
+    cols, chart,
+    h('h2', { text: T('Par agent') }),
+    note(T('Chaque agent est reconnu par le nom de son jeton API ou de sa connexion MCP. Le contenu des requêtes n\'est jamais gardé.')),
+    agentsBox, reset];
+}
+
 // ---------- réglages ----------
 function themeGrid() {
   const themes = h('div', { class: 'themes' }, THEMES.map((t) => {
@@ -1892,6 +2044,7 @@ const SETTINGS = [
   { id: 'memoire', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base') },
   { id: 'internet', icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare') },
   { id: 'agents', icon: 'sparkles', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran') },
+  { id: 'stats', icon: 'bolt', title: () => T('Stats'), desc: () => T('Requêtes API et MCP de chaque agent') },
   { id: 'partages', icon: 'users', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes') },
   { id: 'securite', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés') },
   { id: 'apropos', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide') },
@@ -1953,8 +2106,12 @@ function settingsSection(id) {
         b.disabled = true;
         try { await applyTemplate(tplPicker.value()); await loadIndex(); renderTree(); } catch (ex) { toast(T(ex.message), { err: true }); } finally { b.disabled = false; }
       } }, ico('folder'), T('Ajouter cette structure')),
-      note(T('Tes notes sont de simples fichiers .md dans ton dossier de données : tu peux les sauvegarder ou les ouvrir avec n\'importe quel éditeur.'))];
+      note(T('Tes notes sont de simples fichiers .md dans ton dossier de données : tu peux les sauvegarder ou les ouvrir avec n\'importe quel éditeur.')),
+      h('h2', { text: T('Corbeille') }),
+      note(T('Ce que tu supprimes reste {n} jours dans la corbeille avant de disparaître.', { n: state.trashDays || 30 })),
+      h('button', { class: 'btn', type: 'button', onclick: () => go('/trash') }, ico('trash'), T('Ouvrir la corbeille'))];
   }
+  if (id === 'stats') return statsSection();
   if (id === 'internet') return [h('h2', { text: T('Accès depuis Internet (Cloudflare)') }), remotePanel()];
   if (id === 'agents') {
     const tokensBox = h('div', {});
@@ -2094,7 +2251,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }
   else if (k === 's' && state.file?.view?.saver) { e.preventDefault(); state.file.view.saver.save(); }
   else if (k === 'g') { e.preventDefault(); go('/graph'); }
-  else if (k === 'b' && !document.activeElement?.classList.contains('editor') && !document.activeElement?.closest?.('.file-editor, .slides-editor')) { e.preventDefault(); toggleLeft(); }
+  else if (k === 'b' && !document.activeElement?.classList.contains('editor') && !document.activeElement?.closest?.('.file-editor, .slides-editor, .docx-app')) { e.preventDefault(); toggleLeft(); }
   else if (k === 's') e.preventDefault();
 });
 

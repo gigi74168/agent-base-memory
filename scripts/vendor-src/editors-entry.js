@@ -19,4 +19,4 @@ export { shell } from '@codemirror/legacy-modes/mode/shell';
 export { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile';
 export { toml } from '@codemirror/legacy-modes/mode/toml';
 export { properties } from '@codemirror/legacy-modes/mode/properties';
-export { unzipSync, strFromU8 } from 'fflate';
+export { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';

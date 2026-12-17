@@ -101,17 +101,16 @@ test('code : coloration et enregistrement', async ({ page, request }) => {
   expect((await getFile(request, p)).content).toContain('print(bonjour())');
 });
 
-test('Word, Excel et PowerPoint : aperçu puis copie modifiable', async ({ page, request }) => {
+test('Word, Excel et PowerPoint : Word ouvert tel quel, Excel et PowerPoint en aperçu puis copie modifiable', async ({ page, request }) => {
   const id = uid();
   expect((await upload(request, `office/Rapport ${id}.docx`, docx([['Heading1', 'Rapport de stage'], [null, 'Un paragraphe du rapport.']]))).ok()).toBeTruthy();
   expect((await upload(request, `office/Budget ${id}.xlsx`, xlsx([['Poste', 'Montant'], ['Loyer', 500], ['Courses', 250.5]]))).ok()).toBeTruthy();
   expect((await upload(request, `office/Oral ${id}.pptx`, pptx([{ title: 'Mon oral', bullets: [] }, { title: 'Réseau', bullets: ['VLAN 17', 'Grafana'] }]))).ok()).toBeTruthy();
 
+  // Word s'ouvre directement dans son lecteur-éditeur (plus de copie)
   await page.goto(`/file/${encodeURI(`office/Rapport ${id}.docx`)}`);
-  await expect(page.locator('.doc-preview h1')).toHaveText('Rapport de stage');
-  await page.getByRole('button', { name: 'Modifier une copie' }).click();
-  await expect(page).toHaveURL(/Rapport%20.*\.html$/);
-  await expect(page.locator('.doc-page')).toContainText('Un paragraphe du rapport.');
+  await expect(page.locator('.dx-page .dx-p').first()).toHaveText('Rapport de stage');
+  await expect(page.locator('.dx-page')).toContainText('Un paragraphe du rapport.');
 
   await page.goto(`/file/${encodeURI(`office/Budget ${id}.xlsx`)}`);
   await expect(page.locator('.grid td', { hasText: 'Courses' })).toBeVisible();
@@ -136,7 +135,7 @@ test('menu Nouveau : créer un tableur depuis l\'interface', async ({ page, requ
   else await page.locator('.ribbon').getByRole('button', { name: /Nouveau/ }).click();
   await page.locator('.pop-item', { hasText: 'Tableur' }).click();
   await page.locator('#f-title').fill(name);
-  await page.locator('#f-folder').fill('');
+  await page.locator('.folder-picker .fp-row.root').click();
   await page.getByRole('button', { name: 'Créer' }).click();
   await expect(page).toHaveURL(new RegExp(`${encodeURIComponent(name)}\\.csv$`));
   await expect(page.locator('td[data-r="0"][data-c="0"]')).toHaveText('Colonne A');

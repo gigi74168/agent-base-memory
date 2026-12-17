@@ -31,12 +31,16 @@ export function sheetEditor(mount, { path, content, onChange }) {
   const table = h('table', { class: 'grid editable', role: 'grid', 'aria-label': T('Tableur') });
   const scroll = h('div', { class: 'grid-scroll', tabindex: '0' }, table);
   const cellInput = h('input', { class: 'cell-input hidden', 'aria-label': T('Modifier la cellule'), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done' });
-  scroll.append(cellInput);
+  // cadre de sélection qui glisse d'une cellule à l'autre
+  const selBox = h('div', { class: 'sel-box', 'aria-hidden': 'true' });
+  scroll.append(cellInput, selBox);
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let flash = null; // cellules à faire « clignoter » au prochain rendu : { cells: [[r,c]], rows: [r], cols: [c] }
 
   const dims = () => ({ rows: Math.min(MAX_ROWS, Math.max(sheet.height + 20, isMobile() ? 30 : 50)), cols: Math.max(sheet.width + 4, isMobile() ? 6 : 12) });
   const rangeBox = () => ({ r1: Math.min(sel.r, anchor.r), r2: Math.max(sel.r, anchor.r), c1: Math.min(sel.c, anchor.c), c2: Math.max(sel.c, anchor.c) });
   const snapshot = () => { undo.push(JSON.stringify(sheet.rows)); if (undo.length > 100) undo.shift(); redo.length = 0; };
-  const commitChange = () => { sheet.invalidate(); render(); onChange(toCSV(sheet.rows, delimiter, { bom })); };
+  const commitChange = (fx = null) => { flash = fx; sheet.invalidate(); render(); onChange(toCSV(sheet.rows, delimiter, { bom })); };
   const setCell = (r, c, v) => sheet.setRaw(r, c, v);
 
   function render() {
@@ -58,11 +62,33 @@ export function sheetEditor(mount, { path, content, onChange }) {
       })));
     table.replaceChildren(h('thead', {}, head), h('tbody', {}, body));
     if (sheet.height > MAX_ROWS) table.append(h('caption', { text: T('Seules les {n} premières lignes sont affichées ({total} au total). Le fichier reste complet.', { n: MAX_ROWS, total: sheet.height }) }));
-    paintSel();
+    paintSel({ instant: true });
+    if (flash) { playFlash(flash); flash = null; }
+  }
+  // petites animations après un changement : cellule modifiée, ligne ou colonne ajoutée
+  function playFlash({ cells = [], rows = [], cols = [] }) {
+    if (calm()) return;
+    for (const [r, c] of cells) { const el = cellEl(r, c); if (el) { el.classList.remove('just-set'); void el.offsetWidth; el.classList.add('just-set'); } }
+    for (const r of rows) table.querySelectorAll(`[data-r="${r}"]`).forEach((el) => el.classList.add('born-row'));
+    for (const c of cols) table.querySelectorAll(`[data-c="${c}"]`).forEach((el) => el.classList.add('born-col'));
+    setTimeout(() => table.querySelectorAll('.just-set, .born-row, .born-col').forEach((el) => el.classList.remove('just-set', 'born-row', 'born-col')), 700);
   }
   const cellEl = (r, c) => table.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
 
-  function paintSel() {
+  function placeSelBox(instant) {
+    const { r1, r2, c1, c2 } = rangeBox();
+    const a = cellEl(r1, c1), b = cellEl(r2, c2) || a;
+    if (!a) { selBox.hidden = true; return; }
+    selBox.hidden = false;
+    const t = table.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    const x = ra.left - t.left, y = ra.top - t.top, w = rb.right - ra.left, hgt = rb.bottom - ra.top;
+    selBox.classList.toggle('multi', a !== b);
+    if (instant || calm()) selBox.classList.add('no-anim');
+    Object.assign(selBox.style, { transform: `translate(${x - 1}px, ${y - 1}px)`, width: `${w + 1}px`, height: `${hgt + 1}px` });
+    if (instant || calm()) { void selBox.offsetWidth; selBox.classList.remove('no-anim'); }
+  }
+
+  function paintSel({ instant = false } = {}) {
     table.querySelectorAll('.sel, .in-range, .hl').forEach((el) => el.classList.remove('sel', 'in-range', 'hl'));
     const { r1, r2, c1, c2 } = rangeBox();
     const multi = r1 !== r2 || c1 !== c2;
@@ -71,6 +97,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
     for (let r = r1; r <= r2; r++) table.querySelector(`th[data-r="${r}"]`)?.classList.add('hl');
     const el = cellEl(sel.r, sel.c);
     el?.classList.add('sel');
+    placeSelBox(instant);
     nameBox.textContent = multi ? `${cellName(r1, c1)}:${cellName(r2, c2)}` : cellName(sel.r, sel.c);
     if (document.activeElement !== fx) fx.value = sheet.raw(sel.r, sel.c);
     updateStatus();
@@ -124,7 +151,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
     const { r, c } = editing;
     editing = null;
     cellInput.classList.add('hidden');
-    if (value !== sheet.raw(r, c)) { snapshot(); setCell(r, c, normalizeInput(value)); commitChange(); }
+    if (value !== sheet.raw(r, c)) { snapshot(); setCell(r, c, normalizeInput(value)); commitChange({ cells: [[r, c]] }); }
     sel = { r, c }; anchor = { ...sel };
     move(dr, dc);
     scroll.focus({ preventScroll: true });
@@ -145,7 +172,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
   fx.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (fx.value !== sheet.raw(sel.r, sel.c)) { snapshot(); setCell(sel.r, sel.c, normalizeInput(fx.value)); commitChange(); }
+      if (fx.value !== sheet.raw(sel.r, sel.c)) { snapshot(); setCell(sel.r, sel.c, normalizeInput(fx.value)); commitChange({ cells: [[sel.r, sel.c]] }); }
       move(1, 0); scroll.focus({ preventScroll: true });
     } else if (e.key === 'Escape') { fx.value = sheet.raw(sel.r, sel.c); scroll.focus({ preventScroll: true }); }
     e.stopPropagation();
@@ -223,8 +250,9 @@ export function sheetEditor(mount, { path, content, onChange }) {
   function clearRange() {
     const { r1, r2, c1, c2 } = rangeBox();
     snapshot();
-    for (let r = r1; r <= Math.min(r2, sheet.height - 1); r++) for (let c = c1; c <= c2; c++) if (sheet.raw(r, c) !== '') setCell(r, c, '');
-    commitChange();
+    const cells = [];
+    for (let r = r1; r <= Math.min(r2, sheet.height - 1); r++) for (let c = c1; c <= c2; c++) if (sheet.raw(r, c) !== '') { setCell(r, c, ''); if (cells.length < 400) cells.push([r, c]); }
+    commitChange({ cells });
   }
   function rangeTSV() {
     const { r1, r2, c1, c2 } = rangeBox();
@@ -251,8 +279,10 @@ export function sheetEditor(mount, { path, content, onChange }) {
       const val = fromUs ? shiftFormula(v, sel.r - clip.r1, sel.c - clip.c1) : v;
       setCell(sel.r + i, sel.c + j, val);
     }));
+    const cells = [];
+    rows.forEach((line, i) => line.forEach((_, j) => { if (cells.length < 400) cells.push([sel.r + i, sel.c + j]); }));
     anchor = { ...sel }; sel = { r: sel.r + rows.length - 1, c: sel.c + Math.max(0, ...rows.map((l) => l.length)) - 1 };
-    commitChange();
+    commitChange({ cells });
   });
 
   // ---------- actions ----------
@@ -262,8 +292,9 @@ export function sheetEditor(mount, { path, content, onChange }) {
     const { r1, r2, c1, c2 } = rangeBox();
     if (r1 === r2) return;
     snapshot();
-    for (let c = c1; c <= c2; c++) { const src = sheet.raw(r1, c); for (let r = r1 + 1; r <= r2; r++) setCell(r, c, shiftFormula(src, r - r1, 0)); }
-    commitChange();
+    const cells = [];
+    for (let c = c1; c <= c2; c++) { const src = sheet.raw(r1, c); for (let r = r1 + 1; r <= r2; r++) { setCell(r, c, shiftFormula(src, r - r1, 0)); if (cells.length < 400) cells.push([r, c]); } }
+    commitChange({ cells });
   }
   function insertRow(after = true) {
     snapshot();
@@ -272,17 +303,29 @@ export function sheetEditor(mount, { path, content, onChange }) {
     sheet.rows.splice(at, 0, []);
     sheet.rows = sheet.rows.map((row) => row.map((v) => adjustRefs(v, 'row', at, 1)));
     sel = { r: at, c: sel.c }; anchor = { ...sel };
-    commitChange();
+    commitChange({ rows: [at] });
   }
   function insertCol(after = true) {
     snapshot();
     const at = after ? rangeBox().c2 + 1 : rangeBox().c1;
     sheet.rows = sheet.rows.map((row) => { const r = [...row]; if (r.length > at) r.splice(at, 0, ''); return r.map((v) => adjustRefs(v, 'col', at, 1)); });
     sel = { r: sel.r, c: at }; anchor = { ...sel };
-    commitChange();
+    commitChange({ cols: [at] });
+  }
+  // les cellules s'effacent d'abord, puis la grille se referme
+  function leave(selector, cls, then) {
+    const els = calm() ? [] : [...table.querySelectorAll(selector)];
+    if (!els.length) { then(); return; }
+    els.forEach((el) => el.classList.add(cls));
+    selBox.hidden = true;
+    setTimeout(then, 200);
   }
   function deleteRows() {
     const { r1, r2 } = rangeBox();
+    const sels = []; for (let r = r1; r <= Math.min(r2, r1 + 200); r++) sels.push(`[data-r="${r}"]`);
+    leave(sels.join(','), 'dying-row', () => deleteRowsNow(r1, r2));
+  }
+  function deleteRowsNow(r1, r2) {
     snapshot();
     sheet.rows.splice(r1, r2 - r1 + 1);
     sheet.rows = sheet.rows.map((row) => row.map((v) => adjustRefs(v, 'row', r1, -(r2 - r1 + 1))));
@@ -291,6 +334,10 @@ export function sheetEditor(mount, { path, content, onChange }) {
   }
   function deleteCols() {
     const { c1, c2 } = rangeBox();
+    const sels = []; for (let c = c1; c <= Math.min(c2, c1 + 50); c++) sels.push(`[data-c="${c}"]`);
+    leave(sels.join(','), 'dying-col', () => deleteColsNow(c1, c2));
+  }
+  function deleteColsNow(c1, c2) {
     snapshot();
     sheet.rows = sheet.rows.map((row) => { const r = [...row]; r.splice(c1, c2 - c1 + 1); return r.map((v) => adjustRefs(v, 'col', c1, -(c2 - c1 + 1))); });
     sel = { r: sel.r, c: c1 }; anchor = { ...sel };
@@ -303,7 +350,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
     if (top === r1 - 1) { toast(T('Place-toi sous une colonne de nombres.')); return; }
     snapshot();
     setCell(r1, c1, `=SOMME(${cellName(top + 1, c1)}:${cellName(r1 - 1, c1)})`);
-    commitChange();
+    commitChange({ cells: [[r1, c1]] });
   }
   function sortBy(desc = false) {
     const c = sel.c;
@@ -312,16 +359,26 @@ export function sheetEditor(mount, { path, content, onChange }) {
     const hasFormula = sheet.rows.some((row) => row.some((v) => typeof v === 'string' && v.startsWith('=')));
     if (hasFormula) { toast(T('Le tri déplacerait des formules : trie une copie sans formules.'), { err: true }); return; }
     snapshot();
-    const head = sheet.rows.slice(0, header), rest = sheet.rows.slice(header).filter((row) => row.some((v) => v !== ''));
-    const key = (row) => literal(row[c] ?? '');
+    const head = sheet.rows.slice(0, header);
+    const rest = sheet.rows.slice(header).map((row, i) => ({ row, from: i + header })).filter(({ row }) => row.some((v) => v !== ''));
+    const key = ({ row }) => literal(row[c] ?? '');
     rest.sort((a, b) => {
       const x = key(a), y = key(b);
       if (x == null) return 1; if (y == null) return -1;
       const res = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), LANG, { numeric: true, sensitivity: 'base' });
       return desc ? -res : res;
     });
-    sheet.rows = [...head, ...rest];
+    sheet.rows = [...head, ...rest.map((x) => x.row)];
+    // où était chaque ligne avant le tri, pour la faire glisser à sa nouvelle place
+    const before = rest.map((x, i) => ({ from: x.from, to: i + header })).filter((m) => m.from !== m.to && m.to < 400);
+    const rowH = cellEl(header, c)?.getBoundingClientRect().height || 30;
     commitChange();
+    if (!calm()) for (const { from, to } of before) {
+      const dy = (from - to) * rowH;
+      table.querySelectorAll(`td[data-r="${to}"]`).forEach((td) => td.animate(
+        [{ transform: `translateY(${dy}px)`, background: 'color-mix(in srgb, var(--accent) 10%, var(--bg))' }, { transform: 'none' }],
+        { duration: 460 + Math.min(240, Math.abs(from - to) * 12), easing: 'cubic-bezier(.2,.8,.2,1)' }));
+    }
     toast(header ? T('Trié (la 1re ligne reste en titre)') : T('Trié'));
   }
 

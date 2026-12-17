@@ -17,6 +17,10 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
     const { pdfView } = await import('./pdf.js');
     return pdfView(mount, { path, size, setState });
   }
+  if (kind === 'docx') {
+    const { docxView } = await import('./docx.js');
+    return docxView(mount, { path, size, setState, prompt });
+  }
   if (!TEXT_KINDS.has(kind)) {
     const { officeView } = await import('./office.js');
     await officeView(mount, { path, kind, size, onCopy });

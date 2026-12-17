@@ -18,11 +18,11 @@ test('MCP : un agent écrit, cherche, lit, relie et ajoute une image', async () 
     const { token } = (await s.req('POST', '/api/v1/tokens', { body: { name: 'claude', scope: 'write' } })).json;
     const c = await connect(`${s.base}/mcp`, { Authorization: `Bearer ${token}` });
     const tools = (await c.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(tools, ['append_to_note', 'delete_note', 'get_backlinks', 'get_graph', 'list_files', 'list_notes', 'list_tags', 'move_note', 'read_file', 'read_note', 'screenshot', 'search_notes', 'upload_chunk', 'upload_file', 'upload_image', 'write_file', 'write_note']);
+    assert.deepEqual(tools, ['append_to_note', 'delete_note', 'get_backlinks', 'get_graph', 'list_files', 'list_notes', 'list_tags', 'list_trash', 'move_note', 'read_file', 'read_note', 'restore_from_trash', 'screenshot', 'search_notes', 'upload_chunk', 'upload_file', 'upload_image', 'write_file', 'write_note']);
     assert.match(c.getInstructions(), /agents\/Règles\.md/);
     // le skill pour agents ne cite que des outils qui existent, et les cite tous
     const skill = readFileSync(new URL('../skills/agent-base-memory/SKILL.md', import.meta.url), 'utf8');
-    const cited = [...new Set([...skill.matchAll(/`([a-z][a-z_]+)`/g)].map((m) => m[1]).filter((n) => n === 'screenshot' || /^(search|list|read|get|write|append|move|delete|upload)_/.test(n)))].sort();
+    const cited = [...new Set([...skill.matchAll(/`([a-z][a-z_]+)`/g)].map((m) => m[1]).filter((n) => n === 'screenshot' || /^(search|list|read|get|write|append|move|delete|upload|restore)_/.test(n)))].sort();
     assert.deepEqual(cited, tools);
     let r = await c.callTool({ name: 'write_note', arguments: { path: 'Paul/Préférences.md', content: '# Préférences\nRéponses courtes. Voir [[Projets]] #perso' } });
     assert.ok(!r.isError, r.content?.[0]?.text);

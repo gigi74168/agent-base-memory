@@ -35,7 +35,9 @@ Les tests navigateur tournent **à chaque push et chaque pull request** (GitHub 
 
 1. Mettre à jour `version` dans `package.json` et ajouter la section dans `CHANGELOG.md`.
 2. Pousser sur `main`, attendre que les tests soient verts.
-3. Créer le tag `vX.Y.Z` et la version GitHub. Le workflow publie l'image `ghcr.io/gigi74168/agent-base-memory` en `X.Y.Z`, `X.Y` et `latest`, pour amd64 et arm64.
+3. Sur GitHub : **Actions → Release → Run workflow** (laisser la version vide). Le workflow crée le tag `vX.Y.Z` sur `main`, publie l'image `ghcr.io/gigi74168/agent-base-memory` en `X.Y.Z`, `X.Y` et `latest` (amd64 et arm64), puis la release avec les notes du `CHANGELOG.md` et ces fichiers joints : `docker-compose.yml`, les variantes NAS (UGREEN, ZimaOS), `env.example`, le skill des agents en `.zip` et `SHA256SUMS.txt`.
+
+Autre façon : pousser un tag `vX.Y.Z` (ou créer une release depuis l'interface GitHub) ; le même workflow complète la release. Pour une version déjà taguée, **Run workflow** avec ce numéro republie ses notes et ses fichiers.
 
 Les images `latest` et `edge` suivent aussi `main` à chaque push (le workflow ne publie qu'après les tests de l'image).
 

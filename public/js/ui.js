@@ -42,10 +42,14 @@ export const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* rien */ } },
 };
-export function toast(text, { err = false, ms = 2600 } = {}) {
-  const t = h('div', { class: `toast${err ? ' err' : ''}`, text });
+// action : { label, run } ajoute un bouton dans le message (ex. « Annuler » après une suppression).
+export function toast(text, { err = false, ms = 2600, action = null } = {}) {
+  const t = h('div', { class: `toast${err ? ' err' : ''}${action ? ' has-action' : ''}`, role: action ? 'status' : null });
+  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 260); };
+  t.append(h('span', { text }));
+  if (action) t.append(h('button', { class: 'toast-act', type: 'button', onclick: () => { out(); action.run(); } }, action.label));
   $('#toasts').append(t);
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 260); }, ms);
+  setTimeout(out, action ? Math.max(ms, 6000) : ms);
 }
 export function downloadBlob(name, blob) {
   const a = h('a', { href: URL.createObjectURL(blob), download: name });

@@ -54,7 +54,7 @@ Pour une installation durable, prends plutôt un fichier compose :
 | ZimaOS / CasaOS (App Store → Installer une application personnalisée) | [`compose/zimaos.yml`](compose/zimaos.yml) |
 | Portainer, Dockge, Linux, Raspberry Pi, autre NAS | [`docker-compose.yml`](docker-compose.yml) + `.env` facultatif |
 
-Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prévient dans la page quand une nouvelle version sort. `latest` est la dernière version testée ; pour en figer une, remplace `latest` par un numéro comme `0.5.0`.
+Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prévient dans la page quand une nouvelle version sort. `latest` est la dernière version testée ; pour en figer une, remplace `latest` par un numéro comme `0.6.1`. Chaque version a sa page dans les [Releases](https://github.com/gigi74168/agent-base-memory/releases) : ses nouveautés, et les fichiers compose prêts à télécharger.
 
 64 Mo de mémoire vive suffisent pour 1 000 notes ([configuration requise](docs/configuration-requise.md)). Pas à pas : [installation sur NAS et serveur](docs/installation-nas.md).
 
@@ -67,14 +67,17 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 - **Images** collées ou glissées, SVG, pages web et modèles 3D affichés directement dans une note (`![[robot.glb]]`).
 - **Explorateur de fichiers** en grand, comme sur un ordinateur : grandes icônes ou liste, tri, sélection multiple, glisser-déposer, clic droit.
 - **En direct** : ce que tu écris sur l'ordi apparaît tout de suite sur ton téléphone, et inversement. Pareil pour ce qu'écrivent tes agents.
-- **Partage par lien** d'une note, d'un fichier ou d'un dossier entier, en lecture seule ou en modification. La personne donne son nom et un code PIN à 4 chiffres que tu choisis ; le lien se bloque après 5 codes faux. Voir [docs/partage.md](docs/partage.md).
+- **Partage par lien** d'une note, d'un fichier ou d'un dossier entier, en lecture seule ou en modification. La personne donne son nom et un code PIN à 4 chiffres que tu choisis ; le lien se bloque après 5 codes faux. Le lien est court (8 caractères) et tu choisis combien de temps il reste valable. Voir [docs/partage.md](docs/partage.md).
+- **Corbeille** : ce que tu supprimes (toi ou un agent) part à la corbeille, avec « Annuler » tout de suite après. Tu restaures ou vides depuis la page Corbeille ; elle se vide seule au bout de 30 jours.
+- **Statistiques** : Réglages › Stats montre combien de requêtes API et MCP arrivent chaque jour, de quel agent, et pour quoi faire.
+- **Word** : un `.docx` s'ouvre et se modifie tel quel, et reste un `.docx`.
 
 ### Éditeurs intégrés
 - **Documents** façon traitement de texte et **pages web** en direct (isolées).
 - **Tableur** avec formules en français ou en anglais.
 - **Présentations** en Markdown : réglages par diapo (fond, police, couleurs), diapos libres en HTML/SVG, mode présentateur.
 - **PDF** : lecture, recherche, et modification (dessin, rectangle, rond, flèche, surligneur, zones de texte, pages à tourner, déplacer, ajouter ou supprimer). Le fichier reste un vrai PDF.
-- **Code** coloré, **modèles 3D** (glb, obj, stl…), aperçu **Word, Excel, PowerPoint** avec copie modifiable.
+- **Code** coloré, **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
 
 Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 
@@ -161,7 +164,7 @@ Sauvegarder la base = copier ce dossier. Les fichiers qui commencent par un poin
 
 ## In English
 
-**Agent Base Memory** is a self-hosted Markdown knowledge base shared between you and your AI agents. Your notes are plain `.md` files in one folder on your machine, with wikilinks, backlinks, tags and an interactive note graph. A built-in web app (English, French, Spanish, Italian, Russian) adds a visual Markdown editor, a file explorer, a spreadsheet, a document editor, Markdown slides, a PDF reader and editor, a 3D model viewer and Word/Excel/PowerPoint previews. Agents connect through an **MCP server** (OAuth sign-in for Claude, or tokens) or a **REST API**, and every change is signed in a git history. Edits show up live on your other devices, and you can share a note, a file or a folder by link, read-only or editable, protected by the visitor's name and a 4-digit PIN. Login uses a password plus a 6-digit 2FA code. It ships as one small multi-arch Docker image (amd64, arm64) and runs on a NAS, a Raspberry Pi or any Linux server:
+**Agent Base Memory** is a self-hosted Markdown knowledge base shared between you and your AI agents. Your notes are plain `.md` files in one folder on your machine, with wikilinks, backlinks, tags and an interactive note graph. A built-in web app (English, French, Spanish, Italian, Russian) adds a visual Markdown editor, a file explorer, a spreadsheet, a document editor, Markdown slides, a PDF reader and editor, a 3D model viewer, a Word (.docx) reader and editor, and Excel/PowerPoint previews. Agents connect through an **MCP server** (OAuth sign-in for Claude, or tokens) or a **REST API**, and every change is signed in a git history. Edits show up live on your other devices, and you can share a note, a file or a folder by link, read-only or editable, protected by the visitor's name and a 4-digit PIN. Login uses a password plus a 6-digit 2FA code. It ships as one small multi-arch Docker image (amd64, arm64) and runs on a NAS, a Raspberry Pi or any Linux server:
 
 ```bash
 docker run -d --name agent-base-memory -p 3000:3000 -v "$PWD/data:/data" ghcr.io/gigi74168/agent-base-memory:latest

@@ -1,0 +1,168 @@
+name: Release
+
+# Publie une version sur la page Releases de GitHub :
+# - l'image Docker multi-arch sur GHCR, avec les étiquettes de version (0.6.1, 0.6, latest) ;
+# - les notes du CHANGELOG ;
+# - les fichiers utiles en pièces jointes : docker-compose, exemples NAS, .env.example, skill des agents, sommes SHA-256.
+#
+# Deux façons de la lancer :
+# 1. Actions › Release › « Run workflow » : prend la version de package.json (ou celle tapée), crée le tag vX.Y.Z sur main et publie.
+# 2. Pousser un tag vX.Y.Z (ou créer une release depuis l'interface GitHub) : publie pour ce tag.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à publier (vide = celle de package.json). Un tag existant est republié tel quel."
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  preparer:
+    name: Préparer la version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      created: ${{ steps.tag.outputs.created }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        name: Numéro de version
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then v="${GITHUB_REF_NAME#v}";
+          elif [ -n "$INPUT" ]; then v="${INPUT#v}";
+          else v="$(node -p "require('./package.json').version")"; fi
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then echo "::error::Version invalide : $v"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+      - id: tag
+        name: Créer le tag s'il n'existe pas
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then echo "created=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$pkg" != "$VERSION" ]; then echo "::error::Le tag $TAG n'existe pas et package.json est en $pkg. Tape $pkg, ou un tag déjà créé."; exit 1; fi
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "$TAG"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+  image:
+    name: Image Docker (amd64 + arm64)
+    needs: preparer
+    # un tag poussé à la main déclenche déjà « Image Docker » ; un tag créé ici ne le déclenche pas, on construit donc l'image ici
+    if: needs.preparer.outputs.created == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparer.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.preparer.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.preparer.outputs.tag }}
+            type=raw,value=latest,enable=${{ !contains(needs.preparer.outputs.version, '-') }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=multi
+          cache-to: type=gha,mode=max,scope=multi
+          provenance: false
+
+  publier:
+    name: Publier la release
+    needs: [preparer, image]
+    if: always() && needs.preparer.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparer.outputs.tag }}
+      - name: Fichiers joints
+        env:
+          VERSION: ${{ needs.preparer.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp docker-compose.yml dist/docker-compose.yml
+          for f in compose/*.yml; do cp "$f" "dist/docker-compose-$(basename "$f")"; done
+          cp .env.example dist/env.example
+          if [ -d skills/agent-base-memory ]; then (cd skills && zip -qr "../dist/skill-agent-base-memory-$VERSION.zip" agent-base-memory); fi
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -la dist
+      - name: Notes de version
+        env:
+          VERSION: ${{ needs.preparer.outputs.version }}
+          IMAGE: ${{ env.IMAGE }}
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Voir le [journal des versions](CHANGELOG.md)." > notes.md
+          {
+            echo
+            echo "## Installer ou mettre à jour"
+            echo
+            echo '```bash'
+            echo "docker pull $IMAGE:$VERSION"
+            echo '```'
+            echo
+            echo "Dans ton \`docker-compose.yml\`, \`image: $IMAGE:latest\` suit toujours la dernière version ; \`$IMAGE:$VERSION\` reste sur celle-ci. Ensuite : \`docker compose pull && docker compose up -d\`."
+            echo
+            echo "Fichiers joints : \`docker-compose.yml\` et les variantes pour NAS (UGREEN, ZimaOS), \`env.example\`, le skill pour les agents IA, et \`SHA256SUMS.txt\` pour vérifier les fichiers."
+          } >> notes.md
+      - name: Créer ou mettre à jour la release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.preparer.outputs.tag }}
+          VERSION: ${{ needs.preparer.outputs.version }}
+        run: |
+          pre=""; case "$VERSION" in *-*) pre="--prerelease";; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "v$VERSION" --notes-file notes.md
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" --title "v$VERSION" --notes-file notes.md --verify-tag $pre dist/*
+          fi

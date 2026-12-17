@@ -60,7 +60,7 @@ test('appliquer un modèle crée ce qui manque sans rien remplacer', async () =>
     const folders = await s.req('GET', '/api/v1/folders');
     assert.ok(folders.json.folders.includes('memory/archive'), 'les dossiers vides existent');
 
-    const again = await s.req('POST', '/api/v1/templates/agent/apply', { body: { lang: 'fr' } });
+    const again = await s.req('POST', '/api/v1/templates/agent/apply', { body: { lang: 'fr', today: '2026-12-16' } });
     assert.equal(again.json.files.length, 0);
     assert.equal((await s.req('POST', '/api/v1/templates/nope/apply', { body: {} })).status, 404);
 

@@ -55,5 +55,11 @@ export const files = {
 export const folders = {
   list: () => api('GET', '/api/v1/folders').then((r) => r.folders),
   create: (p) => api('POST', '/api/v1/folders', { body: { path: p } }),
-  remove: (p) => api('DELETE', `/api/v1/folders/${enc(p)}`),
+  remove: (p, { all = false } = {}) => api('DELETE', `/api/v1/folders/${enc(p)}${all ? '?all=1' : ''}`),
+};
+export const trash = {
+  list: () => api('GET', '/api/v1/trash'),
+  restore: (id) => api('POST', `/api/v1/trash/${encodeURIComponent(id)}/restore`),
+  remove: (id) => api('DELETE', `/api/v1/trash/${encodeURIComponent(id)}`),
+  empty: () => api('DELETE', '/api/v1/trash'),
 };
