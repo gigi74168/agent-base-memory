@@ -5,7 +5,11 @@ import { openapi } from './openapi.js';
 import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
-import { buildConversation } from './assistant.js';
+import path from 'node:path';
+import { buildConversation, readRequest, readReply, MAX_READ_ROUNDS } from './assistant.js';
+import { ChatStore } from './chats.js';
+import { APP_DIR } from './store.js';
+import { baseKey } from './bases.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -220,16 +224,20 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const owner = requireScope('admin');
     const session = requireScope('session');
     const small = express.json({ limit: '20kb' });
+    // une personne invitée n'a l'IA que si le propriétaire le lui permet (réglage par compte)
+    const aiOk = (req) => auth.aiAllowed(req.principal.user);
+    const needAi = (req, _res, next) => (aiOk(req) ? next() : next(new HttpError(403, 'ai_denied', 'Le propriétaire ne t\'a pas donné accès à l\'IA.')));
     // les personnes invitées voient seulement si c'est prêt (pas l'adresse du fournisseur)
     r.get('/code-ai', session, (req, res) => {
       const st = codeAI.status();
       if (req.principal.role === 'owner') return res.json(st);
-      res.json({ enabled: st.enabled, ready: st.ready, chatEnabled: st.chatEnabled, chatReady: st.chatReady, provider: st.provider, model: st.model, managed: true });
+      const ok = aiOk(req);
+      res.json({ enabled: ok && st.enabled, ready: ok && st.ready, chatEnabled: ok && st.chatEnabled, chatReady: ok && st.chatReady, provider: st.provider, model: st.model, managed: true, aiDenied: !ok });
     });
     r.put('/code-ai', owner, small, ah(async (req, res) => res.json(await codeAI.update(req.body || {}))));
     r.post('/code-ai/models', owner, small, ah(async (req, res) => res.json(await codeAI.models(req.body || {}))));
     r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
-    r.post('/code-ai/complete', session, express.json({ limit: '1mb' }), ah(async (req, res) => {
+    r.post('/code-ai/complete', session, needAi, express.json({ limit: '1mb' }), ah(async (req, res) => {
       // si l'éditeur annule (tu continues de taper), on annule aussi la demande au fournisseur
       const ctrl = new AbortController();
       res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
@@ -239,12 +247,13 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
 
     // ---------- chatbot IA et assistant de code ----------
     // Ce que l'interface a besoin de savoir (sans réglage sensible).
-    r.get('/ai', session, (_req, res) => {
+    r.get('/ai', session, (req, res) => {
       const st = codeAI.status();
+      if (!aiOk(req)) return res.json({ chat: false, complete: false, denied: true });
       res.json({ chat: st.chatReady, complete: st.ready, model: st.chatModel || st.model, provider: st.provider });
     });
     // Réponse en flux : une ligne JSON par morceau ({ type: 'meta' | 'delta' | 'done' | 'error' }).
-    r.post('/ai/chat', session, express.json({ limit: '2mb' }), ah(async (req, res) => {
+    r.post('/ai/chat', session, needAi, express.json({ limit: '2mb' }), ah(async (req, res) => {
       const b = req.body || {};
       const mode = b.mode === 'code' ? 'code' : 'notes';
       if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
@@ -254,15 +263,45 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       res.flushHeaders?.();
       const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
-      send({ type: 'meta', sources: conv.sources, target: conv.target, model: codeAI.status().chatModel || codeAI.status().model });
+      send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: codeAI.status().chatModel || codeAI.status().model });
       try {
-        const out = await codeAI.chat(conv.messages, { signal: ctrl.signal, onDelta: (text) => send({ type: 'delta', text }) });
+        // L'IA peut demander à lire des fichiers (« @read chemin ») : on les lui donne, jusqu'à 3 fois.
+        const msgs = [...conv.messages];
+        let out;
+        for (let round = 0; ; round++) {
+          let text = '';
+          out = await codeAI.chat(msgs, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          const want = round < MAX_READ_ROUNDS ? readRequest(text) : null;
+          if (!want) break;
+          const rep = await readReply(req.store, want);
+          send({ type: 'read', paths: want, read: rep.read });
+          msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
+        }
         send({ type: 'done', ms: out.ms, model: out.model });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }
       res.end();
     }));
+
+    // ---------- discussions gardées (chaque compte a les siennes, rangées en dossiers) ----------
+    const chatStores = new Map();
+    const chats = (req) => {
+      const key = baseKey(req.principal.user, 'me');
+      if (!chatStores.has(key)) {
+        const root = bases ? bases.rootOf(key) : config.dataDir;
+        chatStores.set(key, new ChatStore(path.join(root, APP_DIR, 'chats')));
+      }
+      return chatStores.get(key);
+    };
+    const chatJson = express.json({ limit: '4mb' });
+    r.get('/chats', session, needAi, ah(async (req, res) => res.json(await chats(req).list())));
+    r.post('/chats', session, needAi, chatJson, ah(async (req, res) => res.status(201).json(await chats(req).create(req.body || {}))));
+    r.post('/chat-folders', session, needAi, small, ah(async (req, res) => res.status(201).json(await chats(req).addFolder(req.body?.name))));
+    r.put('/chat-folders', session, needAi, small, ah(async (req, res) => res.json(await chats(req).renameFolder(req.body?.from, req.body?.to ?? null))));
+    r.get('/chats/:id', session, needAi, ah(async (req, res) => res.json(await chats(req).get(req.params.id))));
+    r.patch('/chats/:id', session, needAi, chatJson, ah(async (req, res) => res.json(await chats(req).update(req.params.id, req.body || {}))));
+    r.delete('/chats/:id', session, needAi, ah(async (req, res) => res.json(await chats(req).remove(req.params.id))));
   }
 
   // ---------- tunnel Cloudflare (propriétaire seulement ; le jeton n'est jamais renvoyé) ----------
@@ -291,7 +330,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
   r.get('/members', admin, ah(async (_req, res) => res.json({ members: await Promise.all(auth.listMembers().map(withUsage)), shared: await sharedUsage() })));
   r.put('/shared-quota', admin, express.json({ limit: '10kb' }), ah(async (req, res) => { await auth.setSharedQuota(req.body?.quotaGb); res.json(await sharedUsage()); }));
   r.post('/members', admin, express.json({ limit: '10kb' }), ah(async (req, res) => res.status(201).json(await auth.inviteMember(req.body || {}))));
-  r.put('/members/:id', admin, express.json({ limit: '10kb' }), ah(async (req, res) => res.json(await withUsage(await auth.setMemberQuota(req.params.id, req.body?.quotaGb)))));
+  r.put('/members/:id', admin, express.json({ limit: '10kb' }), ah(async (req, res) => res.json(await withUsage(await auth.updateMember(req.params.id, req.body || {})))));
   r.post('/members/:id/reset', admin, ah(async (req, res) => res.json(await auth.resetMember(req.params.id))));
   r.delete('/members/:id', admin, ah(async (req, res) => res.json(await auth.removeMember(req.params.id))));
 

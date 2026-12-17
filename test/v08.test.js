@@ -90,14 +90,14 @@ test('assistant de code : le fichier (ou la sélection) part avec la demande, r�
     assert.equal(out.filter((o) => o.type === 'delta').map((o) => o.text).join(''), 'Voilà :\n```js\nconst x = 2;\n```');
     let sent = ai.calls.at(-1).body;
     assert.equal(sent.model, 'coder');
-    assert.match(sent.messages[0].content, /File: a\.js \(javascript\)/);
+    assert.match(sent.messages[0].content, /Open file: src\/a\.js \(javascript\)/);
     assert.match(sent.messages[0].content, /const x = 1;/);
-    assert.match(sent.messages[0].content, /COMPLETE new version of the file/);
+    assert.match(sent.messages[0].content, /COMPLETE new content of each file/);
 
     r = await s.req('POST', '/api/v1/ai/chat', { body: { mode: 'code', context: { path: 'a.js', content: 'a\nb\nc\n', selection: 'b' }, messages: [{ role: 'user', content: 'renomme' }] } });
     assert.equal(lines(r.text)[0].target, 'selection');
     sent = ai.calls.at(-1).body;
-    assert.match(sent.messages[0].content, /selected code/);
+    assert.match(sent.messages[0].content, /selected part of the open file/);
 
     // fichier trop long sans sélection
     r = await s.req('POST', '/api/v1/ai/chat', { body: { mode: 'code', context: { path: 'a.js', content: 'x'.repeat(70000) }, messages: [{ role: 'user', content: 'x' }] } });
