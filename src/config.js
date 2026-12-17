@@ -18,6 +18,8 @@ export function loadConfig(env = process.env) {
     sessionDays: int(env.SESSION_DAYS, 30),
     maxImageMb: int(env.MAX_IMAGE_MB, 10),
     maxFileMb: int(env.MAX_FILE_MB, 25),
+    // La corbeille se vide toute seule après ce nombre de jours
+    trashDays: Math.max(1, int(env.TRASH_DAYS, 30)),
     attachmentsDir: env.ATTACHMENTS_DIR || 'attachments',
     setupToken: env.SETUP_TOKEN || null,
     // Autorise le jeton dans l'URL du MCP (/mcp/<jeton>) pour les clients qui ne savent pas envoyer d'en-tête

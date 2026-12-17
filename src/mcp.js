@@ -157,10 +157,24 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
 
   server.registerTool('delete_note', {
     title: 'Supprimer une note',
-    description: 'Supprime une note (elle reste récupérable dans l\'historique Git si activé).',
+    description: 'Supprime une note : elle part dans la corbeille (récupérable avec restore_from_trash pendant 30 jours).',
     inputSchema: { path: z.string().min(1), expected_version: z.string().optional() },
     annotations: { destructiveHint: true, openWorldHint: false },
   }, wrap(async ({ path, expected_version }) => json(await store.remove(path, { author, expectedVersion: expected_version }))));
+
+  server.registerTool('list_trash', {
+    title: 'Voir la corbeille',
+    description: 'Liste ce qui a été supprimé (notes, fichiers, dossiers), du plus récent au plus ancien, avec l\'id à donner à restore_from_trash.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap(async () => json({ items: (await store.trashList()).map(({ id, path, type, kind, deletedAt, author, count }) => ({ id, path, type, kind, deletedAt, author, count })) })));
+
+  server.registerTool('restore_from_trash', {
+    title: 'Restaurer depuis la corbeille',
+    description: 'Remet un élément de la corbeille à son ancien chemin (ou « nom (2) » si ce chemin est pris).',
+    inputSchema: { id: z.string().min(1) },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, wrap(async ({ id }) => json(await store.trashRestore(id, { author }))));
 
   server.registerTool('upload_image', {
     title: 'Ajouter une image',

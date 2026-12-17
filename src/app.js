@@ -16,6 +16,7 @@ import { Tunnel } from './tunnel.js';
 import { ShareStore } from './shares.js';
 import { sharesOwnerRouter, sharePublicRouter } from './share-api.js';
 import { APP_DIR } from './store.js';
+import { StatsStore, apiAction, mcpActions } from './stats.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../public');
@@ -43,9 +44,15 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   await tunnel.init();
   const renderer = new Renderer({ url: config.renderUrl, appUrl: config.renderAppUrl, auth, log });
   const updates = new UpdateChecker({ enabled: config.updateCheck, ...(config.updateUrl ? { url: config.updateUrl } : {}), log }).start();
+  const stats = await new StatsStore(config.dataDir, { log }).init();
   // commit régulier des changements faits directement dans le dossier de l'hôte
   const timer = setInterval(() => git.commitAll('Changements faits hors de l\'appli', 'hote'), 60000);
   timer.unref();
+  // corbeille : vidée au bout de config.trashDays jours (au démarrage puis toutes les 6 h)
+  const purge = () => store.trashEmpty({ olderThanDays: config.trashDays }).catch((e) => log.warn?.(`corbeille: ${e.message}`));
+  purge();
+  const purgeTimer = setInterval(purge, 6 * 3600 * 1000);
+  purgeTimer.unref();
 
   const app = express();
   app.disable('x-powered-by');
@@ -134,6 +141,17 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.use('/api/v1/shares', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, sharesOwnerRouter({ shares }));
   app.use('/api/share', sharePublicRouter({ shares, store, config }));
 
+  // compte chaque requête de l'API (qui, quoi, erreur ou pas) pour l'onglet Stats des réglages
+  app.use('/api/v1', (req, res, next) => {
+    res.on('finish', () => {
+      const p = req.principal;
+      if (!p || (req.method === 'GET' && /^\/api\/v1\/stats\b/.test(req.originalUrl))) return;
+      stats.record({ who: p.name, kind: p.kind, via: 'api', action: apiAction(req), error: res.statusCode >= 400 });
+    });
+    next();
+  });
+  app.get('/api/v1/stats', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.summary({ days: req.query.days })));
+  app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
   app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
@@ -141,6 +159,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   // ---------- MCP ----------
   const mcp = mcpHandler(store, { renderer });
+  const countMcp = (req) => { if (req.method === 'POST') for (const action of mcpActions(req.body)) stats.record({ who: req.principal.name, kind: req.principal.kind, via: 'mcp', action }); };
   const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });
   app.all('/mcp', mcpJson, (req, res, next) => {
     if (!req.principal || req.principal.kind !== 'token') {
@@ -149,6 +168,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
       res.set('Access-Control-Expose-Headers', 'WWW-Authenticate');
       return next(new HttpError(401, 'unauthorized', 'Connexion requise : colle juste l\'adresse /mcp dans ton client (connexion par la page de validation), ou utilise un jeton Authorization: Bearer abm_...'));
     }
+    countMcp(req);
     mcp(req, res);
   });
   // Variante avec le jeton dans l'URL, pour les clients MCP qui ne savent pas envoyer d'en-tête.
@@ -158,6 +178,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     if (!p) return next(new HttpError(401, 'unauthorized', 'Jeton invalide.'));
     req.principal = p;
     res.set('Referrer-Policy', 'no-referrer');
+    countMcp(req);
     mcp(req, res);
   });
 
@@ -252,5 +273,5 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.status(status).json(body);
   });
 
-  return { app, store, auth, shares, git, tunnel, updates, renderer, close: () => { clearInterval(timer); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
+  return { app, store, auth, shares, git, tunnel, updates, renderer, stats, close: () => { clearInterval(timer); clearInterval(purgeTimer); stats.flushSync(); updates.stop(); stopAuthWatch(); tunnel.stop(); store.close(); } };
 }

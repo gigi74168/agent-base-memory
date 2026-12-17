@@ -123,7 +123,13 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
   r.get('/tags', read, ah(async (_req, res) => res.json({ tags: await store.tags() })));
   r.get('/folders', read, ah(async (_req, res) => res.json({ folders: await store.folders() })));
   r.post('/folders', write, express.json(), ah(async (req, res) => res.status(201).json(await store.createFolder(req.body?.path))));
-  r.delete('/folders/*', write, ah(async (req, res) => res.json(await store.removeFolder(pathParam(req)))));
+  r.delete('/folders/*', write, ah(async (req, res) => res.json(await store.removeFolder(pathParam(req), { author: authorOf(req), all: /^(1|true)$/.test(String(req.query.all || '')) }))));
+
+  // Corbeille : lister et restaurer (agents compris) ; supprimer pour de bon = seulement toi, depuis l'appli.
+  r.get('/trash', read, ah(async (_req, res) => res.json({ items: await store.trashList(), days: config.trashDays })));
+  r.post('/trash/:id/restore', write, ah(async (req, res) => res.json(await store.trashRestore(req.params.id, { author: authorOf(req) }))));
+  r.delete('/trash/:id', requireScope('admin'), ah(async (req, res) => res.json(await store.trashDelete(req.params.id))));
+  r.delete('/trash', requireScope('admin'), ah(async (_req, res) => res.json(await store.trashEmpty())));
   r.get('/images', read, ah(async (_req, res) => res.json({ images: await store.listImages() })));
 
   // Upload d'image : corps brut (Content-Type image/*) ou JSON { filename, data_base64 }.

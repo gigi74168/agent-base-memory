@@ -17,7 +17,8 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Liens | `get_backlinks`, `get_graph` (center, depth) |
 | Écrire une note | `write_note` (path, content, expected_version, mode) |
 | Ajouter à la fin | `append_to_note` (path, content, heading) |
-| Ranger | `move_note` (met à jour les liens), `delete_note` |
+| Ranger | `move_note` (met à jour les liens), `delete_note` (va dans la corbeille) |
+| Corbeille | `list_trash`, `restore_from_trash` (30 jours pour récupérer une note ou un fichier supprimé) |
 | Images | `upload_image` (base64) ; avec `insert_into` (et `slide`), l'image va directement dans la note, la diapo ou le document |
 | Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf, modèles 3D) |
 | Gros fichier (plus de ~200 Ko) | `upload_chunk` : morceaux de ~100 Ko, le morceau 1 renvoie un identifiant d'envoi à repasser ensuite |

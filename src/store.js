@@ -428,17 +428,109 @@ export class NoteStore extends EventEmitter {
     });
   }
 
-  async removeFolder(input) {
+  // Un dossier vide est supprimé ; un dossier plein part entier à la corbeille seulement avec { all: true }.
+  async removeFolder(input, { author = 'web', all = false } = {}) {
     const rel = cleanRelPath(input);
     return this.withLock(async () => {
       const abs = resolveInside(this.root, rel);
       const st = await fs.stat(abs).catch(() => null);
       if (!st?.isDirectory()) throw new HttpError(404, 'not_found', `Dossier introuvable : ${rel}`);
-      const entries = await fs.readdir(abs);
-      if (entries.length) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
-      await fs.rmdir(abs);
-      return { path: rel, deleted: true };
+      const entries = (await fs.readdir(abs)).filter((n) => !n.startsWith('.'));
+      if (!entries.length) {
+        await fs.rm(abs, { recursive: true, force: true });
+        this.dirty = true;
+        return { path: rel, deleted: true };
+      }
+      if (!all) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
+      const trashed = await this.toTrash(rel, abs, { author, folder: true });
+      await this.afterWrite(`Supprime le dossier ${rel} (corbeille)`, author);
+      return { path: rel, deleted: true, trashId: trashed.id };
     });
+  }
+
+  // ---------- corbeille ----------
+  // Chaque élément supprimé va dans .agent-base-memory/trash/<id>/ (le fichier ou dossier + meta.json).
+  // Restauration à l'ancien chemin (ou « nom (2) » s'il est repris), vidée au bout de TRASH_DAYS jours.
+  get trashDir() { return path.join(this.root, APP_DIR, 'trash'); }
+
+  async toTrash(rel, abs, { author = 'web', folder = false } = {}) {
+    const id = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
+    const dir = path.join(this.trashDir, id);
+    await fs.mkdir(dir, { recursive: true });
+    let size = 0, count = 0;
+    if (folder) {
+      const walk = async (d) => {
+        for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) {
+          const a = path.join(d, e.name);
+          if (e.isDirectory()) await walk(a);
+          else if (e.isFile()) { count++; size += (await fs.stat(a).catch(() => ({ size: 0 }))).size; }
+        }
+      };
+      await walk(abs);
+    } else {
+      size = (await fs.stat(abs).catch(() => ({ size: 0 }))).size; count = 1;
+    }
+    const name = path.basename(abs);
+    await fs.rename(abs, path.join(dir, name));
+    const meta = { id, path: rel, name, type: folder ? 'folder' : 'file', kind: folder ? 'folder' : fileKind(rel), size, count, deletedAt: new Date().toISOString(), author };
+    await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
+    return meta;
+  }
+
+  async trashList() {
+    const ids = await fs.readdir(this.trashDir).catch(() => []);
+    const out = [];
+    for (const id of ids) {
+      const m = await fs.readFile(path.join(this.trashDir, id, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
+      if (m && m.id === id) out.push(m);
+    }
+    return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  }
+
+  trashEntry(id) {
+    if (!/^[a-z0-9]{6,40}$/.test(String(id || ''))) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
+    return path.join(this.trashDir, id);
+  }
+
+  async trashRestore(id, { author = 'web' } = {}) {
+    const dir = this.trashEntry(id);
+    return this.withLock(async () => {
+      const meta = await fs.readFile(path.join(dir, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
+      if (!meta) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
+      const src = path.join(dir, meta.name);
+      if (!(await fs.stat(src).catch(() => null))) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
+      // chemin libre : l'ancien, sinon « nom (2).ext », « nom (3).ext »…
+      const rel0 = cleanRelPath(meta.path);
+      const ext = meta.type === 'folder' ? '' : path.posix.extname(rel0);
+      const stem = ext ? rel0.slice(0, -ext.length) : rel0;
+      let rel = rel0;
+      for (let n = 2; await fs.stat(resolveInside(this.root, rel)).catch(() => null); n++) rel = `${stem} (${n})${ext}`;
+      const dest = resolveInside(this.root, rel);
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.rename(src, dest);
+      await fs.rm(dir, { recursive: true, force: true });
+      await this.afterWrite(`Restaure ${rel} depuis la corbeille`, author);
+      return { id, path: rel, type: meta.type, renamed: rel !== rel0 };
+    });
+  }
+
+  async trashDelete(id) {
+    const dir = this.trashEntry(id);
+    const st = await fs.stat(dir).catch(() => null);
+    if (!st) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
+    await fs.rm(dir, { recursive: true, force: true });
+    return { id, deleted: true };
+  }
+
+  async trashEmpty({ olderThanDays = 0 } = {}) {
+    const limit = Date.now() - olderThanDays * 86400000;
+    let removed = 0;
+    for (const m of await this.trashList()) {
+      if (olderThanDays && Date.parse(m.deletedAt) > limit) continue;
+      await fs.rm(path.join(this.trashDir, m.id), { recursive: true, force: true });
+      removed++;
+    }
+    return { removed };
   }
 
   async applyTemplate({ folders = [], files = {} }, { author = 'web', name = 'modèle' } = {}) {
@@ -513,7 +605,7 @@ export class NoteStore extends EventEmitter {
         const cur = await fs.readFile(abs, 'utf8').catch(() => null);
         if (cur != null && versionOf(cur) !== expectedVersion) throw conflict('La note a changé, suppression annulée.', { currentVersion: versionOf(cur) });
       }
-      await fs.rm(abs, { force: true });
+      const trashed = await this.toTrash(p, abs, { author });
       // supprime les dossiers devenus vides
       let dir = path.dirname(abs);
       while (dir.startsWith(this.root + path.sep)) {
@@ -522,8 +614,8 @@ export class NoteStore extends EventEmitter {
         await fs.rmdir(dir).catch(() => {});
         dir = path.dirname(dir);
       }
-      await this.afterWrite(`Supprime ${p}`, author);
-      return { path: p, deleted: true };
+      await this.afterWrite(`Supprime ${p} (corbeille)`, author);
+      return { path: p, deleted: true, trashId: trashed.id };
     });
   }
 
@@ -748,9 +840,9 @@ export class NoteStore extends EventEmitter {
       const abs = resolveInside(this.root, p);
       const st = await fs.stat(abs).catch(() => null);
       if (!st?.isFile()) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
-      await fs.rm(abs, { force: true });
-      await this.afterWrite(`Supprime ${p}`, author);
-      return { path: p, deleted: true };
+      const trashed = await this.toTrash(p, abs, { author });
+      await this.afterWrite(`Supprime ${p} (corbeille)`, author);
+      return { path: p, deleted: true, trashId: trashed.id };
     });
   }
 
