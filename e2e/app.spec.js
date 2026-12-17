@@ -61,7 +61,14 @@ test('créer une note, écrire avec la suggestion [[ et retrouver le texte', asy
     await page.locator('.pop-item', { hasText: 'Note' }).first().tap();
   } else await page.keyboard.press('Control+n');
   await page.locator('#f-title').fill(name);
-  await page.locator('#f-folder').fill('essais');
+  // le vrai sélecteur de dossier : « Nouveau dossier » dans la racine, puis on le garde choisi
+  const picker = page.locator('.folder-picker');
+  await picker.locator('.fp-row.root').click();
+  await picker.getByRole('button', { name: 'Nouveau dossier' }).click();
+  await picker.locator('.fp-new-input').fill('essais');
+  await picker.getByRole('button', { name: 'Ajouter' }).click();
+  await expect(picker.locator('.fp-row.on')).toHaveAttribute('data-folder', 'essais');
+  await expect(picker.locator('.fp-path')).toContainText('essais');
   await page.getByRole('button', { name: 'Créer', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`essais/${encodeURIComponent(name)}`));
   const ed = page.locator('textarea.editor');

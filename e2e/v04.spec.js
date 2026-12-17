@@ -193,7 +193,7 @@ test('menu d\'une note et d\'un dossier', async ({ page, request }, testInfo) =>
   const folder = page.locator(`.tree-item[data-ctx-folder="dossier-${id}"]`);
   menu = await openMenu(page, folder, testInfo);
   await menu.getByRole('menuitem', { name: 'Nouvelle note ici' }).click();
-  await expect(page.locator('#f-folder')).toHaveValue(`dossier-${id}`);
+  await expect(page.locator('.folder-picker .fp-row.on')).toHaveAttribute('data-folder', `dossier-${id}`);
   await page.locator('#f-title').fill('Dedans');
   await page.getByRole('button', { name: 'Créer' }).click();
   await expect(page).toHaveURL(new RegExp(`/note/dossier-${id}/Dedans\\.md`));

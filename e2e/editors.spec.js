@@ -136,7 +136,7 @@ test('menu Nouveau : créer un tableur depuis l\'interface', async ({ page, requ
   else await page.locator('.ribbon').getByRole('button', { name: /Nouveau/ }).click();
   await page.locator('.pop-item', { hasText: 'Tableur' }).click();
   await page.locator('#f-title').fill(name);
-  await page.locator('#f-folder').fill('');
+  await page.locator('.folder-picker .fp-row.root').click();
   await page.getByRole('button', { name: 'Créer' }).click();
   await expect(page).toHaveURL(new RegExp(`${encodeURIComponent(name)}\\.csv$`));
   await expect(page.locator('td[data-r="0"][data-c="0"]')).toHaveText('Colonne A');
