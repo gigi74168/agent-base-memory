@@ -313,3 +313,4 @@ Première version : le cœur de la base de connaissances.
 
 [0.1.0]: https://github.com/gigi74168/agent-base-memory/releases/tag/v0.1.0
 - Chat IA : sous la réponse, seules les notes vraiment utilisées s'affichent (citées ou lues), 3 au plus avec « +N » pour voir le reste.
+- Chat IA : quand tu choisis un dossier, « ce dossier » le désigne bien (l'IA ne te redemande plus lequel), et elle te tutoie.

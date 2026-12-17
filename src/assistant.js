@@ -125,7 +125,7 @@ export async function readReply(store, paths) {
 
 const NOTES_SYSTEM = [
   'You are the assistant of a personal knowledge base made of Markdown notes.',
-  'Answer in the language of the user\'s last message, in a friendly and concise way, using Markdown.',
+  'Answer in the language of the user\'s last message, in a friendly and concise way, using Markdown. In French, use the informal « tu ».',
   'Use the notes below when they are relevant. When you use a note, cite it with its title in double brackets, like [[Title]].',
   'If the notes do not contain the answer, say so plainly and answer from general knowledge, making clear it does not come from the notes.',
   'Never invent the content of a note.',
@@ -169,7 +169,8 @@ export async function buildConversation(store, { messages, mode = 'notes', conte
       for (const x of await store.listFiles({ folder: f || null }).catch(() => [])) if (TEXT_KINDS.has(x.kind)) others.push(x.path);
     }
     const names = folders.map((f) => (f ? `"${f}"` : 'the whole base')).join(', ');
-    extra = `\n\nThe user asked you to work with the folder(s) ${names}.${others.length ? ` Other files there (not shown):\n${[...new Set(others)].slice(0, MAX_LIST).map((p) => `- ${p}`).join('\n')}` : ''}`;
+    const inside = all.map((n) => `- ${n.path} (shown above)`);
+    extra = `\n\nIMPORTANT: the user chose the folder(s) ${names} for this conversation. When they say "this folder", "ce dossier", "here" or "my notes", they mean ${names}: never ask which folder. Answer from its files: the notes above come from it${others.length ? `, and these other files are there too (use @read to open the ones you need):\n${[...new Set(others)].slice(0, MAX_LIST).map((p) => `- ${p}`).join('\n')}` : '.'}${inside.length ? `\nFiles shown above:\n${inside.join('\n')}` : `\n(The folder has no note${others.length ? ' shown' : ''}.)`}`;
   }
   return {
     messages: [{ role: 'system', content: `${NOTES_SYSTEM}\n\nNotes:\n\n${ctx}${extra}` }, ...list],
