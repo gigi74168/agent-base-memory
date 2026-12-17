@@ -1203,4 +1203,6 @@ export default {
   "Sélectionne un passage.": "Выдели фрагмент.",
   "Passage trop long : sélectionne moins de texte.": "Фрагмент слишком длинный: выдели меньше текста.",
   "Dis à l'IA quoi faire.": "Скажи ИИ, что сделать.",
+  "Notes utilisées :": "Использованные заметки:",
+  "Voir toutes les notes": "Показать все заметки",
 };

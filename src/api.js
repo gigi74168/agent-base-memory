@@ -6,7 +6,7 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { buildConversation, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit } from './assistant.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { baseKey } from './bases.js';
@@ -268,16 +268,20 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         // L'IA peut demander à lire des fichiers (« @read chemin ») : on les lui donne, jusqu'à 3 fois.
         const msgs = [...conv.messages];
         let out;
+        let text = '';
+        const readPaths = [];
         for (let round = 0; ; round++) {
-          let text = '';
+          text = '';
           out = await codeAI.chat(msgs, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           const want = round < MAX_READ_ROUNDS ? readRequest(text) : null;
           if (!want) break;
           const rep = await readReply(req.store, want);
+          readPaths.push(...rep.read);
           send({ type: 'read', paths: want, read: rep.read });
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
-        send({ type: 'done', ms: out.ms, model: out.model });
+        const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
+        send({ type: 'done', ms: out.ms, model: out.model, sources: used });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }

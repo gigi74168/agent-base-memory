@@ -227,9 +227,16 @@ function buildPage(ctx) {
     const body = h('div', { class: 'chat-text md' });
     fill(body, m);
     el.append(body);
-    if (m.sources?.length) {
-      el.append(h('div', { class: 'ai-sources' }, h('span', { text: T('Notes consultées :') }),
-        ...m.sources.map((s) => h('button', { class: 'chip', type: 'button', 'data-source': s.path, onclick: () => ctx.openPath(s.path) }, ico('paper', 'ic-s'), s.title || noteTitle(s.path)))));
+    if (m.sources?.length && m.done !== false) {
+      // seulement les notes utilisées ; au-delà de 3, un bouton « +N » montre le reste
+      const chips = m.sources.map((s) => h('button', { class: 'chip', type: 'button', 'data-source': s.path, onclick: () => ctx.openPath(s.path) }, ico('paper', 'ic-s'), s.title || noteTitle(s.path)));
+      const box = h('div', { class: 'ai-sources' }, h('span', { text: T('Notes utilisées :') }), ...chips.slice(0, 3));
+      if (chips.length > 3) {
+        const more = h('button', { class: 'chip more', type: 'button', 'aria-label': T('Voir toutes les notes'), text: `+${chips.length - 3}` });
+        more.onclick = () => more.replaceWith(...chips.slice(3));
+        box.append(more);
+      }
+      el.append(box);
     }
     if (m.done !== false) {
       el.append(h('div', { class: 'chat-msg-tools' },
@@ -299,7 +306,8 @@ function buildPage(ctx) {
         mode: 'notes', context: cur.context, signal: ctrl.signal,
         messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content })),
         on: {
-          meta: (o) => { answer.sources = o.sources || []; think.step(st.meta(o)); },
+          meta: (o) => { answer.sources = []; think.step(st.meta(o)); },
+          done: (o) => { answer.sources = o.sources || []; },
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); },
         },
