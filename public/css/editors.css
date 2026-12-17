@@ -79,14 +79,33 @@
 .grid td { min-width: 96px; background: var(--bg); cursor: cell; transition: background .1s var(--ease); }
 .grid td.num { text-align: right; }
 .grid td.err { color: var(--danger); font-weight: 600; }
-.grid thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-3); color: var(--text-2); font-weight: 600; font-size: 12px; text-align: center; }
-.grid th.row-h { position: sticky; left: 0; z-index: 1; min-width: 44px; background: var(--bg-3); color: var(--text-3); font-weight: 500; font-size: 12px; text-align: center; }
-.grid th.corner { position: sticky; left: 0; top: 0; z-index: 3; background: var(--bg-3); }
+.grid thead th { position: sticky; top: 0; z-index: 3; background: var(--bg-3); color: var(--text-2); font-weight: 600; font-size: 12px; text-align: center; }
+.grid th.row-h { position: sticky; left: 0; z-index: 2; min-width: 44px; background: var(--bg-3); color: var(--text-3); font-weight: 500; font-size: 12px; text-align: center; }
+.grid th.corner { position: sticky; left: 0; top: 0; z-index: 4; background: var(--bg-3); }
 .grid th.col-h { position: sticky; cursor: pointer; }
 .grid.editable th { cursor: pointer; }
+.grid th { transition: background .18s var(--ease), color .18s var(--ease); }
 .grid th.hl { background: var(--accent-soft); color: var(--accent); }
 .grid td.in-range { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
-.grid td.sel { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+.grid td.sel { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+.grid:not(.editable) td.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+/* Cadre de sélection : il glisse d'une cellule à l'autre */
+.sel-box { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; border: 2px solid var(--accent); border-radius: 4px; box-shadow: 0 0 0 3px var(--accent-soft);
+  transition: transform .16s var(--ease), width .16s var(--ease), height .16s var(--ease), background .16s var(--ease); will-change: transform; }
+.sel-box.multi { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.sel-box.no-anim { transition: none; }
+.sel-box[hidden] { display: none; }
+/* Cellule modifiée, ligne ou colonne ajoutée, supprimée */
+.grid td.just-set { animation: cellSet .7s var(--ease) both; }
+.grid .born-row { animation: rowBorn .42s var(--ease-spring) both; }
+.grid .born-col { animation: colBorn .42s var(--ease-spring) both; transform-origin: left center; }
+.grid .dying-row { animation: rowDie .2s var(--ease) both; }
+.grid .dying-col { animation: colDie .2s var(--ease) both; transform-origin: left center; }
+@keyframes cellSet { 0% { background: color-mix(in srgb, var(--accent) 30%, var(--bg)); } 100% { } }
+@keyframes rowBorn { 0% { opacity: 0; transform: translateY(-10px); background: color-mix(in srgb, var(--accent) 22%, var(--bg)); } 60% { opacity: 1; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); } }
+@keyframes colBorn { 0% { opacity: 0; transform: scaleX(.3); background: color-mix(in srgb, var(--accent) 22%, var(--bg)); } 60% { opacity: 1; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); } }
+@keyframes rowDie { to { opacity: 0; transform: translateX(-14px); background: color-mix(in srgb, var(--danger) 16%, var(--bg)); } }
+@keyframes colDie { to { opacity: 0; transform: scaleX(.4); background: color-mix(in srgb, var(--danger) 16%, var(--bg)); } }
 .col-grip { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 3; }
 .col-grip:hover { background: var(--accent); opacity: .5; border-radius: 4px; }
 .grid thead th { position: sticky; }
@@ -213,7 +232,8 @@
   .present-btn span, .slides-toolbar .slide-counter { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .present-slide .slide, .doc-page, .file-card, .pop, .cell-input { animation: none !important; }
+  .present-slide .slide, .doc-page, .file-card, .pop, .cell-input, .grid td, .grid th { animation: none !important; }
+  .sel-box, .grid th { transition: none; }
 }
 
 /* Icône du type de fichier dans le fil d’Ariane */

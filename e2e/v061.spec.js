@@ -97,3 +97,48 @@ test('création : le sélecteur de dossier se déplie, cherche et crée un dossi
   const files = await (await request.get('/api/v1/files?kind=document')).json();
   expect(files.files.some((f) => f.path === `classeur-${id}/2027/Réunions/Compte rendu ${id}.html`)).toBeTruthy();
 });
+
+test('tableur animé : le cadre suit la sélection, les lignes naissent, s\'effacent et glissent au tri', async ({ page, request }, ti) => {
+  const p = `Notes tableur ${ti.project.name}-${Date.now()}.csv`;
+  await request.put(`/api/v1/files/${enc(p)}`, { headers: H, data: { content: 'Nom;Note\nZoé;12\nAli;18\nMax;9\n' } });
+  await page.goto(`/file/${encodeURI(p)}`);
+  const box = page.locator('.sel-box');
+  const cell = (r, c) => page.locator(`td[data-r="${r}"][data-c="${c}"]`);
+  await expect(cell(3, 0)).toHaveText('Max');
+  // le cadre de sélection se pose sur la cellule touchée
+  const tap = (loc) => (mobile(ti) ? loc.tap() : loc.click());
+  await tap(cell(2, 1));
+  const near = async (loc) => {
+    await page.waitForTimeout(260);
+    const [a, b] = [await box.boundingBox(), await loc.boundingBox()];
+    expect(Math.abs(a.x - b.x)).toBeLessThan(4);
+    expect(Math.abs(a.y - b.y)).toBeLessThan(4);
+  };
+  await near(cell(2, 1));
+  // une ligne ajoutée apparaît en douceur
+  await page.getByRole('button', { name: 'Insérer une ligne en dessous' }).click();
+  await expect(page.locator('td.born-row').first()).toBeAttached();
+  await expect(cell(3, 0)).toHaveText('');
+  await near(cell(3, 1));
+  // puis on la supprime : elle s'efface avant de disparaître
+  await page.locator('.sheet-toolbar').getByRole('button', { name: 'Plus d\'actions' }).click();
+  await page.locator('.pop-item', { hasText: 'Supprimer la ligne' }).click();
+  await expect(cell(3, 0)).toHaveText('Max');
+  // tri croissant sur la colonne Nom : les lignes glissent à leur place
+  await tap(cell(1, 0));
+  await page.getByRole('button', { name: 'Trier la colonne (croissant)' }).click();
+  await expect(cell(1, 0)).toHaveText('Ali');
+  await expect(cell(3, 0)).toHaveText('Zoé');
+  const moving = await cell(3, 0).evaluate((td) => td.getAnimations().length);
+  expect(moving).toBeGreaterThan(0);
+  await shot(page, ti, 'tableur');
+  // une valeur tapée « clignote »
+  await tap(cell(1, 1));
+  if (mobile(ti)) await cell(1, 1).tap(); else await page.keyboard.press('Enter');
+  await page.locator('.cell-input').fill('20');
+  await page.locator('.cell-input').press('Enter');
+  await expect(cell(1, 1)).toHaveText('20');
+  await expect(page.locator('#save-state')).toHaveText('Enregistré', { timeout: 10_000 });
+  const f = await (await request.get(`/api/v1/files/${enc(p)}`)).json();
+  expect(f.content).toBe('Nom;Note\nAli;20\nMax;9\nZoé;12\n');
+});
