@@ -35,6 +35,13 @@ function cleanMessages(v) {
       const out = { role: m.role, content: m.content.slice(0, MAX_MSG) };
       if (m.error) out.error = str(m.error, 300);
       if (Array.isArray(m.sources)) out.sources = m.sources.slice(0, 12).map((s) => ({ path: str(s?.path, 400), title: str(s?.title, 200) })).filter((s) => s.path);
+      // pages web citées (v0.11) : seulement des adresses http(s)
+      if (Array.isArray(m.web)) {
+        const web = m.web.slice(0, 8).map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600) })).filter((w) => /^https?:\/\//i.test(w.url));
+        if (web.length) out.web = web;
+      }
+      // fichiers créés par l'IA dans la base (v0.11)
+      if (Array.isArray(m.created)) out.created = m.created.slice(0, 20).map((x) => str(x, 400)).filter(Boolean);
       if (Array.isArray(m.applied)) out.applied = m.applied.slice(0, 50).map((x) => str(x, 400));
       if (m.at) out.at = str(m.at, 40);
       // « Réfléchi pendant 3,2 s » et ses étapes (v0.10)

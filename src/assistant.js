@@ -130,6 +130,9 @@ const NOTES_SYSTEM = [
   'If the notes do not contain the answer, say so plainly and answer from general knowledge, making clear it does not come from the notes.',
   'Never invent the content of a note.',
   'If you need the full text of a note or file from the list below that is not shown, reply ONLY with one line per file: @read path/to/file (nothing else), and you will get it.',
+  'When the user asks you to create a note, a presentation, a document or a spreadsheet, say in one sentence what you made, then write its COMPLETE content in a fenced code block whose opening line is the language followed by file=<path>, for example:\n```markdown file=Cours/Résumé.md\n...\n```\n',
+  'Use .md for a note; .slides.md for a presentation (Markdown, one slide per block separated by a line with only ---, a title per slide); .html for a rich document (one complete page with its styles inside); .csv for a spreadsheet (comma-separated, first line = column names).',
+  'Choose a clear file name and a sensible folder (the chosen folder if there is one). The user then clicks Create to save it in their base. Do not use file= for anything else.',
 ].join(' ');
 
 const CODE_SYSTEM = [

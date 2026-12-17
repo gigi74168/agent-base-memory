@@ -81,8 +81,9 @@ export class CodeAI {
       chatEnabled: !/^(0|false|non|no)$/i.test(env.CODE_AI_CHAT || ''),
       chatModel: env.CODE_AI_CHAT_MODEL || '',
       chatMaxTokens: Number(env.CODE_AI_CHAT_MAX_TOKENS) || 2048,
+      webUrl: cleanUrl(env.CODE_AI_WEB_URL || ''),
     } : null;
-    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048 };
+    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048, webUrl: '' };
   }
 
   async init() {
@@ -125,6 +126,9 @@ export class CodeAI {
       chatReady: Boolean(s.chatEnabled) && this.configured(this.chatSettings(s)),
       chatModel: s.chatModel || '',
       chatMaxTokens: s.chatMaxTokens || 2048,
+      // recherche web du chat : un SearXNG à soi (format JSON activé)
+      webUrl: s.webUrl || '',
+      webReady: Boolean(s.chatEnabled) && this.configured(this.chatSettings(s)) && validUrl(s.webUrl || ''),
       providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url, needsKey: p.key })),
     };
   }
@@ -150,6 +154,11 @@ export class CodeAI {
     if ('enabled' in body) next.enabled = Boolean(body.enabled);
     if ('chatEnabled' in body) next.chatEnabled = Boolean(body.chatEnabled);
     if ('chatModel' in body) next.chatModel = str(body.chatModel, 200).trim();
+    if ('webUrl' in body) {
+      const u = cleanUrl(str(body.webUrl, 500));
+      if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+      next.webUrl = u;
+    }
     if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
     this.data = next;
     await this.save();

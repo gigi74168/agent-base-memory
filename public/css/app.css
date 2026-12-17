@@ -1003,3 +1003,10 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 @keyframes aiFlash { 0% { background: color-mix(in srgb, var(--ai, var(--accent)) 30%, transparent); } 100% { background: transparent; } }
 @keyframes selIn { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sel-bar, .ai-ed, .dz-file, .dz.over .dz-icon, .cm-ai-flash { animation: none; } }
+
+/* v0.11 : bouton « Web » du chat, pages web citées, fichiers créés par l'IA */
+.chat-web { align-self: flex-end; border-radius: 999px; gap: 4px; color: var(--muted); }
+.chat-web[aria-pressed="true"] { color: var(--ai, var(--accent)); background: color-mix(in srgb, var(--ai, var(--accent)) 12%, transparent); }
+.ai-web a.chip { text-decoration: none; color: inherit; }
+.ai-file-kind { margin-left: auto; font-size: 12px; color: var(--muted); }
+.web-result { margin-top: 6px; }
