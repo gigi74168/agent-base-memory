@@ -115,7 +115,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
       device: z.enum(['ordinateur', 'tablette', 'telephone']).optional().describe('Largeur d\'écran simulée (par défaut : ordinateur, 1280 px)'),
       width: z.number().int().min(320).max(2560).optional().describe('Largeur en pixels (remplace device)'),
       full_page: z.boolean().optional().describe('Toute la hauteur de la page (par défaut : oui). Non : seulement le premier écran'),
-      theme: z.enum(['obsidian', 'paul', 'basique', 'oled', 'github', 'galet']).optional(),
+      theme: z.enum(['studio', 'studio-clair', 'studio-sombre', 'obsidian', 'paul', 'basique', 'oled', 'github', 'galet']).optional(),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ path, slide, device, width, full_page, theme }) => {

@@ -9,6 +9,7 @@ import { h, ico, toast } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
 import { renderMarkdown } from './md.js';
 import { streamChat, codeBlocks, lineDiff, diffView } from './ai-stream.js';
+import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 
 let panel = null;
 const SS = {
@@ -81,7 +82,9 @@ export function openAssistant(opts = {}) {
     const el = h('div', { class: `ai-msg ${m.role}${m.error ? ' err' : ''}`, 'data-i': i });
     if (m.role === 'user') { el.append(h('div', { class: 'ai-text', text: m.content })); return el; }
     if (m.error) { el.append(h('div', { class: 'ai-text', text: T(m.error) }), m.detail ? h('div', { class: 'ai-detail', text: m.detail }) : ''); return el; }
-    if (m.reads?.length) el.append(h('div', { class: 'ai-reads' }, ico('paper', 'ic-s'), h('span', { text: T('A lu : {files}', { files: m.reads.map(nameOf).join(', ') }) })));
+    if (m.live) el.append(m.live.el);
+    else if (m.thought) el.append(thoughtView(m.thought));
+    if (!m.thought && !m.live && m.reads?.length) el.append(h('div', { class: 'ai-reads' }, ico('paper', 'ic-s'), h('span', { text: T('A lu : {files}', { files: m.reads.map(nameOf).join(', ') }) })));
     const body = h('div', { class: 'ai-text md' });
     fill(body, m);
     el.append(body);
@@ -94,6 +97,8 @@ export function openAssistant(opts = {}) {
 
   // Rend le Markdown de la réponse ; chaque bloc de code a ses boutons.
   function fill(body, m) {
+    body.hidden = !m.content && m.done === false; // pendant la réflexion, seul le bloc « Réfléchit » se voit
+    if (body.hidden) return body.replaceChildren();
     const { fragment } = renderMarkdown(m.content || '…', { path: code.path, resolve: opts.resolve || (() => null) });
     body.replaceChildren(fragment);
     const blocks = codeBlocks(m.content);
@@ -200,22 +205,25 @@ export function openAssistant(opts = {}) {
     if (sel?.text?.trim()) { ctx.selection = sel.text; range = { from: sel.from, to: sel.to, text: sel.text }; }
     base.clear();
     msgs.push({ role: 'user', content: text });
-    const answer = { role: 'assistant', content: '', done: false, range, reads: [] };
+    const think = thinking();
+    const st = stepsFor('code', { target: code.path });
+    think.step(st.start());
+    const answer = { role: 'assistant', content: '', done: false, range, reads: [], live: think };
     msgs.push(answer);
     draw();
     const ctrl = new AbortController();
     busy = ctrl; stop.hidden = false; send.disabled = true;
     const el = () => list.querySelector(`.ai-msg[data-i="${msgs.indexOf(answer)}"] .ai-text`);
-    let raf = 0;
+    let raf = 0; let wrote = false;
     const paint = () => { raf = 0; const b = el(); if (b) { fill(b, answer); list.scrollTop = list.scrollHeight; } };
     try {
       await streamChat({
         mode: 'code', context: ctx, signal: ctrl.signal,
         messages: msgs.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content })),
         on: {
-          meta: (o) => { answer.target = o.target || null; },
-          delta: (t) => { answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
-          read: (o) => { answer.content = ''; answer.reads.push(...(o.read || [])); draw(); },
+          meta: (o) => { answer.target = o.target || null; think.step(st.meta(o)); },
+          delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
+          read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); answer.reads.push(...(o.read || [])); draw(); },
         },
       });
       answer.done = true;
@@ -226,8 +234,9 @@ export function openAssistant(opts = {}) {
       else { answer.error = e.message || T('Erreur'); answer.detail = e.detail || ''; answer.done = true; }
     } finally {
       cancelAnimationFrame(raf);
+      answer.thought = think.done({ stopped: ctrl.signal.aborted }); delete answer.live;
       busy = null; stop.hidden = true;
-      SS.set(key, msgs.filter((m) => m.done !== false));
+      SS.set(key, msgs.filter((m) => m.done !== false).map(({ live, ...m }) => m));
       draw();
       if (!matchMedia('(pointer: coarse)').matches) input.focus();
     }

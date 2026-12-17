@@ -192,3 +192,138 @@
   --graph-missing: #464a45;
   --selection: rgba(163, 196, 152, .28);
 }
+
+/* Studio (v0.10, par défaut) : gris neutres, boutons en verre, clair ET sombre.
+   « studio » suit le réglage clair/sombre de l'appareil ; « studio-clair » et « studio-sombre » le forcent.
+   Thème original, dans l'esprit des kits d'interface pour tableaux de bord. */
+[data-theme="studio"], [data-theme="studio-clair"] {
+  color-scheme: light;
+  --radius-s: 10px;
+  --radius: 14px;
+  --radius-l: 20px;
+  --bg: #f4f4f5;
+  --bg-2: #fafafa;
+  --bg-3: #ececee;
+  --surface: #ffffff;
+  --hover: rgba(24, 24, 27, .05);
+  --border: #e4e4e7;
+  --text: #18181b;
+  --text-2: #52525b;
+  --text-3: #a1a1aa;
+  --accent: #18181b;
+  --accent-2: #000000;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(24, 24, 27, .07);
+  --link: #2563eb;
+  --danger: #dc2626;
+  --ok: #16a34a;
+  --warn: #b45309;
+  --code-bg: #f4f4f5;
+  --graph-node: #71717a;
+  --graph-link: rgba(24, 24, 27, .18);
+  --graph-missing: #d4d4d8;
+  --selection: rgba(37, 99, 235, .18);
+  --shadow: 0 12px 32px rgba(24, 24, 27, .10), 0 2px 6px rgba(24, 24, 27, .06);
+  --shadow-s: 0 1px 2px rgba(24, 24, 27, .06), 0 1px 1px rgba(24, 24, 27, .03);
+  --ring: rgba(37, 99, 235, .28);
+  --glass: rgba(255, 255, 255, .72);
+  --glass-edge: rgba(255, 255, 255, .9);
+  --ai: #6d5dfc;
+  --ai-2: #0ea5e9;
+}
+[data-theme="studio-sombre"] {
+  color-scheme: dark;
+  --radius-s: 10px;
+  --radius: 14px;
+  --radius-l: 20px;
+  --bg: #121212;
+  --bg-2: #171717;
+  --bg-3: #222222;
+  --surface: #1a1a1a;
+  --hover: rgba(255, 255, 255, .06);
+  --border: #2a2a2a;
+  --text: #fafafa;
+  --text-2: #a3a3a3;
+  --text-3: #6b6b6b;
+  --accent: #fafafa;
+  --accent-2: #ffffff;
+  --accent-text: #121212;
+  --accent-soft: rgba(255, 255, 255, .08);
+  --link: #60a5fa;
+  --danger: #f87171;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --code-bg: #1c1c1c;
+  --graph-node: #8a8a8a;
+  --graph-link: rgba(255, 255, 255, .16);
+  --graph-missing: #3a3a3a;
+  --selection: rgba(96, 165, 250, .28);
+  --shadow: 0 14px 36px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+  --shadow-s: 0 1px 2px rgba(0, 0, 0, .4);
+  --ring: rgba(96, 165, 250, .32);
+  --glass: rgba(26, 26, 26, .7);
+  --glass-edge: rgba(255, 255, 255, .06);
+  --ai: #8b7bff;
+  --ai-2: #38bdf8;
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="studio"] {
+    color-scheme: dark;
+    --bg: #121212;
+    --bg-2: #171717;
+    --bg-3: #222222;
+    --surface: #1a1a1a;
+    --hover: rgba(255, 255, 255, .06);
+    --border: #2a2a2a;
+    --text: #fafafa;
+    --text-2: #a3a3a3;
+    --text-3: #6b6b6b;
+    --accent: #fafafa;
+    --accent-2: #ffffff;
+    --accent-text: #121212;
+    --accent-soft: rgba(255, 255, 255, .08);
+    --link: #60a5fa;
+    --danger: #f87171;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --code-bg: #1c1c1c;
+    --graph-node: #8a8a8a;
+    --graph-link: rgba(255, 255, 255, .16);
+    --graph-missing: #3a3a3a;
+    --selection: rgba(96, 165, 250, .28);
+    --shadow: 0 14px 36px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
+    --shadow-s: 0 1px 2px rgba(0, 0, 0, .4);
+    --ring: rgba(96, 165, 250, .32);
+    --glass: rgba(26, 26, 26, .7);
+    --glass-edge: rgba(255, 255, 255, .06);
+    --ai: #8b7bff;
+    --ai-2: #38bdf8;
+  }
+}
+
+/* Studio : composants (boutons en verre, champs avec anneau, cartes à bord fin). */
+:root[data-theme^="studio"] .btn { background: var(--surface); box-shadow: var(--shadow-s), inset 0 1px 0 var(--glass-edge); }
+:root[data-theme^="studio"] .btn:hover { background: var(--bg-2); border-color: color-mix(in srgb, var(--text) 18%, var(--border)); }
+:root[data-theme^="studio"] .btn.primary { background: var(--accent); color: var(--accent-text); box-shadow: var(--shadow-s), inset 0 1px 0 rgba(255, 255, 255, .14); }
+:root[data-theme^="studio"] .btn.primary:hover { background: var(--accent-2); box-shadow: 0 6px 16px color-mix(in srgb, var(--text) 18%, transparent); }
+:root[data-theme^="studio"] .btn.ghost { background: transparent; box-shadow: none; }
+:root[data-theme^="studio"] .btn.ghost:hover { background: var(--hover); }
+:root[data-theme^="studio"] .input:not(.chat-input) { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-s); }
+:root[data-theme^="studio"] .input:not(.chat-input):focus { border-color: color-mix(in srgb, var(--link) 60%, var(--border)); box-shadow: 0 0 0 3px var(--ring); }
+:root[data-theme^="studio"] :focus-visible { outline-color: var(--link); }
+:root[data-theme^="studio"] .icon-btn.on { color: var(--text); background: var(--surface); box-shadow: var(--shadow-s), 0 0 0 1px var(--border); }
+:root[data-theme^="studio"] .chip { background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--border); }
+:root[data-theme^="studio"] .chip:hover { color: var(--text); background: var(--bg-2); }
+:root[data-theme^="studio"] .ribbon { background: var(--bg); }
+:root[data-theme^="studio"] .topbar { background: var(--glass); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); }
+:root[data-theme^="studio"] .tree-item.active,
+:root[data-theme^="studio"] .settings-link.on,
+:root[data-theme^="studio"] .chat-item.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-s), 0 0 0 1px var(--border); }
+:root[data-theme^="studio"] .settings-link .settings-ico { background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--border); }
+:root[data-theme^="studio"] .settings-link.on .settings-ico { background: var(--accent); color: var(--accent-text); box-shadow: none; }
+:root[data-theme^="studio"] .modal,
+:root[data-theme^="studio"] .auth-card { border-color: var(--border); box-shadow: var(--shadow), 0 0 0 1px var(--glass-edge) inset; }
+:root[data-theme^="studio"] .theme-card { border-width: 1px; box-shadow: var(--shadow-s); }
+:root[data-theme^="studio"] .theme-card.on { border-color: var(--text); box-shadow: 0 0 0 3px var(--ring); }
+:root[data-theme^="studio"] .md code { background: var(--bg-3); border-radius: 6px; }
+:root[data-theme^="studio"] .md pre { border: 1px solid var(--border); }

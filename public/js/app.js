@@ -22,6 +22,9 @@ export { toast };
 
 // ---------- thèmes ----------
 export const THEMES = [
+  { id: 'studio', name: 'Studio (auto)', c: ['linear-gradient(135deg, #fafafa 50%, #171717 50%)', 'linear-gradient(135deg, #ffffff 50%, #1a1a1a 50%)', '#6d5dfc', '#71717a'] },
+  { id: 'studio-clair', name: 'Studio clair', c: ['#fafafa', '#ffffff', '#18181b', '#18181b'] },
+  { id: 'studio-sombre', name: 'Studio sombre', c: ['#171717', '#121212', '#fafafa', '#fafafa'] },
   { id: 'obsidian', name: 'Obsidian', c: ['#0d0b11', '#121016', '#a78bfa', '#e8e4f0'] },
   { id: 'paul', name: 'Paul', c: ['#0d0d0d', '#141414', '#ff9500', '#f5f5f7'] },
   { id: 'basique', name: 'Basique', c: ['#f4f5f7', '#ffffff', '#3b6ef5', '#1d1f24'] },
@@ -33,9 +36,13 @@ function setTheme(id) {
   document.documentElement.dataset.theme = id;
   try { localStorage.setItem('abm-theme', id); } catch { /* rien */ }
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-  $('meta[name="theme-color"]')?.setAttribute('content', bg || '#121016');
+  $('meta[name="theme-color"]')?.setAttribute('content', bg || '#121212');
   if (state.graph) refreshGraphColors();
 }
+// « Studio (auto) » suit le clair/sombre de l'appareil : on remet à jour quand il change.
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+  if (document.documentElement.dataset.theme === 'studio') setTheme('studio');
+});
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------- état ----------
@@ -106,7 +113,7 @@ async function route() {
 async function boot() {
   // page de rendu pour les captures d'écran des agents : seulement le contenu
   if (location.pathname === '/render') return (await import('./render.js')).renderPage();
-  setTheme(document.documentElement.dataset.theme || 'obsidian');
+  setTheme(document.documentElement.dataset.theme || 'studio');
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
   if (!st) return renderFatal();

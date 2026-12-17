@@ -7,7 +7,7 @@ import { kindOf } from './editors/common.js';
 import { splitSlides, renderSlide, isHiddenSlide, fitSlide } from './editors/slides.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const THEMES = ['obsidian', 'paul', 'basique', 'oled', 'github', 'galet'];
+const THEMES = ['studio', 'studio-clair', 'studio-sombre', 'obsidian', 'paul', 'basique', 'oled', 'github', 'galet'];
 
 async function imagesLoaded(root) {
   const imgs = [...root.querySelectorAll('img')].filter((i) => !i.complete);

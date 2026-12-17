@@ -41,7 +41,7 @@ test('vidéo de présentation', async ({ page, request }, info) => {
     data: docx([['Heading1', 'Rapport de stage'], [null, 'Quatre semaines chez un hébergeur : réseau, supervision et tableaux de bord.'], ['Heading2', 'Missions'], [null, 'Découpage en VLAN, mise à jour des switchs, alertes Grafana.']]),
   });
   await page.addInitScript(() => {
-    localStorage.setItem('abm-theme', 'obsidian');
+    localStorage.setItem('abm-theme', 'obsidian'); localStorage.setItem('abm-theme-v10', '1');
     localStorage.setItem('abm-open', JSON.stringify(['projets', 'documents']));
     localStorage.setItem('abm-mode', JSON.stringify('read'));
     localStorage.setItem('abm-split', 'true');
