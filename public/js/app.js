@@ -6,7 +6,8 @@ import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as fo
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 import { shareModal, sharesSection } from './shares-ui.js';
-import { codeAiPanel } from './code-ai-ui.js';
+import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
+import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
 import { folderPicker } from './folder-picker.js';
 
 // ---------- petits outils ----------
@@ -70,12 +71,17 @@ window.addEventListener('popstate', () => route());
 const noteUrl = (p) => `/note/${enc(p)}`;
 const fileUrl = (p) => `/file/${enc(p)}`;
 const openPath = (p) => go(/\.md$/i.test(p) ? noteUrl(p) : fileUrl(p));
+// Chatbot IA (tes notes) ; sur un fichier de code ouvert, l'assistant de code.
+function assistant(extra = {}) {
+  const code = extra.code || state.file?.view?.assistantTarget || null;
+  openAssistant({ notePath: state.current?.path || null, resolve: state.resolve, openPath, go, code, ...extra });
+}
 
 async function route() {
   closeDrawers();
   const p = decodeURIComponent(location.pathname);
   if (state.current?.dirty) await saveNow();
-  if (state.file) { const f = state.file; state.file = null; await f.view?.destroy(); }
+  if (state.file) { const f = state.file; state.file = null; closeCodeAssistant(); await f.view?.destroy(); }
   if (p.startsWith('/note/')) return openNote(p.slice(6));
   state.current = null;
   if (p.startsWith('/file/')) return openFile(p.slice(6));
@@ -176,6 +182,7 @@ async function startApp() {
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
+    iconBtn('sparkles', T('Assistant IA (Ctrl+J)'), () => assistant(), { 'data-ai': '' }),
     h('div', { class: 'spacer' }),
     iconBtn('trash', T('Corbeille'), () => go('/trash'), { 'data-nav': 'trash' }),
     iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
@@ -453,7 +460,8 @@ function markActiveInTree(path) {
 // ---------- vues ----------
 function topbar(...kids) {
   return h('header', { class: 'topbar' },
-    iconBtn('menu', T('Fichiers'), () => toggleLeft(), { class: 'icon-btn' }), ...kids);
+    iconBtn('menu', T('Fichiers'), () => toggleLeft(), { class: 'icon-btn' }), ...kids,
+    iconBtn('sparkles', T('Assistant IA'), () => assistant(), { class: 'icon-btn only-mobile', 'data-ai': '' }));
 }
 // Un dossier du fil d'Ariane : un toucher ouvre les fichiers sur ce dossier.
 function crumbFolder(dir, label) {
@@ -1050,6 +1058,7 @@ async function openFile(path) {
   try {
     const v = await openFileView(mount, {
       path, kind, size: meta?.size,
+      onAssistant: (code) => assistant({ code }),
       setState: (text, cls) => setSaveState(text, cls),
       prompt: (title, fields, submitLabel, onSubmit) => formModal(title, fields, submitLabel, onSubmit),
       onCopy: async (name, content) => {
@@ -2107,7 +2116,8 @@ function settingsSection(id) {
     h('h3', { text: T('Fournisseur d\'IA') }),
     codeAiPanel(),
     h('h2', { text: T('Chatbot IA') }),
-    note(T('Bientôt : discuter avec ton IA de tes notes, directement dans l\'appli.')),
+    note(T('Pose des questions sur tes notes (bouton ✨ ou Ctrl+J), et dans un fichier de code, l\'assistant explique, corrige ou modifie le code pour toi.')),
+    chatAiPanel({ onOpen: () => assistant() }),
     h('h2', { text: T('Plusieurs comptes') }),
     note(T('Bientôt : inviter d\'autres personnes, chacune avec son compte.')),
   ];
@@ -2269,6 +2279,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }
   else if (k === 's' && state.file?.view?.saver) { e.preventDefault(); state.file.view.saver.save(); }
   else if (k === 'g') { e.preventDefault(); go('/graph'); }
+  else if (k === 'j') { e.preventDefault(); assistant(); }
   else if (k === 'b' && !document.activeElement?.classList.contains('editor') && !document.activeElement?.closest?.('.file-editor, .slides-editor, .docx-app')) { e.preventDefault(); toggleLeft(); }
   else if (k === 's') e.preventDefault();
 });

@@ -6,7 +6,7 @@ import { AutoSaver, conflictBanner, TEXT_KINDS } from './common.js';
 
 // mount : élément qui reçoit l'éditeur. setState(texte, classe) : indicateur « Enregistré ».
 // opts : { prompt, onCopy, size } — prompt ouvre une petite fenêtre (lien), onCopy crée une copie modifiable.
-export async function openFileView(mount, { path, kind, size, setState, prompt, onCopy, data }) {
+export async function openFileView(mount, { path, kind, size, setState, prompt, onCopy, data, onAssistant }) {
   mount.replaceChildren(h('div', { class: 'editor-loading' }, h('span', { class: 'spinner' }), T('Ouverture…')));
   if (kind === 'model') {
     const { modelView } = await import('./model.js');
@@ -72,7 +72,7 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
   const bar = [];
   const modeBtns = {};
   let openTab = null;
-  function syncModes() {
+  let syncModes = function () {
     for (const [m, b] of Object.entries(modeBtns)) { b.classList.toggle('on', m === mode); b.setAttribute('aria-pressed', String(m === mode)); }
     if (openTab) openTab.hidden = mode !== 'web';
   }
@@ -93,9 +93,28 @@ export async function openFileView(mount, { path, kind, size, setState, prompt, 
     bar.push(group, openTab);
     syncModes();
   }
+  // Assistant de code : dans l'éditeur de code (code, texte, page web en mode « Code HTML »)
+  let aiBtn = null;
+  const codeTarget = () => (editor?.apply ? {
+    path,
+    language: path.split('.').pop().toLowerCase(),
+    getContent: () => editor.content,
+    getSelection: () => editor.selection(),
+    apply: (text, range) => editor.apply(text, range),
+  } : null);
+  if (onAssistant && ['code', 'text', 'document'].includes(kind)) {
+    aiBtn = h('button', { class: 'btn ghost small ai-open-btn', type: 'button', title: T('Assistant de code (Ctrl+J)'), 'aria-label': T('Assistant de code'), onclick: () => { const t = codeTarget(); if (t) onAssistant(t); } },
+      ico('sparkles', 'ic-s'), h('span', { text: T('Assistant') }));
+    bar.push(aiBtn);
+  }
+  const syncAi = () => { if (aiBtn) aiBtn.hidden = kind === 'document' && mode !== 'code'; };
+  const _sync = syncModes;
+  syncModes = () => { _sync(); syncAi(); };
+  syncAi();
   mount.replaceChildren(host);
   await build();
   return {
+    get assistantTarget() { return codeTarget(); },
     saver,
     toolbar: bar,
     get editor() { return editor; },

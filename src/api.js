@@ -5,6 +5,7 @@ import { openapi } from './openapi.js';
 import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
+import { buildConversation } from './assistant.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -220,6 +221,33 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
       const b = req.body || {};
       res.json(await codeAI.complete({ prefix: b.prefix, suffix: b.suffix, file: b.file, language: b.language }, { signal: ctrl.signal }));
+    }));
+
+    // ---------- chatbot IA et assistant de code ----------
+    // Ce que l'interface a besoin de savoir (sans réglage sensible).
+    r.get('/ai', owner, (_req, res) => {
+      const st = codeAI.status();
+      res.json({ chat: st.chatReady, complete: st.ready, model: st.chatModel || st.model, provider: st.provider });
+    });
+    // Réponse en flux : une ligne JSON par morceau ({ type: 'meta' | 'delta' | 'done' | 'error' }).
+    r.post('/ai/chat', owner, express.json({ limit: '2mb' }), ah(async (req, res) => {
+      const b = req.body || {};
+      const mode = b.mode === 'code' ? 'code' : 'notes';
+      if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+      const conv = await buildConversation(store, { messages: b.messages, mode, context: b.context || {} });
+      const ctrl = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
+      res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders?.();
+      const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
+      send({ type: 'meta', sources: conv.sources, target: conv.target, model: codeAI.status().chatModel || codeAI.status().model });
+      try {
+        const out = await codeAI.chat(conv.messages, { signal: ctrl.signal, onDelta: (text) => send({ type: 'delta', text }) });
+        send({ type: 'done', ms: out.ms, model: out.model });
+      } catch (e) {
+        if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
+      }
+      res.end();
     }));
   }
 

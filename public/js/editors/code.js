@@ -29,6 +29,16 @@ function languageFor(path, V) {
   }
 }
 
+// lignes ajoutées et enlevées (approximatif : compare les lignes sans tenir compte de l'ordre)
+export function lineDiff(a, b) {
+  const count = (t) => { const m = new Map(); for (const l of t.split('\n')) m.set(l, (m.get(l) || 0) + 1); return m; };
+  const ma = count(a), mb = count(b);
+  let plus = 0, minus = 0;
+  for (const [l, n] of mb) plus += Math.max(0, n - (ma.get(l) || 0));
+  for (const [l, n] of ma) minus += Math.max(0, n - (mb.get(l) || 0));
+  return { plus, minus };
+}
+
 const v = (name, fallback) => `var(${name}, ${fallback})`;
 
 // ai : texte grisé de l'IA (code et HTML) ; les suggestions locales sont toujours là.
@@ -100,6 +110,23 @@ export async function codeEditor(mount, { path, content, onChange, onSave, wrap 
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     },
     setWrap(on) { view.dispatch({ effects: wrapping.reconfigure(on ? V.EditorView.lineWrapping : []) }); },
+    // Pour l'assistant de code : la sélection, et remplacer le fichier ou la sélection (une seule étape, Ctrl+Z annule).
+    selection() {
+      const r = view.state.selection.main;
+      return { from: r.from, to: r.to, text: view.state.sliceDoc(r.from, r.to) };
+    },
+    apply(text, range = null) {
+      if (readOnly) throw new Error(T('Ce fichier est en lecture seule.'));
+      const doc = view.state.doc.toString();
+      let from = 0, to = doc.length, insert = text;
+      if (range) {
+        if (range.to > doc.length || view.state.sliceDoc(range.from, range.to) !== range.text) throw new Error(T('La sélection a changé depuis ta demande : refais-la.'));
+        ({ from, to } = range);
+      } else if (doc.endsWith('\n') && !text.endsWith('\n')) insert = `${text}\n`;
+      const before = view.state.sliceDoc(from, to);
+      view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input.assistant' });
+      return lineDiff(before, insert);
+    },
     focus() { view.focus(); },
     destroy() { view.destroy(); },
   };
