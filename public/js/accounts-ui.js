@@ -1,4 +1,4 @@
-// Réglages › Paramètres supplémentaires › Plusieurs comptes (propriétaire seulement).
+// Réglages › Comptes (propriétaire seulement).
 // Chaque personne invitée a sa propre base ; l'espace « Partagé » est commun à tous les comptes.
 import { T } from './i18n.js';
 import { api } from './api.js';
