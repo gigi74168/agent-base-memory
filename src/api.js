@@ -7,7 +7,7 @@ import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
 import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose, favicon } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, SEARCH_TOOL, EFFORT, effortOf, makeHint } from './assistant.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, searchTool, EFFORT, effortOf, makeHint } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { baseKey } from './bases.js';
@@ -303,11 +303,13 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             return;
           }
         };
+        // nombre de recherches encore permises pour cette réponse (25 en « Poussé »)
+        let left = eff.maxQueries;
         const runSearch = async (queries) => {
           send({ type: 'web', query: queries.join(' · '), queries });
           let found = [];
           let failed = '';
-          try { found = await searchMany(codeAI.settings.webUrl, queries, { signal: ctrl.signal, lang, from: web.length + 1, seen: seenUrls }); } catch (e) {
+          try { found = await searchMany(codeAI.settings.webUrl, queries, { signal: ctrl.signal, lang, from: web.length + 1, seen: seenUrls, maxQueries: queries.length, max: Math.min(24, Math.max(8, queries.length * 3)) }); } catch (e) {
             if (e.code === 'aborted') throw e;
             failed = e.message; // la réponse continue sans le web
           }
@@ -317,7 +319,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         };
         if (webOk) {
           // l'IA a un outil de recherche : on le lui dit dans le message système
-          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${SEARCH_TOOL}` };
+          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${searchTool(eff.lines)}` };
         }
         if ((b.web || eff.alwaysWeb) && webOk) {
           const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
@@ -327,7 +329,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const stopPlan = () => pc.abort();
           ctrl.signal.addEventListener('abort', stopPlan, { once: true });
           const timer = setTimeout(stopPlan, 15000);
-          try { queries = parsePlan((await codeAI.chat(planMessages(webQuery(q)), { signal: pc.signal, maxTokens: 120 })).text); } catch (e) {
+          try { queries = parsePlan((await codeAI.chat(planMessages(webQuery(q), eff.planMax), { signal: pc.signal, maxTokens: 40 * eff.planMax + 60 })).text, eff.planMax); } catch (e) {
             if (ctrl.signal.aborted) throw e;
           } finally { clearTimeout(timer); ctrl.signal.removeEventListener('abort', stopPlan); }
           const split = planQueries(q);
@@ -336,6 +338,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           if (!queries.length || (names && split.length > queries.length)) queries = split;
           if (!queries.length) queries = [webQuery(q)];
           // 2) une recherche par sujet, en même temps
+          queries = queries.slice(0, eff.planMax);
+          left -= queries.length;
           const { found, failed } = await runSearch(queries);
           addToLastUser(conv.messages, webContext(found, queries.join(' · '), { failed }));
         }
@@ -350,12 +354,16 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           text = '';
           out = await codeAI.chat(msgs, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (round >= eff.reads + eff.searches) break;
-          const ask = webOk && searches < eff.searches ? searchRequest(text) : null;
+          const ask = webOk && searches < eff.searches && left > 0 ? searchRequest(text, Math.min(eff.lines, left)) : null;
           if (ask) {
             searches++;
+            left -= ask.length;
             send({ type: 'search', queries: ask });
             const { found, failed } = await runSearch(ask);
-            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, ask.join(' · '), { failed })}\nRéponds maintenant à ma question précédente.` });
+            const next = left > 0 && searches < eff.searches && eff.maxQueries > 6
+              ? `\nSi des faits manquent encore, tu peux relancer des recherches (@search, ${left} au plus) ; sinon réponds maintenant à ma question précédente.`
+              : '\nRéponds maintenant à ma question précédente.';
+            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, ask.join(' · '), { failed })}${next}` });
             continue;
           }
           const want = reads < eff.reads ? readRequest(text) : null;

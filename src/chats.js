@@ -57,7 +57,7 @@ function cleanMessages(v) {
       if (Array.isArray(m.sources)) out.sources = m.sources.slice(0, 12).map((s) => ({ path: str(s?.path, 400), title: str(s?.title, 200) })).filter((s) => s.path);
       // pages web citées (v0.11) : seulement des adresses http(s)
       if (Array.isArray(m.web)) {
-        const web = m.web.slice(0, 8).map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600), ...(Number.isInteger(w?.n) && w.n > 0 && w.n < 100 ? { n: w.n } : {}) })).filter((w) => /^https?:\/\//i.test(w.url));
+        const web = m.web.slice(0, 8).map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600), ...(Number.isInteger(w?.n) && w.n > 0 && w.n < 1000 ? { n: w.n } : {}) })).filter((w) => /^https?:\/\//i.test(w.url));
         if (web.length) out.web = web;
       }
       // fichiers créés par l'IA dans la base (v0.11)
@@ -72,8 +72,8 @@ function cleanMessages(v) {
       }
       // recherches web faites pour cette réponse et leurs sources (v0.12)
       if (m.search && typeof m.search === 'object' && Array.isArray(m.search.queries)) {
-        const queries = m.search.queries.slice(0, 12).map((q) => ({ q: str(q?.q, 200), n: Math.max(0, Math.min(Number(q?.n) || 0, 99)) })).filter((q) => q.q);
-        const sources = (Array.isArray(m.search.sources) ? m.search.sources : []).slice(0, 24)
+        const queries = m.search.queries.slice(0, 25).map((q) => ({ q: str(q?.q, 200), n: Math.max(0, Math.min(Number(q?.n) || 0, 999)) })).filter((q) => q.q);
+        const sources = (Array.isArray(m.search.sources) ? m.search.sources : []).slice(0, 60)
           .map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600) })).filter((w) => /^https?:\/\//i.test(w.url));
         if (queries.length) out.search = { queries, sources };
       }

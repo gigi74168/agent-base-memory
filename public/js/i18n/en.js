@@ -1375,4 +1375,5 @@ export default {
   "Tokens par {unit}": "Tokens per {unit}",
   "heure": "hour",
   "jour": "day",
+  "Code ou page web": "Code or web page",
 };

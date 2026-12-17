@@ -83,7 +83,7 @@ function buildPage(ctx) {
   // ce que l'IA doit créer (menu « + ») et les fichiers joints (texte seulement)
   let make = null;
   let attach = []; // { name, size, text }
-  const MAKES = { note: ['paper', T('Note'), '.md'], document: ['pen', T('Document'), '.html'], sheet: ['grid', T('Tableur'), '.csv'], slides: ['multiples-screens', T('Présentation'), '.slides.md'], board: ['board', T('Tableau de projet'), '.board.json'] };
+  const MAKES = { note: ['paper', T('Note'), '.md'], document: ['pen', T('Document'), '.html'], sheet: ['grid', T('Tableur'), '.csv'], slides: ['multiples-screens', T('Présentation'), '.slides.md'], board: ['board', T('Tableau de projet'), '.board.json'], code: ['code', T('Code ou page web'), '.html, .js, .py…'] };
   const pending = h('div', { class: 'composer-chips', hidden: true });
   function drawPending() {
     const chips = [];
@@ -409,10 +409,22 @@ function buildPage(ctx) {
       const target = blk.path;
       const made = (m.created || []).includes(target);
       const openBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-ai-open': target, hidden: !made, onclick: () => ctx.openPath(target) }, ico('external-link', 'ic-s'), T('Ouvrir'));
+      // page web créée : aperçu en direct juste sous le code, isolé comme dans l'appli
+      const page = /\.html?$/i.test(target) && made;
+      const previewBtn = page ? h('button', { class: 'btn ghost small', type: 'button', 'data-ai-preview': target, 'aria-expanded': 'false' }, ico('eye', 'ic-s'), T('Aperçu')) : '';
+      if (page) {
+        previewBtn.onclick = () => {
+          const box = previewBtn.closest('.ai-code-tools').nextElementSibling;
+          if (box?.classList.contains('ai-page-preview')) { box.remove(); previewBtn.setAttribute('aria-expanded', 'false'); return; }
+          const frame = h('iframe', { class: 'web-preview', title: T('Aperçu de la page'), sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-forms allow-pointer-lock', referrerpolicy: 'no-referrer', src: `/view/${target.split('/').map(encodeURIComponent).join('/')}?v=${Date.now()}` });
+          previewBtn.closest('.ai-code-tools').after(h('div', { class: 'ai-page-preview web-preview-wrap' }, frame));
+          previewBtn.setAttribute('aria-expanded', 'true');
+        };
+      }
       const makeBtn = h('button', { class: `btn ${made ? 'ghost' : 'primary'} small`, type: 'button', 'data-ai-create': target, disabled: made }, ico(made ? 'check' : kindIcon(target), 'ic-s'), made ? T('Créé') : T('Créer dans ta base'));
       makeBtn.onclick = () => createFile(m, target, blk.code, makeBtn);
       pre.before(h('div', { class: 'ai-file-head', 'data-ai-file': target }, ico(kindIcon(target), 'ic-s'), h('b', { text: target }), h('span', { class: 'ai-file-kind', text: kindName(target) })));
-      pre.after(h('div', { class: 'ai-code-tools' }, makeBtn, openBtn,
+      pre.after(h('div', { class: 'ai-code-tools' }, makeBtn, openBtn, previewBtn,
         h('button', { class: 'btn ghost small', type: 'button', onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), T('Copier'))));
     });
   }
