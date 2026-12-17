@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.10.1] - 2026-12-17
+
+### Chat IA
+- Sous la réponse, seules les notes vraiment utilisées s'affichent (citées ou lues), 3 au plus avec « +N » pour voir le reste.
+- Quand tu choisis un dossier, « ce dossier » le désigne bien (l'IA ne te redemande plus lequel), et elle te tutoie.
+
 ## [0.10.0] - 2026-12-17
 
 ### Nouveau thème « Studio »

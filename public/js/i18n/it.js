@@ -1203,4 +1203,6 @@ export default {
   "Sélectionne un passage.": "Seleziona un passaggio.",
   "Passage trop long : sélectionne moins de texte.": "Passaggio troppo lungo: seleziona meno testo.",
   "Dis à l'IA quoi faire.": "Di' all'IA cosa fare.",
+  "Notes utilisées :": "Note usate:",
+  "Voir toutes les notes": "Mostra tutte le note",
 };

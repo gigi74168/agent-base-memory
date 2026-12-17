@@ -29,7 +29,7 @@ test.beforeAll(async () => {
       } else if (sys.includes('coding agent')) {
         pieces = ['Ok.'];
       } else {
-        pieces = ['D\'après ton dossier, ', 'il reste **12 câbles**.'];
+        pieces = ['D\'après ta note [[Inventaire]], ', 'il reste **12 câbles**.'];
       }
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       for (const p of pieces) { res.write(`${JSON.stringify({ message: { role: 'assistant', content: p }, done: false })}\n`); await new Promise((r) => setTimeout(r, 20)); }

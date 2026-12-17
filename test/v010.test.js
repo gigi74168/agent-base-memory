@@ -43,7 +43,7 @@ test('thème Studio : clair, sombre et auto définis, par défaut pour tout le m
 
 // ---------- éditeur IA ----------
 import http from 'node:http';
-import { editConversation, cleanEdit } from '../src/assistant.js';
+import { editConversation, cleanEdit, usedSources } from '../src/assistant.js';
 
 test('éditeur IA : consigne, passage et contexte, réponse sans emballage', () => {
   const m = editConversation({ text: 'Bonjour tout le monde', instruction: '  Raccourcis  ', before: 'x'.repeat(3000) + 'AVANT', after: 'APRÈS' + 'y'.repeat(3000), title: 'Ma note' });
@@ -98,4 +98,36 @@ test('code à 6 cases et zone d\'import : branchés sur les écrans', async () =
   assert.doesNotMatch(app + onb, /class: 'input code-input'/);
   assert.match(app, /dropzone\(\{/);
   assert.match(app, /attachAiEditor\(/);
+});
+
+test('chat : seules les notes utilisées sont montrées en sources', () => {
+  const src = [
+    { path: 'cours/Journal de Claude.md', title: 'Journal de Claude' },
+    { path: 'anglais/Unit 1.md', title: 'Manuel d\'anglais partie 1' },
+    { path: 'eco/Cahier.md', title: 'Cahier d\'économie' },
+    { path: 'art/Activite 5.md', title: 'Activité 5' },
+  ];
+  assert.deepEqual(usedSources('Pour faire un résumé, dis-moi de quoi.', src), []);
+  assert.deepEqual(usedSources('D\'après [[Cahier d\'économie]], oui.', src).map((s) => s.path), ['eco/Cahier.md']);
+  assert.deepEqual(usedSources('Ton cahier d’économie… et le manuel d\'anglais partie 1 disent ça.', src).map((s) => s.path), ['anglais/Unit 1.md', 'eco/Cahier.md']);
+  assert.deepEqual(usedSources('Prends ton cahier.', src), []);
+  assert.deepEqual(usedSources('Voir [[activite 5]].', src).map((s) => s.path), ['art/Activite 5.md']);
+  assert.deepEqual(usedSources('Rien.', src, { read: ['cours/Journal de Claude.md'], pinned: ['eco/Cahier.md'] }).map((s) => s.path), ['cours/Journal de Claude.md', 'eco/Cahier.md']);
+});
+
+test('chat : « ce dossier » = le dossier choisi, et l\'IA tutoie', async () => {
+  const { buildConversation } = await import('../src/assistant.js');
+  const notes = [{ path: 'memory/projects/Base.md', title: 'Base', folder: 'memory/projects', mtime: '2026-12-17', content: '# Base\n\nProjet NAS.' }];
+  const store = {
+    search: async () => [],
+    list: async () => notes,
+    listFiles: async () => [{ path: 'memory/data.csv', kind: 'csv' }],
+    get: async (p) => notes.find((n) => n.path === p),
+  };
+  const conv = await buildConversation(store, { messages: [{ role: 'user', content: 'Regarde dans ce dossier' }], context: { folders: ['memory'] } });
+  const sys = conv.messages[0].content;
+  assert.match(sys, /never ask which folder/);
+  assert.match(sys, /"memory"/);
+  assert.match(sys, /memory\/projects\/Base\.md \(shown above\)/);
+  assert.match(sys, /informal « tu »/);
 });
