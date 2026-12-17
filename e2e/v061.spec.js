@@ -56,15 +56,25 @@ test('stats : les requêtes d\'un agent apparaissent dans Réglages › Stats', 
   const agent = await playwright.request.newContext({ baseURL: ti.project.use.baseURL || `http://127.0.0.1:${process.env.E2E_PORT || 3399}`, extraHTTPHeaders: { Authorization: `Bearer ${tok}` }, storageState: undefined });
   for (let i = 0; i < 3; i++) expect((await agent.get('/api/v1/notes')).status()).toBe(200);
   expect((await agent.get('/api/v1/tags')).status()).toBe(200);
+  // et 2 appels MCP
+  for (let i = 0; i < 2; i++) {
+    const r = await agent.post('/mcp', { headers: { Accept: 'application/json, text/event-stream' }, data: { jsonrpc: '2.0', id: i + 1, method: 'tools/call', params: { name: 'list_tags', arguments: {} } } });
+    expect(r.status()).toBe(200);
+  }
   await agent.dispose();
 
   await page.goto('/settings/stats');
   await expect(page.locator('h1#settings-title')).toHaveText('Stats');
   const card = page.locator('.stats-agent', { hasText: name });
   await expect(card).toBeVisible();
-  await expect(card.locator('.stats-agent-total')).toHaveText('4');
+  await expect(card.locator('.stats-agent-total')).toHaveText('6');
   await expect(card).toContainText('GET notes · 3');
+  await expect(card).toContainText('API 4');
+  await expect(card).toContainText('MCP 2');
+  await expect(card).toContainText('list_tags · 2');
   await expect(page.locator('.stats-bars .bar')).toHaveCount(7);
+  // la barre du jour a une vraie hauteur (le graphe s'affiche)
+  await expect.poll(() => page.locator('.stats-bars .bar i').last().evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(60);
   await page.locator('.lang-chip[data-days="30"]').click();
   await expect(page.locator('.stats-bars .bar')).toHaveCount(30);
   await shot(page, ti, 'stats');
@@ -117,6 +127,13 @@ test('tableur animé : le cadre suit la sélection, les lignes naissent, s\'effa
     expect(Math.abs(a.y - b.y)).toBeLessThan(4);
   };
   await near(cell(2, 1));
+  // les en-têtes de la sélection restent opaques (le contenu ne passe pas dessous en défilant)
+  const alpha = await page.locator('th.hl').first().evaluate((el) => {
+    const c = document.createElement('canvas').getContext('2d');
+    c.fillStyle = getComputedStyle(el).backgroundColor; c.fillRect(0, 0, 1, 1);
+    return c.getImageData(0, 0, 1, 1).data[3];
+  });
+  expect(alpha).toBe(255);
   // une ligne ajoutée apparaît en douceur
   await page.getByRole('button', { name: 'Insérer une ligne en dessous' }).click();
   await expect(page.locator('td.born-row').first()).toBeAttached();

@@ -373,11 +373,13 @@ export function sheetEditor(mount, { path, content, onChange }) {
     const before = rest.map((x, i) => ({ from: x.from, to: i + header })).filter((m) => m.from !== m.to && m.to < 400);
     const rowH = cellEl(header, c)?.getBoundingClientRect().height || 30;
     commitChange();
+    // trajet limité à quelques lignes (sinon des trous et des cellules décalées de leur numéro de ligne)
+    // et fondu : chaque ligne glisse un peu vers sa place en apparaissant
     if (!calm()) for (const { from, to } of before) {
-      const dy = (from - to) * rowH;
+      const dy = Math.sign(from - to) * Math.min(Math.abs(from - to), 1) * rowH * 0.45;
       table.querySelectorAll(`td[data-r="${to}"]`).forEach((td) => td.animate(
-        [{ transform: `translateY(${dy}px)`, background: 'color-mix(in srgb, var(--accent) 10%, var(--bg))' }, { transform: 'none' }],
-        { duration: 460 + Math.min(240, Math.abs(from - to) * 12), easing: 'cubic-bezier(.2,.8,.2,1)' }));
+        [{ transform: `translateY(${dy}px)`, opacity: 0.15, background: 'color-mix(in srgb, var(--accent) 10%, var(--bg))' }, { transform: 'none', opacity: 1 }],
+        { duration: 380, delay: Math.min(to - header, 20) * 12, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
     }
     toast(header ? T('Trié (la 1re ligne reste en titre)') : T('Trié'));
   }
