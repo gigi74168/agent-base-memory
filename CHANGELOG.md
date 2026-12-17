@@ -2,6 +2,19 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.11.2] - 2026-12-17
+
+### Ajouté
+- Le chat IA a un vrai **outil de recherche web** :
+  - avant de répondre, l'IA choisit elle-même quoi chercher, un sujet à la fois : « Qui est Emmanuel Macron et Loïc Hervé » lance deux recherches, « Emmanuel Macron » puis « Loïc Hervé », au lieu de chercher la phrase entière ;
+  - pendant sa réponse, si les résultats ne suffisent pas, elle peut relancer une recherche (2 fois au plus), même sans le bouton Web ;
+  - on voit ce qu'elle cherche : « Cherche sur le web : « Emmanuel Macron », « Loïc Hervé » ».
+- Wikipédia : la page dont le titre correspond au nom cherché passe en premier.
+- Réglages › IA : le bouton « Tester » dit quel moteur répond depuis ton serveur (Wikipédia, DuckDuckGo, DuckDuckGo lite), pour voir si l'un d'eux est bloqué.
+
+### Corrigé
+- Chat : une bande vide d'environ 280 px restait à droite de l'écran. Le chat prend maintenant toute la largeur.
+
 ## [0.11.1] - 2026-12-17
 
 ### Corrigé

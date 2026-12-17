@@ -1231,4 +1231,9 @@ export default {
   "Déplacer la discussion": "Move conversation",
   "Modifier le message": "Edit message",
   "La réponse sera refaite.": "The answer will be redone.",
+  "Cherche sur le web : {q}": "Searching the web: {q}",
+  "ok": "ok",
+  "{n} résultats": "{n} results",
+  "réponse {s}, aucun résultat": "answered {s}, no results",
+  "injoignable": "unreachable",
 };

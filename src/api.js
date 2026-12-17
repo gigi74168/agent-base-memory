@@ -6,8 +6,8 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { search as searchWeb, webContext, usedWeb, webQuery } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit } from './assistant.js';
+import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose } from './websearch.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, SEARCH_TOOL, MAX_SEARCH_ROUNDS } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { baseKey } from './bases.js';
@@ -244,8 +244,13 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
       const t0 = Date.now();
-      const results = await searchWeb(url, 'Wikipedia', { lang: langOf(req) });
-      res.json({ ok: true, count: results.length, first: results[0]?.title || '', ms: Date.now() - t0 });
+      // moteur intégré : on dit aussi quel moteur répond depuis ce serveur
+      const [found, engines] = await Promise.all([
+        searchWeb(url, 'Wikipedia', { lang: langOf(req) }).catch((e) => { if (url) throw e; return []; }),
+        url ? null : diagnose({ lang: langOf(req) }),
+      ]);
+      if (!url && !found.length) throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
+      res.json({ ok: true, count: found.length, first: found[0]?.title || '', ms: Date.now() - t0, engines: engines || undefined });
     }));
     r.post('/code-ai/complete', session, needAi, express.json({ limit: '1mb' }), ah(async (req, res) => {
       // si l'éditeur annule (tu continues de taper), on annule aussi la demande au fournisseur
@@ -275,32 +280,73 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
       send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: codeAI.status().chatModel || codeAI.status().model });
       try {
-        // Recherche web (si demandée et un SearXNG est réglé) : les résultats vont dans le message système.
+        // Outil « recherche web » : l'IA choisit ses mots-clés (un par sujet), l'appli cherche,
+        // et l'IA peut relancer elle-même une recherche pendant sa réponse (« @search … »).
         let web = [];
-        if (b.web && mode === 'notes' && codeAI.status().webReady) {
-          const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
-          send({ type: 'web', query: webQuery(q) });
+        const seenUrls = new Set();
+        const webOk = mode === 'notes' && codeAI.status().webReady;
+        const lang = langOf(req);
+        const addToLastUser = (list, extra) => {
+          for (let i = list.length - 1; i > 0; i--) {
+            if (list[i].role !== 'user') continue;
+            list[i] = { ...list[i], content: list[i].content + extra };
+            return;
+          }
+        };
+        const runSearch = async (queries) => {
+          send({ type: 'web', query: queries.join(' · '), queries });
+          let found = [];
           let failed = '';
-          try { web = await searchWeb(codeAI.settings.webUrl, q, { signal: ctrl.signal, lang: langOf(req) }); } catch (e) {
+          try { found = await searchMany(codeAI.settings.webUrl, queries, { signal: ctrl.signal, lang, from: web.length + 1, seen: seenUrls }); } catch (e) {
             if (e.code === 'aborted') throw e;
             failed = e.message; // la réponse continue sans le web
           }
-          send({ type: 'web', results: web.map((r, i) => ({ ...r, n: i + 1 })), error: failed || undefined });
-          // les résultats vont après la dernière question (pas dans le message système avec les notes)
-          for (let i = conv.messages.length - 1; i > 0; i--) {
-            if (conv.messages[i].role !== 'user') continue;
-            conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + webContext(web, webQuery(q), { failed }) };
-            break;
-          }
+          web = [...web, ...found];
+          send({ type: 'web', queries, results: web.map(({ title, url, snippet, n }) => ({ title, url, snippet, n })), found: found.length, error: failed || undefined });
+          return { found, failed };
+        };
+        if (webOk) {
+          // l'IA a un outil de recherche : on le lui dit dans le message système
+          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${SEARCH_TOOL}` };
         }
-        // L'IA peut demander à lire des fichiers (« @read chemin ») : on les lui donne, jusqu'à 3 fois.
+        if (b.web && webOk) {
+          const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
+          // 1) l'IA choisit quoi chercher (réponse courte, 15 s au plus) ; sinon on découpe la question
+          let queries = [];
+          const pc = new AbortController();
+          const stopPlan = () => pc.abort();
+          ctrl.signal.addEventListener('abort', stopPlan, { once: true });
+          const timer = setTimeout(stopPlan, 15000);
+          try { queries = parsePlan((await codeAI.chat(planMessages(webQuery(q)), { signal: pc.signal, maxTokens: 120 })).text); } catch (e) {
+            if (ctrl.signal.aborted) throw e;
+          } finally { clearTimeout(timer); ctrl.signal.removeEventListener('abort', stopPlan); }
+          const split = planQueries(q);
+          // plusieurs noms propres (« Emmanuel Macron et Loïc Hervé ») : une recherche chacun, même si le modèle les a collés
+          const names = split.length > 1 && split.every((x) => /^[A-ZÀ-Ý0-9]/u.test(x));
+          if (!queries.length || (names && split.length > queries.length)) queries = split;
+          if (!queries.length) queries = [webQuery(q)];
+          // 2) une recherche par sujet, en même temps
+          const { found, failed } = await runSearch(queries);
+          addToLastUser(conv.messages, webContext(found, queries.join(' · '), { failed }));
+        }
+        // L'IA peut demander à lire des fichiers (« @read chemin ») ou à chercher sur le web (« @search … »).
         const msgs = [...conv.messages];
         let out;
         let text = '';
         const readPaths = [];
+        let searches = 0;
         for (let round = 0; ; round++) {
           text = '';
           out = await codeAI.chat(msgs, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          if (round >= MAX_READ_ROUNDS + MAX_SEARCH_ROUNDS) break;
+          const ask = webOk && searches < MAX_SEARCH_ROUNDS ? searchRequest(text) : null;
+          if (ask) {
+            searches++;
+            send({ type: 'search', queries: ask });
+            const { found, failed } = await runSearch(ask);
+            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, ask.join(' · '), { failed })}\nRéponds maintenant à ma question précédente.` });
+            continue;
+          }
           const want = round < MAX_READ_ROUNDS ? readRequest(text) : null;
           if (!want) break;
           const rep = await readReply(req.store, want);

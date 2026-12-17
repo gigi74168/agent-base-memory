@@ -139,6 +139,13 @@ export function chatAiPanel({ onOpen } = {}) {
       const r = await api('POST', '/api/v1/code-ai/web-test', { body: { url: webIn.value.trim() } });
       webResult.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
         h('span', { text: T('{n} résultats en {ms} ms', { n: r.count, ms: r.ms }) + (r.first ? ` : « ${r.first} »` : '') }));
+      // moteur intégré : lequel répond depuis ton serveur
+      if (r.engines) {
+        const row = (name, e) => h('li', {}, h('span', { class: `badge ${e?.count ? 'ok' : 'err'}`, text: e?.count ? T('ok') : T('bloqué') }), ` ${name} : `,
+          h('span', { text: e?.count ? T('{n} résultats', { n: e.count }) : e?.status ? T('réponse {s}, aucun résultat', { s: e.status }) : T('injoignable') }));
+        webResult.append(h('ul', { class: 'web-engines' },
+          row('Wikipédia', r.engines.wikipedia), row('DuckDuckGo', r.engines.duckduckgo), row('DuckDuckGo lite', r.engines.duckduckgoLite)));
+      }
     } catch (ex) {
       webResult.replaceChildren(h('span', { class: 'badge err', text: T('erreur') }), ' ', h('span', { text: T(ex.message) }));
     } finally { b.disabled = false; }

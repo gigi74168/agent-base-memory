@@ -123,6 +123,14 @@ export async function readReply(store, paths) {
   return { read, message: `Here are the files you asked for:\n\n${parts.join('\n\n')}\n\nNow answer my previous request. Do not ask to read the same files again.` };
 }
 
+// Outil de recherche web, ajouté au message système quand la recherche web est prête.
+export const MAX_SEARCH_ROUNDS = 2;
+export const SEARCH_TOOL = [
+  'You have a web search tool.',
+  'If you need facts you are not sure about (a person, a recent event, a place, a figure) and the question has no web search block, or its results do not answer, reply ONLY with one line per search: @search keywords (nothing else, at most 3 lines, short keywords, one subject per line, names exactly as the user wrote them), and you will get the results.',
+  'Never search the whole question as one sentence. Never make up facts about real people.',
+].join(' ');
+
 const NOTES_SYSTEM = [
   'You are the assistant of a personal knowledge base made of Markdown notes.',
   'Answer in the language of the user\'s last message, in a friendly and concise way, using Markdown. In French, use the informal « tu ».',

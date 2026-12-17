@@ -1231,4 +1231,9 @@ export default {
   "Déplacer la discussion": "Sposta conversazione",
   "Modifier le message": "Modifica messaggio",
   "La réponse sera refaite.": "La risposta verrà rifatta.",
+  "Cherche sur le web : {q}": "Cerca sul web: {q}",
+  "ok": "ok",
+  "{n} résultats": "{n} risultati",
+  "réponse {s}, aucun résultat": "risposta {s}, nessun risultato",
+  "injoignable": "irraggiungibile",
 };
