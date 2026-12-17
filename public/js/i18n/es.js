@@ -1227,4 +1227,8 @@ export default {
   "SearXNG (facultatif)": "SearXNG (opcional)",
   "Vide : moteur intégré à l'appli (DuckDuckGo + Wikipédia), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.": "Vacío: motor integrado en la app (DuckDuckGo + Wikipedia), nada que instalar. Con tu SearXNG, añade «json» a search.formats.",
   "La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).": "La búsqueda web no responde (DuckDuckGo y Wikipedia inaccesibles).",
+  "Renommer la discussion": "Renombrar conversación",
+  "Déplacer la discussion": "Mover conversación",
+  "Modifier le message": "Editar mensaje",
+  "La réponse sera refaite.": "La respuesta se volverá a generar.",
 };

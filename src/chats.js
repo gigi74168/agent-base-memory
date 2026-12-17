@@ -37,7 +37,7 @@ function cleanMessages(v) {
       if (Array.isArray(m.sources)) out.sources = m.sources.slice(0, 12).map((s) => ({ path: str(s?.path, 400), title: str(s?.title, 200) })).filter((s) => s.path);
       // pages web citées (v0.11) : seulement des adresses http(s)
       if (Array.isArray(m.web)) {
-        const web = m.web.slice(0, 8).map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600) })).filter((w) => /^https?:\/\//i.test(w.url));
+        const web = m.web.slice(0, 8).map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600), ...(Number.isInteger(w?.n) && w.n > 0 && w.n < 100 ? { n: w.n } : {}) })).filter((w) => /^https?:\/\//i.test(w.url));
         if (web.length) out.web = web;
       }
       // fichiers créés par l'IA dans la base (v0.11)
