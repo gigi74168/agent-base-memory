@@ -49,7 +49,7 @@ export class Renderer {
     return ws.toString();
   }
 
-  async _shot({ path, slide = null, device = 'ordinateur', width = null, fullPage = true, theme = null }) {
+  async _shot({ path, slide = null, device = 'ordinateur', width = null, fullPage = true, theme = null, as = {} }) {
     if (!this.enabled) throw new HttpError(503, 'render_unavailable', 'Les captures d\'écran ne sont pas activées : ajoute le service « rendu » (navigateur sans écran) à ton docker-compose et les variables RENDER_URL et RENDER_APP_URL. Voir docs/captures.md.');
     if (slide != null && !(Number.isInteger(Number(slide)) && Number(slide) >= 1)) throw new HttpError(400, 'bad_slide', 'slide doit être un numéro de diapo (1, 2, 3…).');
     let wsUrl;
@@ -71,7 +71,7 @@ export class Renderer {
       const h = slide ? Math.round(w * 9 / 16) : (mobile ? 844 : 800);
       await s('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile });
       await s('Emulation.setScrollbarsHidden', { hidden: true }).catch(() => {});
-      const session = this.auth.issueRenderSession(120000);
+      const session = this.auth.issueRenderSession(120000, as);
       await s('Network.setCookie', { name: SESSION_COOKIE, value: session.token, url: this.appUrl, httpOnly: true, sameSite: 'Lax', expires: Math.floor(session.expires.getTime() / 1000) });
       const q = new URLSearchParams({ path });
       if (slide) q.set('diapo', String(slide));

@@ -156,6 +156,16 @@ Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, OpenAI, El
 - Avec les autres, le code autour du curseur (6 000 caractères avant, 2 000 après) est envoyé au fournisseur.
 - La clé reste sur le serveur, dans `.agent-base-memory/code-ai.json` (mode 600), et ne revient jamais au navigateur. Les agents (jetons, MCP) n'y ont pas accès.
 
+## Assistant de code
+
+Dans un fichier de code, bouton **Assistant** (ou ✨, ou **Ctrl+J**) : l'assistant voit le fichier et ta sélection.
+
+- Demande « explique ce code », « trouve les bugs », « ajoute des commentaires »… ou ce que tu veux.
+- Quand il propose du code : **Appliquer au fichier** (tout le fichier) ou **Remplacer la sélection**. Le nombre de lignes changées s'affiche, **Ctrl+Z** annule.
+- Hors d'un fichier de code, le même bouton ouvre le **chatbot** qui répond à partir de tes notes.
+
+Réglages › Paramètres supplémentaires › **Chatbot IA** : activer, choisir un modèle de discussion, **Tester**.
+
 ## Excel, PowerPoint
 
 Ces fichiers s'affichent en aperçu. Le bouton **Modifier une copie** crée à côté un fichier modifiable :

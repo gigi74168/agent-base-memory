@@ -40,6 +40,9 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `CODE_AI_MODEL` | vide | Modèle, ex. `qwen2.5-coder:1.5b`. |
 | `CODE_AI_KEY` / `CODE_AI_KEY_FILE` | vide | Clé API (ou fichier qui la contient). Jamais renvoyée au navigateur. |
 | `CODE_AI_MAX_TOKENS` | `128` | Longueur maximale d'une proposition. |
+| `CODE_AI_CHAT` | `true` | Chatbot IA et assistant de code. `false` pour les couper. |
+| `CODE_AI_CHAT_MODEL` | vide | Modèle de discussion (vide = le même que la prédiction). Ex. `llama3.1:8b`. |
+| `CODE_AI_CHAT_MAX_TOKENS` | `2048` | Longueur maximale d'une réponse du chatbot. |
 | `RENDER_APP_URL` | `http://memory:3000` | Adresse où le service de rendu joint l'appli. À changer seulement si le service de l'appli ne s'appelle pas `memory` dans ton compose. |
 
 ## Compose (`.env`)

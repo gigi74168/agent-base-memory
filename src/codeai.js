@@ -21,6 +21,8 @@ const MAX_PREFIX = 6000;
 const MAX_SUFFIX = 2000;
 const MAX_OUT = 2000;
 const TIMEOUT_MS = 20_000;
+const CHAT_IDLE_MS = 90_000;
+const MAX_CHAT_OUT = 200_000;
 
 const SYSTEM_PROMPT = [
   'You are a code completion engine inside a code editor.',
@@ -76,8 +78,11 @@ export class CodeAI {
       key: env.CODE_AI_KEY || '',
       keyFile: env.CODE_AI_KEY_FILE || '',
       maxTokens: Number(env.CODE_AI_MAX_TOKENS) || 128,
+      chatEnabled: !/^(0|false|non|no)$/i.test(env.CODE_AI_CHAT || ''),
+      chatModel: env.CODE_AI_CHAT_MODEL || '',
+      chatMaxTokens: Number(env.CODE_AI_CHAT_MAX_TOKENS) || 2048,
     } : null;
-    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128 };
+    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048 };
   }
 
   async init() {
@@ -92,6 +97,9 @@ export class CodeAI {
   }
 
   get settings() { return this.managedByEnv ? this.envSettings : this.data; }
+
+  // Réglages du chatbot : même fournisseur, modèle à part si choisi (sinon celui de la prédiction).
+  chatSettings(s = this.settings) { return { ...s, model: s.chatModel || s.model }; }
 
   provider(s = this.settings) { return PROVIDERS[s.provider] || null; }
 
@@ -113,6 +121,10 @@ export class CodeAI {
       model: s.model,
       hasKey: Boolean(s.key),
       maxTokens: s.maxTokens,
+      chatEnabled: Boolean(s.chatEnabled),
+      chatReady: Boolean(s.chatEnabled) && this.configured(this.chatSettings(s)),
+      chatModel: s.chatModel || '',
+      chatMaxTokens: s.chatMaxTokens || 2048,
       providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url, needsKey: p.key })),
     };
   }
@@ -136,6 +148,9 @@ export class CodeAI {
     if (body.clearKey) next.key = '';
     if ('maxTokens' in body) next.maxTokens = Math.min(512, Math.max(16, Number(body.maxTokens) || 128));
     if ('enabled' in body) next.enabled = Boolean(body.enabled);
+    if ('chatEnabled' in body) next.chatEnabled = Boolean(body.chatEnabled);
+    if ('chatModel' in body) next.chatModel = str(body.chatModel, 200).trim();
+    if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
     this.data = next;
     await this.save();
     return this.status();
@@ -222,6 +237,111 @@ export class CodeAI {
       raw = out.choices?.[0]?.message?.content ?? out.choices?.[0]?.text ?? '';
     }
     return { text: cleanCompletion(raw, input), ms: Date.now() - t0, model: s.model };
+  }
+
+  // Discussion (chatbot et assistant de code) : renvoie le texte morceau par morceau (onDelta).
+  // messages : [{ role: 'system'|'user'|'assistant', content }]
+  async chat(messages, { signal, onDelta = () => {}, maxTokens = null } = {}) {
+    const s = this.chatSettings();
+    if (!this.settings.chatEnabled || !this.configured(s)) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+    const base = this.baseUrl(s);
+    const ollama = this.provider(s).kind === 'ollama';
+    const max = Math.min(8192, maxTokens || s.chatMaxTokens || 2048);
+    const url = ollama ? `${base}/api/chat` : `${base}/chat/completions`;
+    const body = ollama
+      ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max } }
+      : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max };
+    const ctrl = new AbortController();
+    let timer = null;
+    // pas de nouvelles du fournisseur pendant CHAT_IDLE_MS : on abandonne
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(new Error('timeout')), CHAT_IDLE_MS); };
+    const onAbort = () => ctrl.abort(new Error('aborted'));
+    signal?.addEventListener('abort', onAbort, { once: true });
+    arm();
+    const t0 = Date.now();
+    let text = '';
+    try {
+      let res;
+      try {
+        res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
+      } catch (e) {
+        if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
+        if (ctrl.signal.aborted) throw new HttpError(504, 'ai_timeout', 'Le fournisseur d\'IA n\'a pas répondu à temps.', { expose: true });
+        throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+      }
+      if (!res.ok) {
+        const raw = await res.text().catch(() => '');
+        let json = null;
+        try { json = JSON.parse(raw); } catch { /* texte */ }
+        const msg = json?.error?.message || json?.error || json?.message || raw.slice(0, 200);
+        const code = res.status === 401 || res.status === 403 ? 'ai_auth' : res.status === 404 ? 'ai_not_found' : res.status === 429 ? 'ai_rate_limited' : 'ai_error';
+        const human = code === 'ai_auth' ? 'Le fournisseur d\'IA refuse la clé.' : code === 'ai_not_found' ? 'Modèle ou adresse introuvable chez le fournisseur d\'IA.' : code === 'ai_rate_limited' ? 'Trop de demandes : le fournisseur d\'IA demande d\'attendre.' : 'Le fournisseur d\'IA a renvoyé une erreur.';
+        throw new HttpError(502, code, human, { expose: true, detail: String(msg).slice(0, 300), upstreamStatus: res.status });
+      }
+      const type = res.headers.get('content-type') || '';
+      // réponse d'un coup (fournisseur qui ignore stream: true)
+      if (/application\/json/i.test(type) && !ollama) {
+        const json = await res.json();
+        text = json.choices?.[0]?.message?.content ?? '';
+        if (text) onDelta(text);
+      } else {
+        const decoder = new TextDecoder();
+        let buf = '';
+        let thinking = false;
+        const push = (piece) => {
+          if (!piece) return;
+          // modèles « qui réfléchissent » : on n'envoie pas <think>…</think>
+          let out = '';
+          let rest = piece;
+          while (rest) {
+            if (thinking) {
+              const end = rest.indexOf('</think>');
+              if (end === -1) { rest = ''; break; }
+              rest = rest.slice(end + 8); thinking = false;
+            } else {
+              const start = rest.indexOf('<think>');
+              if (start === -1) { out += rest; rest = ''; } else { out += rest.slice(0, start); rest = rest.slice(start + 7); thinking = true; }
+            }
+          }
+          if (out) { text += out; onDelta(out); }
+        };
+        const line = (l) => {
+          const t = l.trim();
+          if (!t) return;
+          if (ollama) {
+            let j; try { j = JSON.parse(t); } catch { return; }
+            if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error).slice(0, 300) });
+            push(j.message?.content || '');
+            return;
+          }
+          if (!t.startsWith('data:')) return;
+          const data = t.slice(5).trim();
+          if (data === '[DONE]') return;
+          let j; try { j = JSON.parse(data); } catch { return; }
+          if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error.message || j.error).slice(0, 300) });
+          push(j.choices?.[0]?.delta?.content || j.choices?.[0]?.message?.content || '');
+        };
+        try {
+          for await (const chunk of res.body) {
+            arm();
+            buf += decoder.decode(chunk, { stream: true });
+            let i;
+            while ((i = buf.indexOf('\n')) !== -1) { line(buf.slice(0, i)); buf = buf.slice(i + 1); }
+            if (text.length > MAX_CHAT_OUT) break;
+          }
+          line(buf);
+        } catch (e) {
+          if (e instanceof HttpError) throw e;
+          if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
+          if (ctrl.signal.aborted) throw new HttpError(504, 'ai_timeout', 'Le fournisseur d\'IA n\'a pas répondu à temps.', { expose: true });
+          throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+        }
+      }
+      return { text, ms: Date.now() - t0, model: s.model };
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   // Liste des modèles du fournisseur (pour le menu des réglages). Accepte des réglages pas encore enregistrés.

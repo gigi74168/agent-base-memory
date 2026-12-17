@@ -118,3 +118,80 @@ export function codeAiPanel() {
   api('GET', '/api/v1/code-ai').then((s) => { st = s; draw(); }).catch((e) => box.replaceChildren(h('p', { class: 'empty', text: T(e.message) })));
   return box;
 }
+
+// Réglages › Paramètres supplémentaires › Chatbot IA : même fournisseur que la prédiction,
+// avec un modèle à part si tu veux (un plus gros pour discuter).
+export function chatAiPanel({ onOpen } = {}) {
+  const box = h('div', { class: 'code-ai-box chat-ai-box' }, h('p', { class: 'empty', style: { padding: 0 }, text: T('Chargement…') }));
+  const onSwitch = h('input', { type: 'checkbox', id: 'chat-on' });
+  const modelIn = h('input', { class: 'input', id: 'chat-model', autocapitalize: 'off', spellcheck: 'false', list: 'chat-models' });
+  const modelList = h('datalist', { id: 'chat-models' });
+  const result = h('p', { class: 'render-line code-ai-result', 'aria-live': 'polite' });
+  let st = null;
+
+  async function test(b) {
+    b.disabled = true;
+    result.replaceChildren(h('span', { text: T('Test en cours…') }));
+    const t0 = Date.now();
+    try {
+      const res = await fetch('/api/v1/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-ABM': '1' }, body: JSON.stringify({ mode: 'code', context: { path: 'test.txt', content: '' }, messages: [{ role: 'user', content: 'Reply with just: OK' }] }) });
+      if (!res.ok) { const j = await res.json().catch(() => ({})); throw Object.assign(new Error(j.message || `HTTP ${res.status}`), { detail: j.detail }); }
+      let text = '';
+      let model = '';
+      for (const line of (await res.text()).split('\n')) {
+        if (!line.trim()) continue;
+        const o = JSON.parse(line);
+        if (o.type === 'delta') text += o.text;
+        if (o.type === 'meta') model = o.model;
+        if (o.type === 'error') throw Object.assign(new Error(o.message), { detail: o.detail });
+      }
+      result.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
+        h('span', { text: T('{model} a répondu en {ms} ms : « {text} »', { model, ms: Date.now() - t0, text: text.replace(/\s+/g, ' ').trim().slice(0, 60) || '…' }) }));
+    } catch (ex) {
+      result.replaceChildren(h('span', { class: 'badge err', text: T('erreur') }), ' ', h('span', { text: T(ex.message) + (ex.detail ? ` (${ex.detail})` : '') }));
+    } finally { b.disabled = false; }
+  }
+  const testBtn = () => h('button', { class: 'btn', type: 'button', 'data-test': 'chat-ai', onclick: (e) => test(e.currentTarget) }, ico('bolt'), T('Tester'));
+  const openBtn = () => h('button', { class: 'btn ghost', type: 'button', onclick: () => onOpen?.() }, ico('sparkles', 'ic-s'), T('Ouvrir l\'assistant'));
+
+  function draw() {
+    const provider = st.providers.find((p) => p.id === st.provider)?.name || st.provider;
+    const line = h('p', { class: 'render-line' }, h('span', { class: `badge ${st.chatReady ? 'ok' : st.chatEnabled ? 'err' : ''}`, text: st.chatReady ? T('prêt') : st.chatEnabled ? T('incomplet') : T('désactivé') }), ' ',
+      h('span', { text: T('Fournisseur : {provider} (réglé dans « Prédiction de code » au-dessus).', { provider: T(provider) }) }));
+    if (st.source === 'env') {
+      box.replaceChildren(line, h('p', { class: 'empty', style: { padding: 0 }, text: T('Réglé par les variables CODE_AI_… du conteneur (CODE_AI_CHAT, CODE_AI_CHAT_MODEL).') }), h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, testBtn(), openBtn()), result);
+      return;
+    }
+    onSwitch.checked = st.chatEnabled;
+    modelIn.value = st.chatModel || '';
+    modelIn.placeholder = st.model ? T('Vide : le même que la prédiction ({model})', { model: st.model }) : T('ex : llama3.1:8b');
+    const save = h('button', { class: 'btn primary', type: 'submit' }, ico('check'), T('Enregistrer'));
+    const loadModels = h('button', { class: 'btn ghost small', type: 'button', onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        const r = await api('POST', '/api/v1/code-ai/models', { body: {} });
+        modelList.replaceChildren(...r.models.map((m) => h('option', { value: m })));
+        toast(r.models.length ? T('{n} modèles trouvés : choisis-en un dans la liste', { n: r.models.length }) : T('Aucun modèle trouvé'));
+        modelIn.focus();
+      } catch (ex) { toast(T(ex.message), { err: true }); } finally { b.disabled = false; }
+    } }, ico('download', 'ic-s'), T('Charger les modèles'));
+    const f = h('form', { class: 'code-ai-form' },
+      line,
+      h('label', { class: 'remember-row', for: 'chat-on' }, onSwitch, h('span', { text: T('Activer le chatbot et l\'assistant de code') })),
+      h('div', { class: 'field' }, h('label', { for: 'chat-model', text: T('Modèle du chatbot') }), modelIn, modelList, loadModels),
+      h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, save, testBtn(), openBtn()),
+      result);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      save.disabled = true;
+      try {
+        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim() } });
+        draw();
+        toast(st.chatEnabled && !st.chatReady ? T('Enregistré : choisis d\'abord un fournisseur et un modèle dans « Prédiction de code »') : T('Réglage enregistré'));
+      } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }
+    });
+    box.replaceChildren(f);
+  }
+  api('GET', '/api/v1/code-ai').then((s) => { st = s; draw(); }).catch((e) => box.replaceChildren(h('p', { class: 'empty', text: T(e.message) })));
+  return box;
+}

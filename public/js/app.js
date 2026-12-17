@@ -6,7 +6,9 @@ import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as fo
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 import { shareModal, sharesSection } from './shares-ui.js';
-import { codeAiPanel } from './code-ai-ui.js';
+import { membersPanel, fmtSize as fmtSpace } from './accounts-ui.js';
+import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
+import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
 import { folderPicker } from './folder-picker.js';
 
 // ---------- petits outils ----------
@@ -70,12 +72,17 @@ window.addEventListener('popstate', () => route());
 const noteUrl = (p) => `/note/${enc(p)}`;
 const fileUrl = (p) => `/file/${enc(p)}`;
 const openPath = (p) => go(/\.md$/i.test(p) ? noteUrl(p) : fileUrl(p));
+// Chatbot IA (tes notes) ; sur un fichier de code ouvert, l'assistant de code.
+function assistant(extra = {}) {
+  const code = extra.code || state.file?.view?.assistantTarget || null;
+  openAssistant({ notePath: state.current?.path || null, resolve: state.resolve, openPath, go, code, ...extra });
+}
 
 async function route() {
   closeDrawers();
   const p = decodeURIComponent(location.pathname);
   if (state.current?.dirty) await saveNow();
-  if (state.file) { const f = state.file; state.file = null; await f.view?.destroy(); }
+  if (state.file) { const f = state.file; state.file = null; closeCodeAssistant(); await f.view?.destroy(); }
   if (p.startsWith('/note/')) return openNote(p.slice(6));
   state.current = null;
   if (p.startsWith('/file/')) return openFile(p.slice(6));
@@ -95,6 +102,8 @@ async function boot() {
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
   if (!st) return renderFatal();
+  // lien d'invitation reçu du propriétaire (le jeton est après le #, jamais envoyé au serveur dans l'adresse)
+  if (location.pathname === '/invite') return renderInvite();
   if (!st.configured) return renderOnboarding(onboardingCtx({ notes: st.notes || 0 }));
   if (!st.loggedIn) return renderLogin();
   if (onboardingPending()) return renderOnboarding(onboardingCtx({ resumeRemote: true }));
@@ -152,10 +161,90 @@ function renderLogin() {
   });
 }
 
+// ---------- invitation : la personne choisit son mot de passe et active son code à 6 chiffres ----------
+async function renderInvite() {
+  const token = decodeURIComponent(location.hash.slice(1));
+  let info;
+  try { info = await api('GET', `/api/auth/invite?token=${encodeURIComponent(token)}`); } catch (e) {
+    authShell(h('h1', { text: T('Invitation') }), h('p', { class: 'sub', text: T(e.message) }),
+      h('a', { class: 'btn primary', href: '/', style: { width: '100%' } }, T('Aller à la connexion')));
+    return;
+  }
+  const err = errBox();
+  const passIn = h('input', { class: 'input', id: 'password', name: 'password', type: 'password', required: true, minlength: '10', autocomplete: 'new-password' });
+  const userIn = h('input', { class: 'input', id: 'username', name: 'username', autocomplete: 'username', value: info.username, readonly: true });
+  const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, T('Continuer'));
+  const form = authShell(
+    h('h1', { text: T('Bienvenue, {name}', { name: info.username }) }),
+    h('p', { class: 'sub', text: T('Tu as été invité dans Agent Base Memory. Tu auras ta propre base, et l\'espace « Partagé » en commun.') }),
+    err,
+    h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
+    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Choisis ton mot de passe (10 caractères minimum)') }), passwordField(passIn)),
+    btn);
+  passIn.focus();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    try {
+      const setup = await api('POST', '/api/auth/invite', { body: { token, password: passIn.value } });
+      inviteTwofa(token, setup);
+    } catch (ex) { showErr(err, ex); } finally { btn.disabled = false; }
+  });
+}
+function inviteTwofa(token, setup) {
+  const err = errBox();
+  const code = h('input', { class: 'input code-input', id: 'code', name: 'code', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', autocomplete: 'one-time-code', required: true, placeholder: '000000' });
+  const qr = h('div', { class: 'qr' });
+  qr.innerHTML = window.DOMPurify.sanitize(setup.qrSvg, { USE_PROFILES: { svg: true } });
+  const btn = h('button', { class: 'btn primary', type: 'submit', style: { width: '100%' } }, T('Activer et entrer'));
+  const form = authShell(
+    h('h1', { text: T('Double authentification') }),
+    h('p', { class: 'sub', text: T('Scanne ce QR code avec ton appli de codes (Google Authenticator, 2FAS, Aegis, Bitwarden…), puis tape le code à 6 chiffres.') }),
+    qr,
+    h('a', { href: setup.otpauth, class: 'btn ghost only-mobile', style: { width: '100%', marginBottom: '8px' } }, T('Ouvrir dans l\'appli de codes')),
+    h('div', { class: 'secret', title: T('Clé à saisir à la main si le QR ne marche pas'), text: setup.secret }),
+    err,
+    h('div', { class: 'field' }, h('label', { for: 'code', text: T('Code à 6 chiffres') }), code),
+    btn);
+  code.focus();
+  code.addEventListener('input', () => { if (/^\d{6}$/.test(code.value)) form.requestSubmit(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      await api('POST', '/api/auth/invite/confirm', { body: { token, code: code.value.trim() } });
+      history.replaceState({}, '', '/');
+      await startApp();
+    } catch (ex) { showErr(err, ex); code.value = ''; } finally { btn.disabled = false; }
+  });
+}
+
+// ---------- plusieurs comptes ----------
+const isOwner = () => state.me?.role !== 'member';
+// le partage par lien ne concerne que la base du propriétaire
+const canShare = () => isOwner() && state.me?.base !== 'shared';
+// Choix de la base : la sienne ou l'espace « Partagé » (cookie lu par le serveur, puis on recharge tout).
+function baseSwitch() {
+  if (!state.me?.multi) return null;
+  const cur = state.me.base === 'shared' ? 'shared' : 'me';
+  const pick = (b) => {
+    if (b === cur) return;
+    document.cookie = b === 'shared' ? 'abm_base=shared; path=/; samesite=lax; max-age=31536000' : 'abm_base=; path=/; samesite=lax; max-age=0';
+    location.href = '/';
+  };
+  return h('div', { class: 'base-switch', role: 'radiogroup', 'aria-label': T('Base ouverte') },
+    [['me', 'user', T('Ma base')], ['shared', 'users', T('Partagé')]].map(([b, icon, label]) => h('button', {
+      type: 'button', role: 'radio', class: `base-chip${b === cur ? ' on' : ''}`, 'aria-checked': String(b === cur), 'data-base': b, onclick: () => pick(b),
+    }, ico(icon, 'ic-s'), h('span', { text: label }))));
+}
+
 // ---------- coquille de l'appli ----------
 let els = {};
 async function startApp() {
-  if (['/login', '/setup'].includes(location.pathname)) history.replaceState({}, '', '/');
+  if (['/login', '/setup', '/invite'].includes(location.pathname)) history.replaceState({}, '', '/');
+  try { state.me = await api('GET', '/api/auth/status'); } catch { state.me = {}; }
+  document.documentElement.dataset.base = state.me.base === 'shared' ? 'shared' : 'me';
   const left = h('aside', { class: 'sidebar left', 'aria-label': T('Fichiers'), 'data-tour': 'files' },
     h('div', { class: 'side-head' }, h('h2', { text: T('Fichiers') }),
       iconBtn('plus', T('Nouveau…'), (e) => newMenu(e.currentTarget), { 'data-tour': 'new' }),
@@ -163,6 +252,7 @@ async function startApp() {
       iconBtn('grid', T('Ouvrir l’explorateur de fichiers'), () => { closeDrawers(); go('/browse'); }, { class: 'icon-btn', 'data-open-explorer': '' }),
       iconBtn('gears', T('Réglages'), () => { closeDrawers(); go('/settings'); }, { class: 'icon-btn only-mobile' }),
       iconBtn('cross', T('Fermer'), () => closeDrawers(), { class: 'icon-btn only-mobile' })),
+    baseSwitch(),
     h('div', { class: 'side-body' }, h('ul', { class: 'tree', id: 'tree', role: 'tree' })),
     h('div', { class: 'side-foot' }, h('button', { class: 'side-trash', type: 'button', 'data-nav': 'trash', onclick: () => { closeDrawers(); go('/trash'); } }, ico('trash', 'ic-s'), h('span', { text: T('Corbeille') }))));
   const right = h('aside', { class: 'sidebar right', 'aria-label': T('Liens') },
@@ -176,6 +266,7 @@ async function startApp() {
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
+    iconBtn('sparkles', T('Assistant IA (Ctrl+J)'), () => assistant(), { 'data-ai': '' }),
     h('div', { class: 'spacer' }),
     iconBtn('trash', T('Corbeille'), () => go('/trash'), { 'data-nav': 'trash' }),
     iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
@@ -453,7 +544,8 @@ function markActiveInTree(path) {
 // ---------- vues ----------
 function topbar(...kids) {
   return h('header', { class: 'topbar' },
-    iconBtn('menu', T('Fichiers'), () => toggleLeft(), { class: 'icon-btn' }), ...kids);
+    iconBtn('menu', T('Fichiers'), () => toggleLeft(), { class: 'icon-btn' }), ...kids,
+    iconBtn('sparkles', T('Assistant IA'), () => assistant(), { class: 'icon-btn only-mobile', 'data-ai': '' }));
 }
 // Un dossier du fil d'Ariane : un toucher ouvre les fichiers sur ce dossier.
 function crumbFolder(dir, label) {
@@ -875,7 +967,7 @@ function noteMenu(anchor) {
     h('div', { class: 'palette-list' },
       menuItem('pen', T('Renommer ou déplacer'), () => { close(); moveNoteModal(c.path); }),
       menuItem('copy', T('Copier le lien [[…]]'), () => { navigator.clipboard?.writeText(`[[${stripMd(c.data.name)}]]`); toast(T('Lien copié')); close(); }),
-      menuItem('users', T('Partager…'), () => { close(); shareModal(c.path, 'file', { modal }); }),
+      canShare() ? menuItem('users', T('Partager…'), () => { close(); shareModal(c.path, 'file', { modal }); }) : null,
       menuItem('clock', T('Historique des versions'), () => { close(); historyModal(c.path); }),
       menuItem('compass', T('Voir dans le graphe'), () => { close(); go(`/graph?center=${encodeURIComponent(c.path)}`); }),
       menuItem('download', T('Télécharger le .md'), () => { close(); downloadText(c.data.name, c.content); }),
@@ -1050,6 +1142,7 @@ async function openFile(path) {
   try {
     const v = await openFileView(mount, {
       path, kind, size: meta?.size,
+      onAssistant: (code) => assistant({ code }),
       setState: (text, cls) => setSaveState(text, cls),
       prompt: (title, fields, submitLabel, onSubmit) => formModal(title, fields, submitLabel, onSubmit),
       onCopy: async (name, content) => {
@@ -1132,7 +1225,7 @@ function itemMenuItems(path) {
     { label: T('Renommer ou déplacer'), icon: 'pen', run: () => (isNote ? moveNoteModal(path) : moveFileModal(path)) },
     { label: T('Dupliquer'), icon: 'copy', run: () => duplicatePath(path) },
     { label: T('Copier le lien [[…]]'), icon: 'link', run: () => { navigator.clipboard?.writeText(`[[${isNote ? stripMd(name) : name}]]`); toast(T('Lien copié')); } },
-    { label: T('Partager…'), icon: 'users', run: () => shareModal(path, 'file', { modal }) },
+    canShare() ? { label: T('Partager…'), icon: 'users', run: () => shareModal(path, 'file', { modal }) } : null,
     { label: T('Télécharger'), icon: 'download', run: () => downloadPath(path) },
     isNote || TEXT_KINDS.has(kind) ? { label: T('Historique des versions'), icon: 'clock', run: () => historyModal(path, isNote ? notesApi.history : filesApi.history) } : null,
     isNote ? { label: T('Voir dans le graphe'), icon: 'compass', run: () => go(`/graph?center=${encodeURIComponent(path)}`) } : null,
@@ -1152,7 +1245,7 @@ function folderMenuItems(dir) {
     { label: T('Nouvelle présentation ici'), icon: KINDS.slides.icon, run: () => newFileModal('slides', dir) },
     { label: T('Importer des fichiers ici'), icon: 'upload', run: () => importFiles(dir) },
     '-',
-    dir ? { label: T('Partager…'), icon: 'users', run: () => shareModal(dir, 'folder', { modal }) } : null,
+    dir && canShare() ? { label: T('Partager…'), icon: 'users', run: () => shareModal(dir, 'folder', { modal }) } : null,
     { label: T('Copier le chemin du dossier'), icon: 'copy', run: () => { navigator.clipboard?.writeText(dir); toast(T('Chemin copié')); } },
     dir ? { label: T('Supprimer le dossier'), icon: 'trash', danger: true, run: () => deleteFolderModal(dir) } : null,
   ];
@@ -2043,25 +2136,26 @@ const SETTINGS = [
   { id: 'apparence', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème et langue') },
   { id: 'editeur', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes') },
   { id: 'memoire', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base') },
-  { id: 'internet', icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare') },
+  { id: 'internet', owner: true, icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare') },
   { id: 'agents', icon: 'sparkles', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran') },
-  { id: 'stats', icon: 'bolt', title: () => T('Stats'), desc: () => T('Requêtes API et MCP de chaque agent') },
-  { id: 'partages', icon: 'users', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes') },
+  { id: 'stats', owner: true, icon: 'bolt', title: () => T('Stats'), desc: () => T('Requêtes API et MCP de chaque agent') },
+  { id: 'partages', owner: true, icon: 'users', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes') },
   { id: 'securite', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés') },
-  { id: 'plus', icon: 'gears', title: () => T('Paramètres supplémentaires'), desc: () => T('Prédiction de code IA, chatbot IA, plusieurs comptes') },
+  { id: 'plus', icon: 'gears', title: () => T('Paramètres supplémentaires'), desc: () => (isOwner() ? T('Prédiction de code IA, chatbot IA, plusieurs comptes') : T('Prédiction de code IA, chatbot IA')) },
   { id: 'apropos', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide') },
 ];
 async function showSettings(sub = '') {
   state.route = 'settings'; setNav('settings');
   renderRightPanel();
-  const found = SETTINGS.find((x) => x.id === sub);
+  const LIST = SETTINGS.filter((x) => !x.owner || isOwner());
+  const found = LIST.find((x) => x.id === sub);
   if (sub && !found) return go('/settings', { replace: true });
   // téléphone sans rubrique : la liste des rubriques ; ordinateur : la première rubrique
   const listOnly = !found && isMobile();
-  const sec = found || SETTINGS[0];
+  const sec = found || LIST[0];
   document.title = `${listOnly ? T('Réglages') : sec.title()} · ${T('Mémoire')}`;
   const nav = h('nav', { class: `settings-nav${listOnly ? ' as-list' : ''}`, 'aria-label': T('Rubriques des réglages') },
-    SETTINGS.map((x) => h('a', {
+    LIST.map((x) => h('a', {
       href: `/settings/${x.id}`, class: `settings-link${!listOnly && x.id === sec.id ? ' on' : ''}`, 'data-section': x.id,
       'aria-current': !listOnly && x.id === sec.id ? 'page' : null,
       onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(`/settings/${x.id}`); },
@@ -2104,16 +2198,21 @@ function settingsSection(id) {
       { value: 'off', label: T('Désactivée') },
     ]),
     note(T('Dans les fichiers de code : Tab accepte la suggestion grisée, Ctrl+→ (⌘+→ sur Mac) un seul mot, Échap l\'ignore. Sur mobile, touche « Accepter ».')),
-    h('h3', { text: T('Fournisseur d\'IA') }),
-    codeAiPanel(),
+    ...(isOwner() ? [h('h3', { text: T('Fournisseur d\'IA') }), codeAiPanel()] : [note(T('Le fournisseur d\'IA est réglé par le propriétaire du serveur.'))]),
     h('h2', { text: T('Chatbot IA') }),
-    note(T('Bientôt : discuter avec ton IA de tes notes, directement dans l\'appli.')),
-    h('h2', { text: T('Plusieurs comptes') }),
-    note(T('Bientôt : inviter d\'autres personnes, chacune avec son compte.')),
+    note(T('Pose des questions sur tes notes (bouton ✨ ou Ctrl+J), et dans un fichier de code, l\'assistant explique, corrige ou modifie le code pour toi.')),
+    isOwner() ? chatAiPanel({ onOpen: () => assistant() }) : h('button', { class: 'btn', type: 'button', onclick: () => assistant() }, ico('sparkles'), T('Ouvrir l\'assistant')),
+    ...(isOwner() ? [h('h2', { text: T('Plusieurs comptes') }), membersPanel({ modal })] : []),
   ];
   if (id === 'memoire') {
     const stats = h('div', { class: 'settings-stats', 'aria-live': 'polite' });
-    api('GET', '/api/v1/status').then((st) => stats.replaceChildren(...[[st.notes, T('notes')], [st.files, T('fichiers')], [st.links, T('liens')]].map(([n, l]) => h('div', {}, h('b', { text: String(n ?? 0) }), h('small', { text: l }))))).catch(() => {});
+    api('GET', '/api/v1/status').then((st) => {
+      stats.replaceChildren(...[[st.notes, T('notes')], [st.files, T('fichiers')], [st.links, T('liens')]].map(([n, l]) => h('div', {}, h('b', { text: String(n ?? 0) }), h('small', { text: l }))));
+      // espace utilisé (et limite fixée par le propriétaire pour un compte invité)
+      if (st.quota) stats.append(h('div', { class: 'quota-stat' }, h('b', { text: fmtSpace(st.used) }), h('small', { text: T('sur {max}', { max: fmtSpace(st.quota) }) }),
+        h('progress', { max: String(st.quota), value: String(Math.min(st.used, st.quota)), 'aria-label': T('Espace utilisé') })));
+      else if (st.used != null) stats.append(h('div', {}, h('b', { text: fmtSpace(st.used) }), h('small', { text: T('utilisés') })));
+    }).catch(() => {});
     const tplPicker = templatePicker('agent');
     return [stats,
       h('h2', { text: T('Structure de la mémoire') }),
@@ -2140,6 +2239,7 @@ function settingsSection(id) {
       tokensBox.replaceChildren(...(list.length ? list.map((t) => h('div', { class: 'token-row' },
         ico('bolt'), h('div', { class: 'meta' }, h('b', { text: t.name }), h('small', { text: `${t.prefix || 'abm_'}… · ${T('créé le {date}', { date: fmtDate(t.createdAt) })}${t.lastUsedAt ? ` · ${T('utilisé le {date}', { date: fmtDate(t.lastUsedAt) })}` : ''}` })),
         t.via === 'oauth' ? h('span', { class: 'badge', text: T('connecté'), title: T('Ajouté par la page de validation (OAuth)') }) : null,
+        state.me?.multi ? h('span', { class: 'badge', text: t.base === 'shared' ? T('Partagé') : T('Ma base') }) : null,
         h('span', { class: 'badge', text: t.scope === 'read' ? T('lecture') : T('écriture') }),
         iconBtn('trash', T('Révoquer {name}', { name: t.name }), () => modal(T('Révoquer ce jeton ?'), (close) => [
           h('p', { text: T('L\'agent « {name} » n\'aura plus accès.', { name: t.name }) }),
@@ -2164,10 +2264,12 @@ function settingsSection(id) {
     };
     const nameIn = h('input', { class: 'input', placeholder: T('Nom de l\'agent (ex : claude)'), 'aria-label': T('Nom du jeton'), maxlength: '60' });
     const scopeSel = h('select', { class: 'input', 'aria-label': T('Droits'), style: { maxWidth: '170px' } }, h('option', { value: 'write' }, T('Lecture + écriture')), h('option', { value: 'read' }, T('Lecture seule')));
-    const createForm = h('form', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' } }, h('div', { style: { flex: '1 1 200px' } }, nameIn), scopeSel, h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), T('Créer')));
+    // plusieurs comptes : le jeton vise ma base ou l'espace partagé
+    const baseSel = state.me?.multi ? h('select', { class: 'input', 'aria-label': T('Base'), style: { maxWidth: '150px' } }, h('option', { value: 'me' }, T('Ma base')), h('option', { value: 'shared' }, T('Partagé'))) : null;
+    const createForm = h('form', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' } }, h('div', { style: { flex: '1 1 200px' } }, nameIn), scopeSel, baseSel, h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), T('Créer')));
     createForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { const t = await api('POST', '/api/v1/tokens', { body: { name: nameIn.value.trim(), scope: scopeSel.value } }); nameIn.value = ''; showSecret(t); loadTokens(); } catch (ex) { toast(T(ex.message), { err: true }); }
+      try { const t = await api('POST', '/api/v1/tokens', { body: { name: nameIn.value.trim(), scope: scopeSel.value, base: baseSel?.value || 'me' } }); nameIn.value = ''; showSecret(t); loadTokens(); } catch (ex) { toast(T(ex.message), { err: true }); }
     });
     loadTokens();
     return [
@@ -2242,7 +2344,7 @@ function versionBox() {
     else if (v.checkedAt) parts.push(T('à jour'));
     line.replaceChildren(h('span', { text: parts.join(' · ') }));
     if (v.updateAvailable) line.append(' ', h('button', { class: 'btn small', type: 'button', onclick: () => updateModal(v) }, T('Comment mettre à jour')));
-    btn.hidden = !v.enabled;
+    btn.hidden = !v.enabled || !isOwner();
   };
   btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -2269,6 +2371,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }
   else if (k === 's' && state.file?.view?.saver) { e.preventDefault(); state.file.view.saver.save(); }
   else if (k === 'g') { e.preventDefault(); go('/graph'); }
+  else if (k === 'j') { e.preventDefault(); assistant(); }
   else if (k === 'b' && !document.activeElement?.classList.contains('editor') && !document.activeElement?.closest?.('.file-editor, .slides-editor, .docx-app')) { e.preventDefault(); toggleLeft(); }
   else if (k === 's') e.preventDefault();
 });

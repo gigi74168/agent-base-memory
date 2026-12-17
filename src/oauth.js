@@ -214,7 +214,7 @@ export function oauthRouter({ auth, config }) {
       }
       const code = crypto.randomBytes(32).toString('base64url');
       const scope = ALLOWED_SCOPES.includes(b.scope) ? b.scope : p.scope;
-      codes.set(sha256url(code), { clientId: p.clientId, redirectUri: p.redirectUri, challenge: p.challenge, scope, expires: Date.now() + CODE_TTL });
+      codes.set(sha256url(code), { clientId: p.clientId, redirectUri: p.redirectUri, challenge: p.challenge, scope, user: req.principal.user || 'owner', expires: Date.now() + CODE_TTL });
       u.searchParams.set('code', code);
       u.searchParams.set('iss', baseUrl(req, config));
       res.redirect(302, u.toString());
@@ -236,7 +236,7 @@ export function oauthRouter({ auth, config }) {
         if (b.client_id && b.client_id !== c.clientId) return fail('Client différent.');
         if (b.redirect_uri && b.redirect_uri !== c.redirectUri) return fail('Adresse de retour différente.');
         if (typeof b.code_verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(b.code_verifier) || sha256url(b.code_verifier) !== c.challenge) return fail('Vérification PKCE ratée.');
-        const t = await auth.issueOAuthToken({ clientId: c.clientId, scope: c.scope });
+        const t = await auth.issueOAuthToken({ clientId: c.clientId, scope: c.scope, user: c.user });
         return res.json({ access_token: t.access, token_type: 'Bearer', scope: t.scope, refresh_token: t.refresh });
       }
       if (b.grant_type === 'refresh_token') {
