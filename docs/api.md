@@ -31,7 +31,7 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `PUT /notes/{chemin}` | Crée ou remplace. Corps JSON `{ "content", "expected_version" }` ou Markdown brut (`Content-Type: text/markdown`) avec `If-Match: "version"`. |
 | `POST /notes/{chemin}/append` | Ajoute à la fin : `{ "content", "heading" }` ou texte brut. |
 | `POST /notes/{chemin}/move` | Déplace ou renomme : `{ "to": "nouveau/chemin.md", "update_links": true }`. |
-| `DELETE /notes/{chemin}` | Supprime (option `If-Match`). |
+| `DELETE /notes/{chemin}` | Met la note à la corbeille (option `If-Match`). |
 | `GET /notes/{chemin}/backlinks` | Rétroliens avec la ligne du lien. |
 | `GET /notes/{chemin}/history` | Historique git : auteur, date, message. |
 | `GET /search?q=&tag=&folder=&limit=` | Recherche plein texte avec extraits. |
@@ -39,7 +39,7 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `GET /tags` | Tags et nombre de notes. |
 | `GET /folders` | Dossiers (y compris les dossiers vides). |
 | `POST /folders` | Crée un dossier : `{ "path": "cours/réseau" }`. `201`, avec `created: false` s'il existait déjà. |
-| `DELETE /folders/{chemin}` | Supprime un dossier **vide**. `409 folder_not_empty` s'il contient encore quelque chose. |
+| `DELETE /folders/{chemin}` | Supprime un dossier **vide**. `409 folder_not_empty` s'il contient encore quelque chose, sauf avec `?all=1` : le dossier part entier à la corbeille. |
 | `GET /images` | Images du dossier des données. |
 | `POST /images?note={chemin}` | Envoie une image (voir plus bas). Avec `insert_into={chemin}` (et `slide=n`), l'image est placée directement dans la note, la diapo ou le document. |
 | `GET /files?kind=&folder=` | Fichiers qui ne sont pas des notes : documents, tableurs, code, Office, images. `kind` : `document`, `sheet`, `code`, `text`, `docx`, `xlsx`, `pptx`, `pdf`, `image`… |
@@ -47,7 +47,9 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `PUT /files/{chemin}` | Crée ou remplace un fichier texte : `{ "content", "expected_version" }` ou texte brut avec `If-Match`. |
 | `POST /files?path={chemin}` | Envoie un fichier en corps brut (ou JSON `{ "path", "data_base64" }`). Ne remplace jamais un fichier existant, sauf avec `&overwrite=true` : sinon le nom reçoit « (2) ». |
 | `POST /files/{chemin}/move` | Déplace ou renomme : `{ "to": "dossier/nom.ext" }`. |
-| `DELETE /files/{chemin}` | Supprime. |
+| `DELETE /files/{chemin}` | Met le fichier à la corbeille. |
+| `GET /trash` | Contenu de la corbeille (id, ancien chemin, date, qui a supprimé, nombre d'éléments) et `days`, la durée avant vidage. |
+| `POST /trash/{id}/restore` | Remet l'élément à son ancien chemin (ou « nom (2) » si le nom est repris). |
 | `GET /files/{chemin}/history` | Historique git du fichier. |
 
 Routes réservées au compte administrateur (session web, pas les jetons d'agents, qui reçoivent `403`) :
@@ -59,6 +61,10 @@ Routes réservées au compte administrateur (session web, pas les jetons d'agent
 | `GET /tunnel` | État du tunnel Cloudflare : `source` (`app`, `env` ou rien), `state` (`off`, `starting`, `connected`, `error`, `missing`, `external`), `available`. Le jeton n'est jamais renvoyé. |
 | `PUT /tunnel` | Enregistre le jeton et lance le tunnel : `{ "token": "eyJ…" }`. `400` si le jeton n'a pas le bon format, `409` si `TUNNEL_TOKEN` est réglé dans le compose. |
 | `DELETE /tunnel` | Arrête le tunnel et efface le jeton. |
+| `DELETE /trash/{id}` | Supprime définitivement un élément de la corbeille. |
+| `DELETE /trash` | Vide la corbeille. |
+| `GET /stats?days=7` | Requêtes API et MCP par jour (1 à 90 jours), par agent et par action, avec les erreurs. |
+| `DELETE /stats` | Remet les statistiques à zéro. |
 
 Les fichiers bruts (images, PDF, Office…) se lisent à `/files/{chemin}` avec la session ou le jeton. Les présentations `.slides.md` sont des notes : elles passent par `/notes`. Détails des éditeurs : [editeurs.md](editeurs.md).
 

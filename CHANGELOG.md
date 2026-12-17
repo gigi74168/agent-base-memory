@@ -2,6 +2,32 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.6.1] - 2026-12-17
+
+### Word
+- **Vrai lecteur et éditeur de `.docx`** : le fichier s'ouvre tel quel (taille de page, marges, styles, polices, couleurs, listes, tableaux, images, liens, en-tête et pied de page) et se modifie directement. Il est enregistré tout seul et **reste un `.docx`**, qui se rouvre dans Word, LibreOffice ou Google Docs.
+- Barre d'outils : style du paragraphe, taille, gras, italique, souligné, barré, couleur, surligneur, alignement, puces, numéros, retrait, lien, image, tableau (lignes, colonnes), saut de page. Seuls les paragraphes changés sont réécrits : le reste du fichier est gardé à l'identique.
+- Sur téléphone, le texte se remet à la largeur de l'écran.
+
+### Partage par lien
+- **Durée de validité** au choix : 1 heure, 1 jour, 7 jours, 30 jours, sans limite ou jusqu'à une date. Réglages › Partages montre la date et permet de prolonger.
+- **Liens courts** : 8 caractères (`/s/k7Pq2xZa`), sans lettres qui se confondent.
+
+### Corbeille
+- Ce qui est supprimé (par toi ou par un agent) part à la **corbeille**, avec « Annuler » juste après. Page **Corbeille** : restaurer, supprimer pour de bon, tout vider. Elle se vide seule au bout de 30 jours (`TRASH_DAYS`). Les agents ont `list_trash` et `restore_from_trash` en MCP.
+
+### Réglages › Stats
+- Nombre de requêtes API et MCP par jour, **par agent**, et les actions les plus faites, sur 7, 30 ou 90 jours.
+
+### Créer un fichier
+- **Vrai sélecteur de dossier** dans la fenêtre de création : l'arborescence de ta base, avec recherche et création de dossier sur place.
+
+### Tableur
+- **Animations** : le cadre de sélection glisse, une cellule modifiée s'allume, les lignes et colonnes ajoutées ou supprimées apparaissent et s'effacent en douceur, un tri fait glisser les lignes. Rien ne bouge si l'appareil demande moins d'animations.
+
+### Releases
+- Nouveau workflow **Release** : un clic sur « Run workflow » crée le tag, publie l'image Docker de la version et la release GitHub avec ses notes et ses fichiers (compose, exemples NAS, `env.example`, skill des agents, sommes SHA-256).
+
 ## [0.6.0] - 2026-12-16
 
 ### En direct

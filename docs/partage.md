@@ -19,7 +19,9 @@ Quand l'appli est ouverte sur plusieurs appareils (ton ordi et ton téléphone, 
 2. Choisis ce que la personne peut faire :
    - **Lecture seule** : elle voit, sans rien changer ;
    - **Lecture et modification** : elle peut aussi modifier, et créer des notes dans un dossier partagé.
-3. Choisis le **code PIN à 4 chiffres** (un code au hasard est proposé), puis **Créer le lien**.
+3. Choisis le **code PIN à 4 chiffres** (un code au hasard est proposé) et la **durée de validité** : 1 heure, 1 jour, 7 jours, 30 jours, sans limite, ou jusqu'à une date précise. Puis **Créer le lien**.
+
+Le lien est court, par exemple `https://ton-adresse/s/k7Pq2xZa` : 8 caractères, sans lettres qui se confondent (pas de `0`/`O` ni `1`/`l`/`I`). Une fois la date passée, le lien ne s'ouvre plus et les personnes déjà entrées sont déconnectées ; tu peux le prolonger dans Réglages › Partages.
 4. Envoie le lien **et** le code à la personne. Le bouton **Copier le lien et le code** met les deux dans le presse-papiers. Le code n'est plus affiché ensuite : il est enregistré sous forme chiffrée (scrypt), personne ne peut le relire.
 
 Le lien ressemble à `https://memoire.ton-domaine.fr/s/Xy12…`.
@@ -58,8 +60,8 @@ Le lien ressemble à `https://memoire.ton-domaine.fr/s/Xy12…`.
 |---|---|---|
 | `GET` | `/api/v1/events` | Flux en direct des changements (session du propriétaire) |
 | `GET` | `/api/v1/shares` | Liste des liens |
-| `POST` | `/api/v1/shares` | Créer un lien : `{ "path": "projets", "type": "folder", "mode": "edit", "pin": "4827" }` |
-| `PATCH` | `/api/v1/shares/:id` | Changer `mode`, `pin`, ou `unlock: true` |
+| `POST` | `/api/v1/shares` | Créer un lien : `{ "path": "projets", "type": "folder", "mode": "edit", "pin": "4827", "expiresAt": "2027-01-12T18:00:00Z" }` (`expiresAt` : date ISO, ou `null` pour sans limite) |
+| `PATCH` | `/api/v1/shares/:id` | Changer `mode`, `pin`, `expiresAt`, ou `unlock: true` |
 | `DELETE` | `/api/v1/shares/:id` | Supprimer un lien |
 
 Ces adresses demandent ta session dans l'appli (pas un jeton d'agent). Les adresses `/api/share/:id/…` servent la page du lien et ne marchent qu'avec le cookie obtenu par le nom et le code PIN.

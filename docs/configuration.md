@@ -24,6 +24,7 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `SETUP_TOKEN` | aléatoire | Code d'installation du premier compte. Aléatoire et affiché dans les logs s'il est vide. |
 | `GIT_HISTORY` | `true` | Historique git de chaque modification (dans `.git` du dossier). |
 | `MAX_IMAGE_MB` | `10` | Taille max d'une image envoyée. |
+| `TRASH_DAYS` | `30` | Les éléments de la corbeille sont supprimés pour de bon au bout de ce nombre de jours. |
 | `ATTACHMENTS_DIR` | `attachments` | Dossier des images envoyées (rangées par mois). |
 | `SESSION_DAYS` | `30` | Durée de la connexion web quand « Rester connecté » est coché. Décoché, la connexion s'arrête à la fermeture du navigateur (12 h au plus). |
 | `MCP_TOKEN_IN_URL` | `true` | Autorise l'adresse `/mcp/<jeton>` (pour les connecteurs qui n'acceptent pas d'en-tête). |

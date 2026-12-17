@@ -14,7 +14,8 @@ Pour créer un fichier : bouton **+** (barre de gauche, panneau Fichiers ou barr
 | Tableur | `.csv`, `.tsv` | Grille avec formules en français |
 | Présentation | `.slides.md` | Diapos 16/9 en Markdown, réglages par diapo, diapos libres en HTML, mode plein écran |
 | Code et texte | `.js`, `.py`, `.sh`, `.json`, `.yaml`, `.txt`… | Éditeur de code coloré, numéros de ligne, recherche |
-| Word, Excel, PowerPoint | `.docx`, `.xlsx`, `.pptx` | Aperçu, puis **Modifier une copie** |
+| Word | `.docx` | Lecture et modification du fichier lui-même, qui reste un `.docx` |
+| Excel, PowerPoint | `.xlsx`, `.pptx` | Aperçu, puis **Modifier une copie** |
 | PDF | `.pdf` | Lecteur (pages, zoom, recherche) et éditeur : dessin, formes, zones de texte, pages |
 | Modèle 3D | `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply` | Visionneuse 3D : tourner, zoomer, plein écran |
 | Images, autres | | Aperçu ou téléchargement |
@@ -25,7 +26,7 @@ Bouton **Explorateur** dans la barre de gauche (ou `Ctrl+Maj+E`), ou **Ouvrir da
 
 - **Grandes icônes** (avec miniatures des images) ou **liste** avec les colonnes Nom, Type, Modifié et Taille (clique sur une colonne pour trier).
 - Fil d'Ariane cliquable en haut, bouton du dossier parent, filtre du dossier, tri.
-- **Nouveau** : dossier, note, document, tableur, présentation, code, ou importer des fichiers.
+- **Nouveau** : dossier, note, document, tableur, présentation, code, ou importer des fichiers. La fenêtre de création a un **vrai sélecteur de dossier** : l'arborescence de ta base, avec recherche et bouton pour créer un dossier sur place.
 - À la souris : clic pour choisir, `Ctrl`+clic ou `Maj`+clic pour en choisir plusieurs, double-clic pour ouvrir, glisser sur un dossier pour déplacer, glisser des fichiers de l'ordinateur pour les importer.
 - Au clavier : flèches, `Entrée` pour ouvrir, `Retour arrière` pour remonter, `F2` pour renommer, `Suppr` pour supprimer, `Ctrl+A` pour tout choisir.
 - Au doigt : un toucher ouvre, un appui long ouvre le menu.
@@ -57,6 +58,7 @@ Un clic droit (ou un appui long au doigt) sur un fichier, un dossier ou une diap
 
 - Clique (ou touche deux fois au doigt) pour modifier une cellule, ou commence à taper. `Entrée`, `Tab`, flèches, `F2`, `Suppr` comme dans un tableur classique.
 - Formules qui commencent par `=` : `SOMME`, `MOYENNE`, `MIN`, `MAX`, `NB`, `NBVAL`, `SI`, `ET`, `OU`, `SIERREUR`, `ARRONDI`, `ENT`, `ABS`, `RACINE`, `PUISSANCE`, `MEDIANE`, `CONCAT`, `NBCAR`, `MAJUSCULE`, `MINUSCULE`, `SUPPRESPACE`, `AUJOURDHUI` (les noms anglais marchent aussi). Séparateur `;` et virgule décimale : `=ARRONDI(B2*1,2;2)`.
+- Les changements sont animés : le cadre de sélection glisse d'une cellule à l'autre, une cellule modifiée s'allume, une ligne ou une colonne ajoutée apparaît en douceur, une supprimée s'efface, et un tri fait glisser les lignes à leur nouvelle place. Si ton appareil demande moins d'animations, tout s'affiche sans mouvement.
 - Sélection à la souris ou au doigt, copier-coller avec Excel ou Google Sheets, `Ctrl+Z` / `Ctrl+Y`, insérer ou supprimer des lignes et colonnes, somme automatique, tri.
 - La barre du bas affiche la somme, la moyenne et le nombre de cellules sélectionnées.
 
@@ -121,13 +123,23 @@ Le PDF s'ouvre dans l'appli :
 
 `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf` et `.ply` s'affichent en 3D : on tourne autour à la souris ou au doigt, la molette ou deux doigts zooment. La visionneuse n'est chargée qu'à l'ouverture d'un modèle. Un `.gltf` qui dépend de fichiers voisins (textures, `.bin`) a besoin d'eux dans le même dossier ; un `.glb` contient tout.
 
-## Word, Excel, PowerPoint
+## Word (`.docx`)
+
+Un `.docx` s'ouvre tel quel, comme une page : taille de page et marges du document, styles (titres, citation…), polices, couleurs, surlignage, listes à puces et numérotées, tableaux (bordures, fond, cellules fusionnées), images, liens, en-tête et pied de page.
+
+- **Modifier** passe en édition ; **Terminé** revient à la lecture. Le fichier est enregistré tout seul, **toujours en `.docx`**, au même endroit : tu peux le rouvrir ensuite dans Word, LibreOffice ou Google Docs.
+- Barre d'outils : annuler / rétablir, style du paragraphe, taille, gras, italique, souligné, barré, couleur, surligneur, alignement, puces, numéros, retrait, lien, image, tableau (insérer, ajouter ou supprimer une ligne ou une colonne, supprimer le tableau), saut de page, effacer la mise en forme.
+- Comme dans Word : `Tab` décale un point de liste, `Retour arrière` au début d'un point enlève la puce, `Entrée` sur un point vide termine la liste. `Ctrl+B`, `Ctrl+I`, `Ctrl+U` marchent aussi. Un collage arrive en texte simple.
+- Zoom `−` / `+`, et le pourcentage remet la page à la largeur de l'écran. Sur téléphone, le texte se remet à la largeur de l'écran pour rester lisible.
+- Seuls les paragraphes et tableaux que tu changes sont réécrits : le reste du fichier (styles, numérotation, en-têtes, commentaires, propriétés…) est gardé à l'identique.
+- Ce qui reste en lecture seule et n'est jamais abîmé : en-têtes et pieds de page, zones de texte et formes, équations, sommaires et champs, suivi des modifications (un paragraphe avec des modifications suivies ou une équation ne se modifie pas ici).
+
+## Excel, PowerPoint
 
 Ces fichiers s'affichent en aperçu. Le bouton **Modifier une copie** crée à côté un fichier modifiable :
 
 | Fichier | Copie | Ce qui est repris | Ce qui ne l'est pas |
 |---|---|---|---|
-| `.docx` | Document `.html` | Titres, paragraphes, gras, italique, listes, tableaux, liens | Marges, polices exactes, en-têtes et pieds de page, commentaires |
 | `.xlsx` | Tableur `.csv` (feuille affichée) | Valeurs calculées de chaque cellule | Formules, couleurs, largeurs, dates mises en forme (affichées en nombre), autres feuilles |
 | `.pptx` | Présentation `.slides.md` | Titres et textes de chaque diapo | Images, couleurs, mise en page, animations, notes de l'orateur |
 
