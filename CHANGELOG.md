@@ -7,8 +7,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 ### Recherche web dans le chat
 - Bouton **« Web »** à côté du champ de message : l'IA cherche aussi sur internet avant de répondre (étape « Cherche sur le web » dans « Réfléchit »).
 - Les pages qu'elle cite s'affichent sous la réponse (**Sur le web :**), avec leur site.
-- Passe par **ton propre SearXNG** (gratuit, sans clé) : son adresse se met dans Réglages › Paramètres supplémentaires › Chatbot IA, avec un bouton **Tester la recherche**. Dans SearXNG, ajoute `json` à `search.formats` (settings.yml).
-- Si SearXNG ne répond pas, l'IA le dit et répond quand même.
+- **Moteur intégré à l'appli** (DuckDuckGo + Wikipédia) : rien à installer, pas de clé, pas d'autre serveur.
+- En option, ton propre **SearXNG** (Réglages › Paramètres supplémentaires › Chatbot IA, bouton **Tester la recherche**) ; on peut aussi couper le bouton « Web ».
+- Si la recherche ne répond pas, l'IA le dit et répond quand même.
 
 ### L'IA crée des fichiers
 - Demande une note, des **diapos**, un **document** ou un **tableur** : l'IA écrit le fichier (`.md`, `.slides.md`, `.html`, `.csv`) et un bouton **Créer dans ta base** l'enregistre, puis **Ouvrir**.

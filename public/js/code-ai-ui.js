@@ -127,7 +127,8 @@ export function chatAiPanel({ onOpen } = {}) {
   const modelIn = h('input', { class: 'input', id: 'chat-model', autocapitalize: 'off', spellcheck: 'false', list: 'chat-models' });
   const modelList = h('datalist', { id: 'chat-models' });
   const result = h('p', { class: 'render-line code-ai-result', 'aria-live': 'polite' });
-  const webIn = h('input', { class: 'input', id: 'chat-web-url', type: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'http://192.168.1.20:8888' });
+  const webOn = h('input', { type: 'checkbox', id: 'chat-web-on' });
+  const webIn = h('input', { class: 'input', id: 'chat-web-url', type: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: T('Vide : moteur intégré') });
   const webResult = h('p', { class: 'render-line web-result', 'aria-live': 'polite' });
   let st = null;
 
@@ -135,7 +136,7 @@ export function chatAiPanel({ onOpen } = {}) {
     b.disabled = true;
     webResult.replaceChildren(h('span', { text: T('Test en cours…') }));
     try {
-      const r = await api('POST', '/api/v1/code-ai/web-test', { body: { url: webIn.value.trim() || undefined } });
+      const r = await api('POST', '/api/v1/code-ai/web-test', { body: { url: webIn.value.trim() } });
       webResult.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
         h('span', { text: T('{n} résultats en {ms} ms', { n: r.count, ms: r.ms }) + (r.first ? ` : « ${r.first} »` : '') }));
     } catch (ex) {
@@ -179,6 +180,7 @@ export function chatAiPanel({ onOpen } = {}) {
     onSwitch.checked = st.chatEnabled;
     modelIn.value = st.chatModel || '';
     webIn.value = st.webUrl || '';
+    webOn.checked = !st.webOff;
     modelIn.placeholder = st.model ? T('Vide : le même que la prédiction ({model})', { model: st.model }) : T('ex : llama3.1:8b');
     const save = h('button', { class: 'btn primary', type: 'submit' }, ico('check'), T('Enregistrer'));
     const loadModels = h('button', { class: 'btn ghost small', type: 'button', onclick: async (e) => {
@@ -194,8 +196,9 @@ export function chatAiPanel({ onOpen } = {}) {
       line,
       h('label', { class: 'remember-row', for: 'chat-on' }, onSwitch, h('span', { text: T('Activer le chatbot et l\'assistant de code') })),
       h('div', { class: 'field' }, h('label', { for: 'chat-model', text: T('Modèle du chatbot') }), modelIn, modelList, loadModels),
-      h('div', { class: 'field' }, h('label', { for: 'chat-web-url', text: T('Recherche web : adresse de ton SearXNG') }), webIn,
-        h('small', { class: 'hint', text: T('Vide : pas de bouton « Web » dans le chat. Dans SearXNG, ajoute « json » à search.formats (settings.yml).') }),
+      h('label', { class: 'remember-row', for: 'chat-web-on' }, webOn, h('span', { text: T('Bouton « Web » dans le chat (recherche sur internet)') })),
+      h('div', { class: 'field' }, h('label', { for: 'chat-web-url', text: T('SearXNG (facultatif)') }), webIn,
+        h('small', { class: 'hint', text: T('Vide : moteur intégré à l\'appli (DuckDuckGo + Wikipédia), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.') }),
         h('button', { class: 'btn ghost small', type: 'button', 'data-test': 'web', onclick: (e) => testWeb(e.currentTarget) }, ico('globe', 'ic-s'), T('Tester la recherche')), webResult),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, save, testBtn(), openBtn()),
       result);
@@ -203,7 +206,7 @@ export function chatAiPanel({ onOpen } = {}) {
       e.preventDefault();
       save.disabled = true;
       try {
-        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), webUrl: webIn.value.trim() } });
+        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), webUrl: webIn.value.trim(), webOff: !webOn.checked } });
         draw();
         toast(st.chatEnabled && !st.chatReady ? T('Enregistré : choisis d\'abord un fournisseur et un modèle dans « Prédiction de code »') : T('Réglage enregistré'));
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }

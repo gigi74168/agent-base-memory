@@ -3,13 +3,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { startServer } from './helpers.js';
-import { searchWeb, webContext, usedWeb, webQuery } from '../src/websearch.js';
+import { searchWeb, searchBuiltin, parseDuckDuckGo, htmlText, webContext, usedWeb, webQuery } from '../src/websearch.js';
+
+const DDG_HTML = `<div class="result results_links web-result"><h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmeteo.example%2Fannecy&amp;rut=abc">M&eacute;t&eacute;o <b>Annecy</b></a></h2><a class="result__snippet" href="x">Neige &amp; froid demain.</a></div>`
+  + `<div class="result result--ad"><a class="result__a" href="https://pub.example">Pub</a></div>`
+  + `<div class="result results_links"><a class="result__a" href="https://autre.example/page">Autre</a><a class="result__snippet">Rien.</a></div>`;
+const WIKI = { query: { search: [{ title: 'Annecy', snippet: 'Ville de <span class="searchmatch">Haute-Savoie</span>' }] } };
 
 function fakeServer({ searxStatus = 200 } = {}) {
   const seen = [];
   const srv = http.createServer(async (req, res) => {
     let body = ''; for await (const c of req) body += c;
     const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/ddg') { seen.push({ ddg: new URLSearchParams(body).get('q') }); res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(DDG_HTML); }
+    if (u.pathname === '/wiki') { seen.push({ wiki: u.searchParams.get('srsearch') }); res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(WIKI)); }
     if (u.pathname === '/search') {
       seen.push({ search: u.searchParams.get('q'), format: u.searchParams.get('format') });
       if (searxStatus !== 200) { res.writeHead(searxStatus); return res.end('no'); }
@@ -47,17 +54,48 @@ test('recherche web : résultats propres, sans doublon ni lien bizarre, et seule
   await assert.rejects(searchWeb('http://127.0.0.1:1', 'x'), { code: 'web_unreachable' });
 });
 
-test('chat : bouton Web seulement avec un SearXNG, résultats dans la consigne et pages citées en sources', async () => {
+test('moteur intégré : DuckDuckGo (sans pubs, liens décodés) + Wikipédia', async () => {
+  assert.equal(htmlText('M&eacute;t&eacute;o <b>x</b> &amp; &#39;y&#39; &#x27;z&#x27;'), 'Météo x & \'y\' \'z\'');
+  assert.deepEqual(parseDuckDuckGo(DDG_HTML).map((r) => [r.title, r.url, r.snippet]), [
+    ['Météo Annecy', 'https://meteo.example/annecy', 'Neige & froid demain.'],
+    ['Autre', 'https://autre.example/page', 'Rien.'],
+  ]);
+  const { srv, seen } = fakeServer();
+  const url = await listen(srv);
+  process.env.ABM_WEB_DDG_URL = `${url}/ddg`; process.env.ABM_WEB_WIKI_URL = `${url}/wiki`;
+  try {
+    const r = await searchBuiltin('Météo Annecy', { lang: 'fr' });
+    assert.deepEqual(r.map((x) => x.url), ['https://meteo.example/annecy', 'https://autre.example/page', 'https://wikipedia.example/wiki/Annecy']);
+    assert.equal(r[2].snippet, 'Ville de Haute-Savoie');
+    assert.ok(seen.some((x) => x.ddg === 'Météo Annecy') && seen.some((x) => x.wiki === 'Météo Annecy'));
+  } finally { await shut(srv); }
+  process.env.ABM_WEB_DDG_URL = 'http://127.0.0.1:1/'; process.env.ABM_WEB_WIKI_URL = 'http://127.0.0.1:1/';
+  await assert.rejects(searchBuiltin('x'), { code: 'web_unreachable' });
+  delete process.env.ABM_WEB_DDG_URL; delete process.env.ABM_WEB_WIKI_URL;
+});
+
+test('chat : bouton Web (moteur intégré par défaut, ou SearXNG), résultats dans la consigne et pages citées', async () => {
   const s = await startServer();
   const { srv, seen } = fakeServer();
   const url = await listen(srv);
+  process.env.ABM_WEB_DDG_URL = `${url}/ddg`; process.env.ABM_WEB_WIKI_URL = `${url}/wiki`;
   try {
     await s.req('PUT', '/api/v1/code-ai', { body: { provider: 'ollama', url, model: 'm', chatEnabled: true } });
     let st = await s.req('GET', '/api/v1/ai');
-    assert.equal(st.json.web, false);
-    // sans SearXNG, « web » est ignoré
+    assert.equal(st.json.web, true);
+    // moteur intégré : rien à régler
     let r = await s.req('POST', '/api/v1/ai/chat', { body: { messages: [{ role: 'user', content: 'Météo ?' }], web: true } });
+    assert.equal(lines(r.text).find((o) => o.type === 'web' && o.results).results.length, 3);
+    assert.ok(seen.some((x) => x.ddg === 'Météo ?'));
+    r = await s.req('POST', '/api/v1/code-ai/web-test', { body: { url: '' } });
+    assert.equal(r.json.count, 3);
+    // coupé dans les réglages : « web » est ignoré
+    await s.req('PUT', '/api/v1/code-ai', { body: { webOff: true } });
+    st = await s.req('GET', '/api/v1/ai');
+    assert.equal(st.json.web, false);
+    r = await s.req('POST', '/api/v1/ai/chat', { body: { messages: [{ role: 'user', content: 'Météo ?' }], web: true } });
     assert.ok(!lines(r.text).some((o) => o.type === 'web'));
+    await s.req('PUT', '/api/v1/code-ai', { body: { webOff: false } });
 
     r = await s.req('PUT', '/api/v1/code-ai', { body: { webUrl: 'ftp://nope' } });
     assert.equal(r.status, 400);
@@ -78,7 +116,7 @@ test('chat : bouton Web seulement avec un SearXNG, résultats dans la consigne e
     const done = out.at(-1);
     assert.equal(done.type, 'done');
     assert.deepEqual(done.web.map((w) => w.url), ['https://meteo.example/annecy']);
-  } finally { await s.close(); await shut(srv); }
+  } finally { await s.close(); await shut(srv); delete process.env.ABM_WEB_DDG_URL; delete process.env.ABM_WEB_WIKI_URL; }
 });
 
 test('chat : si SearXNG refuse le JSON, la réponse arrive quand même', async () => {

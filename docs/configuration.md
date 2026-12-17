@@ -42,7 +42,8 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `CODE_AI_MAX_TOKENS` | `128` | Longueur maximale d'une proposition. |
 | `CODE_AI_CHAT` | `true` | Chatbot IA et assistant de code. `false` pour les couper. |
 | `CODE_AI_CHAT_MODEL` | vide | Modèle de discussion (vide = le même que la prédiction). Ex. `llama3.1:8b`. |
-| `CODE_AI_WEB_URL` | vide | Adresse de ton SearXNG pour le bouton « Web » du chat (format JSON activé dans SearXNG). Ex. `http://searxng:8080`. |
+| `CODE_AI_WEB` | `on` | Bouton « Web » du chat. `off` pour le couper. |
+| `CODE_AI_WEB_URL` | vide | Facultatif : ton SearXNG (format JSON activé). Vide = moteur intégré (DuckDuckGo + Wikipédia), rien à installer. |
 | `CODE_AI_CHAT_MAX_TOKENS` | `2048` | Longueur maximale d'une réponse du chatbot. |
 | `RENDER_APP_URL` | `http://memory:3000` | Adresse où le service de rendu joint l'appli. À changer seulement si le service de l'appli ne s'appelle pas `memory` dans ton compose. |
 

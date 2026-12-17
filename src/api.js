@@ -6,7 +6,7 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { searchWeb, webContext, usedWeb } from './websearch.js';
+import { search as searchWeb, webContext, usedWeb } from './websearch.js';
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
@@ -227,6 +227,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const small = express.json({ limit: '20kb' });
     // une personne invitée n'a l'IA que si le propriétaire le lui permet (réglage par compte)
     const aiOk = (req) => auth.aiAllowed(req.principal.user);
+    const langOf = (req) => String(req.get('Accept-Language') || 'fr').slice(0, 2).toLowerCase();
     const needAi = (req, _res, next) => (aiOk(req) ? next() : next(new HttpError(403, 'ai_denied', 'Le propriétaire ne t\'a pas donné accès à l\'IA.')));
     // les personnes invitées voient seulement si c'est prêt (pas l'adresse du fournisseur)
     r.get('/code-ai', session, (req, res) => {
@@ -240,10 +241,10 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
     // essaie le SearXNG (adresse du formulaire ou celle enregistrée)
     r.post('/code-ai/web-test', owner, small, ah(async (req, res) => {
-      const url = String(req.body?.url || codeAI.settings.webUrl || '').trim().replace(/\/+$/, '');
-      if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
+      const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
+      if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
       const t0 = Date.now();
-      const results = await searchWeb(url, 'Wikipedia');
+      const results = await searchWeb(url, 'Wikipedia', { lang: langOf(req) });
       res.json({ ok: true, count: results.length, first: results[0]?.title || '', ms: Date.now() - t0 });
     }));
     r.post('/code-ai/complete', session, needAi, express.json({ limit: '1mb' }), ah(async (req, res) => {
@@ -280,7 +281,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
           send({ type: 'web', query: String(q).slice(0, 200) });
           let failed = '';
-          try { web = await searchWeb(codeAI.settings.webUrl, q, { signal: ctrl.signal }); } catch (e) {
+          try { web = await searchWeb(codeAI.settings.webUrl, q, { signal: ctrl.signal, lang: langOf(req) }); } catch (e) {
             if (e.code === 'aborted') throw e;
             failed = e.message; // la réponse continue sans le web
           }

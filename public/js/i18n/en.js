@@ -1222,4 +1222,9 @@ export default {
   "La recherche web (SearXNG) ne répond pas.": "Web search (SearXNG) is not responding.",
   "SearXNG refuse le format JSON : ajoute « json » dans search.formats de son settings.yml.": "SearXNG refuses the JSON format: add “json” to search.formats in its settings.yml.",
   "La recherche web a répondu {status}.": "Web search answered {status}.",
+  "Vide : moteur intégré": "Empty: built-in engine",
+  "Bouton « Web » dans le chat (recherche sur internet)": "“Web” button in the chat (internet search)",
+  "SearXNG (facultatif)": "SearXNG (optional)",
+  "Vide : moteur intégré à l'appli (DuckDuckGo + Wikipédia), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.": "Empty: engine built into the app (DuckDuckGo + Wikipedia), nothing to install. With your SearXNG, add “json” to search.formats.",
+  "La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).": "Web search is not responding (DuckDuckGo and Wikipedia unreachable).",
 };
