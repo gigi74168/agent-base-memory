@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.11.1] - 2026-12-17
+
+### Corrigé
+- Connexion : en tapant le code à 6 chiffres, la case se transformait en grosse bulle flottante (un nom de style partagé avec les menus de l'éditeur). Les chiffres restent maintenant dans leurs cases.
+- Le champ du code est compatible avec le remplissage automatique des gestionnaires de mots de passe (Bitwarden, 1Password…) : il n'est plus masqué pour eux, seulement transparent.
+
 ## [0.11.0] - 2026-12-17
 
 ### Recherche web dans le chat
