@@ -9,7 +9,7 @@ Depuis la 0.8, tu peux inviter d'autres personnes sur ton serveur.
 | Sa base | le dossier de données | `.agent-base-memory/users/<id>/` |
 | Espace « Partagé » | oui | oui |
 | Ses jetons et agents MCP | oui | oui, limités à sa base (ou au Partagé) |
-| Chatbot et assistant de code | oui | oui, avec le fournisseur que tu as réglé |
+| Chatbot, assistant de code, prédiction IA | oui | seulement si tu coches **IA** sur son compte (coupé par défaut) |
 | Inviter, limiter l'espace (le sien, celui des autres, le Partagé) | oui | non |
 | Accès Internet, partages par lien, mises à jour | oui | non |
 
@@ -23,6 +23,14 @@ Tu ne vois pas la base d'une personne dans l'appli, et elle ne voit pas la tienn
 4. La personne ouvre le lien, choisit son mot de passe, scanne le QR code et tape son code à 6 chiffres.
 
 Mot de passe perdu ou téléphone changé : **Nouveau lien**. Son mot de passe et son code sont à refaire, ses appareils et agents sont déconnectés, ses notes ne bougent pas.
+
+## IA
+
+Dans la liste des comptes, chaque personne a un interrupteur **IA** (aussi proposé à l'invitation). Il est **coupé par défaut**.
+
+- Coché : la personne a l'écran de chat, l'assistant de code et la prédiction IA, avec **ton** fournisseur et **ta** clé. Elle ne voit jamais la clé ni l'adresse du fournisseur.
+- Décoché : elle voit « L'IA n'est pas activée pour ton compte », et l'API lui répond 403 (`ai_denied`).
+- Ses discussions sont à elle : rangées dans sa base (`.agent-base-memory/chats/`), tu ne les vois pas.
 
 ## Espace « Partagé »
 

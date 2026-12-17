@@ -2,6 +2,23 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.9.0] - 2026-12-17
+
+### Écran de chat
+- **Un vrai écran de discussion** : bouton ✨ (ou **Ctrl+J**), en pleine page. La liste des discussions à gauche, la discussion à droite (sur téléphone : la liste, puis la discussion en plein écran).
+- **Les discussions sont gardées** sur le serveur, chacun les siennes. Titre automatique (modifiable), recherche dans la liste, suppression.
+- **Dossiers de discussions** : crée un dossier, range une discussion dedans (menu en haut de la discussion), renomme ou supprime le dossier (les discussions passent alors dans « Sans dossier »).
+- **Lire un dossier** / **Lire une note** : l'IA répond à partir de ce dossier (et de ses sous-dossiers) ou de ces notes, plutôt que de toute ta base. C'est gardé avec la discussion.
+
+### Assistant de code
+- Il travaille sur **le dossier du fichier ouvert** : il voit les fichiers voisins, peut en **lire d'autres** tout seul (« A lu : … »), et propose de **modifier ou créer plusieurs fichiers** d'un coup.
+- Pour chaque fichier : le chemin, **nouveau** ou **+x −y lignes**, **Appliquer**, **Voir les changements** (lignes ajoutées et retirées), **Copier**. **Tout appliquer** écrit tous les fichiers. Sur le fichier ouvert, **Ctrl+Z** annule.
+- Bouton **Agrandir** pour un panneau plus large.
+
+### Plusieurs comptes
+- **Interrupteur « IA »** pour chaque compte dans la liste des comptes (et à l'invitation). **Coupé par défaut** : c'est toi qui donnes l'accès au chatbot, à l'assistant de code et à la prédiction IA.
+- Tout le monde utilise **le même fournisseur et la même clé** (les tiens). La clé n'est jamais montrée aux autres comptes.
+
 ## [0.8.0] - 2026-12-17
 
 ### Chatbot IA

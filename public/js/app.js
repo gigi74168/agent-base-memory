@@ -9,6 +9,7 @@ import { shareModal, sharesSection } from './shares-ui.js';
 import { membersPanel, fmtSize as fmtSpace } from './accounts-ui.js';
 import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
+import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
 
 // ---------- petits outils ----------
@@ -72,10 +73,15 @@ window.addEventListener('popstate', () => route());
 const noteUrl = (p) => `/note/${enc(p)}`;
 const fileUrl = (p) => `/file/${enc(p)}`;
 const openPath = (p) => go(/\.md$/i.test(p) ? noteUrl(p) : fileUrl(p));
-// Chatbot IA (tes notes) ; sur un fichier de code ouvert, l'assistant de code.
+// Sur un fichier de code ouvert : l'assistant de code (panneau à droite). Ailleurs : l'écran de chat.
 function assistant(extra = {}) {
   const code = extra.code || state.file?.view?.assistantTarget || null;
-  openAssistant({ notePath: state.current?.path || null, resolve: state.resolve, openPath, go, code, ...extra });
+  if (!code) return go('/chat');
+  const known = new Set([...state.notes.map((n) => n.path), ...state.files.map((f) => f.path)]);
+  openAssistant({ resolve: state.resolve, go, code, exists: (p) => known.has(p), onChanged: () => loadIndex().catch(() => {}), ...extra });
+}
+function chatCtx() {
+  return { setView, topbar, setNav, renderRightPanel, go, state, modal, folderPicker, openPath, isOwner };
 }
 
 async function route() {
@@ -83,6 +89,8 @@ async function route() {
   const p = decodeURIComponent(location.pathname);
   if (state.current?.dirty) await saveNow();
   if (state.file) { const f = state.file; state.file = null; closeCodeAssistant(); await f.view?.destroy(); }
+  if (p === '/chat' || p.startsWith('/chat/')) return showChatPage(chatCtx(), p.slice(6) || null);
+  leaveChatPage();
   if (p.startsWith('/note/')) return openNote(p.slice(6));
   state.current = null;
   if (p.startsWith('/file/')) return openFile(p.slice(6));
@@ -266,7 +274,7 @@ async function startApp() {
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
-    iconBtn('sparkles', T('Assistant IA (Ctrl+J)'), () => assistant(), { 'data-ai': '' }),
+    iconBtn('sparkles', T('Assistant IA (Ctrl+J)'), () => assistant(), { 'data-ai': '', 'data-nav': 'chat' }),
     h('div', { class: 'spacer' }),
     iconBtn('trash', T('Corbeille'), () => go('/trash'), { 'data-nav': 'trash' }),
     iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
@@ -2200,8 +2208,8 @@ function settingsSection(id) {
     note(T('Dans les fichiers de code : Tab accepte la suggestion grisée, Ctrl+→ (⌘+→ sur Mac) un seul mot, Échap l\'ignore. Sur mobile, touche « Accepter ».')),
     ...(isOwner() ? [h('h3', { text: T('Fournisseur d\'IA') }), codeAiPanel()] : [note(T('Le fournisseur d\'IA est réglé par le propriétaire du serveur.'))]),
     h('h2', { text: T('Chatbot IA') }),
-    note(T('Pose des questions sur tes notes (bouton ✨ ou Ctrl+J), et dans un fichier de code, l\'assistant explique, corrige ou modifie le code pour toi.')),
-    isOwner() ? chatAiPanel({ onOpen: () => assistant() }) : h('button', { class: 'btn', type: 'button', onclick: () => assistant() }, ico('sparkles'), T('Ouvrir l\'assistant')),
+    note(T('L\'écran Assistant (bouton ✨ ou Ctrl+J) : tes discussions rangées dans des dossiers, et l\'IA peut lire un dossier ou une note de ta base. Dans un fichier de code, l\'assistant lit le dossier et modifie un ou plusieurs fichiers pour toi.')),
+    isOwner() ? chatAiPanel({ onOpen: () => go('/chat') }) : state.me?.ai === false ? note(T('Le propriétaire ne t\'a pas donné accès à l\'IA.')) : h('button', { class: 'btn', type: 'button', onclick: () => go('/chat') }, ico('sparkles'), T('Ouvrir l\'assistant')),
     ...(isOwner() ? [h('h2', { text: T('Plusieurs comptes') }), membersPanel({ modal })] : []),
   ];
   if (id === 'memoire') {

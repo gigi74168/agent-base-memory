@@ -126,7 +126,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.json({
       configured, loggedIn: session, user: session ? req.principal.name : null, ...(configured ? {} : { notes: store.notes.size }),
       // plusieurs comptes : rôle, et base ouverte (la sienne ou l'espace partagé)
-      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me' } : {}),
+      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me', ai: auth.aiAllowed(req.principal.user) } : {}),
     });
   });
   // ---------- invitation d'une personne (lien envoyé par le propriétaire) ----------

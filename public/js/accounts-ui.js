@@ -75,6 +75,7 @@ export function membersPanel({ modal }) {
           : T('invitation en attente (jusqu\'au {date})', { date: fmt(m.inviteExpires) }) })),
       h('button', { class: 'btn small quota-btn', type: 'button', 'data-quota': m.username, title: T('Changer la limite d\'espace'), onclick: () => quotaModal(m) },
         quotaLabel(m)),
+      aiToggle(m),
       h('span', { class: `badge${m.active ? ' ok' : ''}`, text: m.active ? T('actif') : T('invité') }),
       h('button', { class: 'btn small', type: 'button', title: T('Nouveau lien : mot de passe et code à refaire, appareils déconnectés'), onclick: () => modal(T('Nouveau lien pour {name} ?', { name: m.username }), (close) => [
         h('p', { text: T('Son mot de passe et son code à 6 chiffres seront à refaire, et ses appareils et agents seront déconnectés. Ses notes ne bougent pas.') }),
@@ -92,16 +93,34 @@ export function membersPanel({ modal }) {
       ]) }, ico('trash')))));
   };
 
+  // L'IA (chatbot, assistant de code, prédiction IA) : coupée par défaut, c'est le propriétaire qui la donne.
+  // Tout le monde passe par le même fournisseur et la même clé ; la clé n'est jamais envoyée aux autres comptes.
+  function aiToggle(m) {
+    const box = h('input', { type: 'checkbox', 'data-member-ai': m.username, checked: m.ai === true, 'aria-label': T('Accès à l\'IA pour {name}', { name: m.username }) });
+    box.addEventListener('change', async () => {
+      box.disabled = true;
+      try {
+        await api('PUT', `/api/v1/members/${encodeURIComponent(m.id)}`, { body: { ai: box.checked } });
+        m.ai = box.checked;
+        toast(box.checked ? T('IA activée pour {name}', { name: m.username }) : T('IA coupée pour {name}', { name: m.username }));
+      } catch (e) { box.checked = !box.checked; toast(T(e.message), { err: true }); } finally { box.disabled = false; }
+    });
+    return h('label', { class: 'member-ai', title: T('Donner l\'accès à l\'IA (chatbot, assistant de code, prédiction)') }, box, ico('sparkles', 'ic-s'), h('span', { text: T('IA') }));
+  }
+
+  const aiIn = h('input', { type: 'checkbox', id: 'member-ai-new' });
   const nameIn = h('input', { class: 'input', id: 'member-name', placeholder: T('Identifiant (ex : lea)'), 'aria-label': T('Identifiant de la personne'), maxlength: '64', autocapitalize: 'none', autocomplete: 'off' });
   const quotaIn = h('input', { class: 'input', id: 'member-quota', inputmode: 'decimal', placeholder: T('Go max (vide : sans limite)'), 'aria-label': T('Limite d\'espace en Go'), style: { maxWidth: '190px' } });
   const form = h('form', { class: 'member-form', style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' } },
-    h('div', { style: { flex: '1 1 200px' } }, nameIn), quotaIn, h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), T('Inviter')));
+    h('div', { style: { flex: '1 1 200px' } }, nameIn), quotaIn,
+    h('label', { class: 'member-ai', for: 'member-ai-new' }, aiIn, ico('sparkles', 'ic-s'), h('span', { text: T('Accès à l\'IA') })),
+    h('button', { class: 'btn primary', type: 'submit' }, ico('plus'), T('Inviter')));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     err.classList.add('hidden');
     try {
-      const m = await api('POST', '/api/v1/members', { body: { username: nameIn.value.trim(), quotaGb: quotaIn.value.trim() } });
-      nameIn.value = ''; quotaIn.value = '';
+      const m = await api('POST', '/api/v1/members', { body: { username: nameIn.value.trim(), quotaGb: quotaIn.value.trim(), ai: aiIn.checked } });
+      nameIn.value = ''; quotaIn.value = ''; aiIn.checked = false;
       showLink(m);
       load();
     } catch (ex) { err.textContent = T(ex.message); err.classList.remove('hidden'); }

@@ -158,11 +158,21 @@ Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, OpenAI, El
 
 ## Assistant de code
 
-Dans un fichier de code, bouton **Assistant** (ou ✨, ou **Ctrl+J**) : l'assistant voit le fichier et ta sélection.
+Dans un fichier de code, bouton **Assistant** (ou ✨, ou **Ctrl+J**) : l'assistant travaille sur **le dossier du fichier ouvert**.
 
-- Demande « explique ce code », « trouve les bugs », « ajoute des commentaires »… ou ce que tu veux.
-- Quand il propose du code : **Appliquer au fichier** (tout le fichier) ou **Remplacer la sélection**. Le nombre de lignes changées s'affiche, **Ctrl+Z** annule.
-- Hors d'un fichier de code, le même bouton ouvre le **chatbot** qui répond à partir de tes notes.
+- Il voit le fichier (ou ta sélection), la liste des fichiers du dossier et les petits fichiers voisins. S'il lui en manque un, il le **lit tout seul** (« A lu : … », trois fois au plus par réponse).
+- Demande « explique ce code », « trouve les bugs », « découpe ce fichier en plusieurs fichiers », « ajoute des tests »…
+- Quand il propose du code, chaque fichier a son cadre : le chemin, **nouveau** ou **+x −y** lignes, **Appliquer**, **Voir les changements**, **Copier**. **Tout appliquer** écrit tous les fichiers d'un coup.
+- Sur le fichier ouvert, la modification passe par l'éditeur : **Ctrl+Z** annule. Avec une sélection, **Remplacer la sélection**.
+- Il ne supprime jamais de fichier. **Agrandir** donne un panneau plus large.
+
+## Écran de chat
+
+Hors d'un fichier de code, ✨ (ou **Ctrl+J**) ouvre l'écran **Assistant** (`/chat`) : l'IA répond à partir de tes notes et cite celles qu'elle a lues.
+
+- Les discussions sont **gardées** (une liste par compte), avec un titre automatique que tu peux changer.
+- **Dossiers** : bouton dossier en haut de la liste, ou menu en haut d'une discussion pour la ranger. Renommer ou supprimer un dossier ne supprime pas ses discussions.
+- **Lire un dossier** / **Lire une note** : l'IA lit en priorité ce dossier (et ses sous-dossiers) ou ces notes. La croix sur l'étiquette arrête.
 
 Réglages › Paramètres supplémentaires › **Chatbot IA** : activer, choisir un modèle de discussion, **Tester**.
 
