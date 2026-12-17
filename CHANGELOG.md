@@ -13,6 +13,19 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Dans le chat et l'assistant de code, un bloc **« Réfléchit »** montre ce que fait l'IA : petite grille de points animée, libellé qui brille, temps qui défile, et les **étapes** (cherche dans ta base, trouve x notes, lit tel fichier, écrit la réponse).
 - Une fois la réponse finie, il se replie en **« Réfléchi pendant 3,2 s »** ; un clic rouvre les étapes. C'est **gardé avec la discussion**.
 - Les animations s'arrêtent si l'appareil demande moins de mouvement.
+- **Les mots de la réponse apparaissent en fondu** : flous et teintés de violet, puis nets, au fil de l'écriture.
+
+### Éditeur IA dans les notes
+- Sélectionne du texte dans une note (éditeur visuel) : une **barre** apparaît au-dessus avec **gras, italique, code, lien** et **Demander à l'IA** (ou **Ctrl+K**).
+- Demandes toutes prêtes (**Améliorer, Corriger les fautes, Raccourcir, Développer, En liste, En anglais, En français, Continuer**) ou ta propre consigne.
+- Le passage reste surligné pendant que l'IA écrit ; tu vois sa version arriver, puis **Remplacer**, **Ajouter dessous**, **Refaire** ou **Annuler**. Le texte changé brille un instant, **Ctrl+Z** annule.
+- Seulement pour les comptes qui ont accès à l'IA, avec le chatbot activé.
+
+### Code à 6 chiffres en cases
+- Le code de connexion (et ceux de l'invitation, de la première installation et du changement de mot de passe) se tape dans **6 cases** (3 + 3), avec un curseur qui clignote. Le collage et la saisie automatique du code marchent toujours. Un code refusé fait trembler les cases.
+
+### Importer des fichiers
+- **Une zone où glisser les fichiers** (ou cliquer pour les choisir), avec un fond à points. Chaque fichier a sa **carte** : pastille Word, Excel, PowerPoint, PDF…, taille, puis « importé » ou l'erreur.
 
 ## [0.9.0] - 2026-12-17
 

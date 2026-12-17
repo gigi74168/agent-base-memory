@@ -8,6 +8,7 @@ import { T } from './i18n.js';
 import { h, ico, toast } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
 import { renderMarkdown } from './md.js';
+import { revealWords } from './ai-reveal.js';
 import { streamChat, codeBlocks, lineDiff, diffView } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 
@@ -101,6 +102,7 @@ export function openAssistant(opts = {}) {
     if (body.hidden) return body.replaceChildren();
     const { fragment } = renderMarkdown(m.content || '…', { path: code.path, resolve: opts.resolve || (() => null) });
     body.replaceChildren(fragment);
+    revealWords(body, m, m.done === false);
     const blocks = codeBlocks(m.content);
     body.querySelectorAll('pre').forEach((pre, k) => {
       const blk = blocks[k] || { code: pre.textContent.replace(/\n$/, ''), path: null };

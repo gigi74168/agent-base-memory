@@ -7,6 +7,7 @@ import { T } from './i18n.js';
 import { h, ico, toast, isMobile } from './ui.js';
 import { api } from './api.js';
 import { renderMarkdown } from './md.js';
+import { revealWords } from './ai-reveal.js';
 import { streamChat } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 
@@ -241,6 +242,7 @@ function buildPage(ctx) {
     if (body.hidden) return body.replaceChildren();
     const { fragment } = renderMarkdown(m.content || '…', { path: '', resolve: state.resolve || (() => null) });
     body.replaceChildren(fragment);
+    revealWords(body, m, m.done === false);
   }
   msgsEl.addEventListener('click', (e) => {
     const a = e.target.closest('a.wikilink');

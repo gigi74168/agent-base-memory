@@ -40,3 +40,62 @@ test('thème Studio : clair, sombre et auto définis, par défaut pour tout le m
   const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /data-theme="studio"/);
 });
+
+// ---------- éditeur IA ----------
+import http from 'node:http';
+import { editConversation, cleanEdit } from '../src/assistant.js';
+
+test('éditeur IA : consigne, passage et contexte, réponse sans emballage', () => {
+  const m = editConversation({ text: 'Bonjour tout le monde', instruction: '  Raccourcis  ', before: 'x'.repeat(3000) + 'AVANT', after: 'APRÈS' + 'y'.repeat(3000), title: 'Ma note' });
+  assert.equal(m[0].role, 'system');
+  assert.match(m[1].content, /Passage:\n"""\nBonjour tout le monde\n"""/);
+  assert.match(m[1].content, /Instruction: Raccourcis$/);
+  assert.match(m[1].content, /AVANT\n"""/);
+  assert.ok(m[1].content.length < 4000);
+  assert.throws(() => editConversation({ text: '  ', instruction: 'x' }), /Sélectionne un passage/);
+  assert.throws(() => editConversation({ text: 'a', instruction: '' }), /Dis à l'IA/);
+  assert.throws(() => editConversation({ text: 'a'.repeat(12_001), instruction: 'x' }), /trop long/);
+  assert.equal(cleanEdit('```markdown\nSalut **toi**\n```'), 'Salut **toi**');
+  assert.equal(cleanEdit('\n\nTexte  \n'), 'Texte');
+  assert.equal(cleanEdit('"""\nA\n"""'), 'A');
+});
+
+test('éditeur IA : /ai/edit répond en flux, fermé sans chatbot ni droit à l\'IA', async () => {
+  const s = await startServer();
+  const seen = [];
+  const ai = http.createServer(async (req, res) => {
+    let body = ''; for await (const c of req) body += c;
+    seen.push(JSON.parse(body));
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    for (const p of ['```\n', 'Salut ', 'à tous.', '\n```']) res.write(`${JSON.stringify({ message: { role: 'assistant', content: p }, done: false })}\n`);
+    res.end(`${JSON.stringify({ message: { content: '' }, done: true })}\n`);
+  });
+  await new Promise((r) => ai.listen(0, '127.0.0.1', r));
+  try {
+    const body = { text: 'Bonjour tout le monde', instruction: 'Plus court', before: 'Début. ', after: ' Fin.' };
+    let r = await s.req('POST', '/api/v1/ai/edit', { body });
+    assert.equal(r.status, 409);
+    await s.req('PUT', '/api/v1/code-ai', { body: { provider: 'ollama', url: `http://127.0.0.1:${ai.address().port}`, model: 'm', chatEnabled: true } });
+    r = await s.req('POST', '/api/v1/ai/edit', { body: { ...body, text: '' } });
+    assert.equal(r.status, 400);
+    r = await s.req('POST', '/api/v1/ai/edit', { body });
+    assert.equal(r.status, 200, r.text);
+    const out = r.text.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(out[0].type, 'meta');
+    assert.ok(out.some((o) => o.type === 'delta'));
+    const done = out.at(-1);
+    assert.equal(done.type, 'done');
+    assert.equal(done.text, 'Salut à tous.');
+    assert.match(seen[0].messages[1].content, /Instruction: Plus court/);
+  } finally { await s.close(); await new Promise((r) => { ai.close(r); ai.closeAllConnections?.(); }); }
+});
+
+test('code à 6 cases et zone d\'import : branchés sur les écrans', async () => {
+  const app = await fs.readFile(new URL('../public/js/app.js', import.meta.url), 'utf8');
+  const onb = await fs.readFile(new URL('../public/js/onboarding.js', import.meta.url), 'utf8');
+  assert.equal((app.match(/otpField\(/g) || []).length, 3);
+  assert.equal((onb.match(/otpField\(/g) || []).length, 1);
+  assert.doesNotMatch(app + onb, /class: 'input code-input'/);
+  assert.match(app, /dropzone\(\{/);
+  assert.match(app, /attachAiEditor\(/);
+});

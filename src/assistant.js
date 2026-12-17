@@ -225,3 +225,40 @@ async function codeConversation(store, list, lastUser, context) {
     folder,
   };
 }
+
+// ---------- éditeur IA : l'IA réécrit le passage sélectionné d'une note ----------
+// L'IA ne voit que la sélection, un peu de texte autour (pour le ton et le contexte) et la consigne.
+const MAX_EDIT = 12_000; // caractères de la sélection
+const MAX_AROUND = 1_500; // caractères avant et après
+const MAX_INSTRUCTION = 500;
+const EDIT_SYSTEM = `You edit one passage of a Markdown note, side by side with its author.
+Return ONLY the new version of the passage: no preamble, no explanation, no quotes, no code fence around it.
+Keep the Markdown (headings, lists, **bold**, [[wiki links]], #tags) unless asked otherwise.
+Write in the same language as the passage unless asked to translate.
+If the instruction asks to continue, return only the new text that follows the passage.`;
+
+export function editConversation({ text, instruction, before = '', after = '', title = '' } = {}) {
+  const sel = typeof text === 'string' ? text : '';
+  const ask = typeof instruction === 'string' ? instruction.trim().slice(0, MAX_INSTRUCTION) : '';
+  if (!sel.trim()) throw badRequest('Sélectionne un passage.', 'empty_selection');
+  if (sel.length > MAX_EDIT) throw badRequest('Passage trop long : sélectionne moins de texte.', 'selection_too_long');
+  if (!ask) throw badRequest('Dis à l\'IA quoi faire.', 'empty_instruction');
+  const str = (v) => (typeof v === 'string' ? v : '');
+  const parts = [
+    title ? `Note: ${str(title).slice(0, 200)}` : '',
+    str(before) ? `Text before the passage (do not repeat it):\n"""\n${str(before).slice(-MAX_AROUND)}\n"""` : '',
+    `Passage:\n"""\n${sel}\n"""`,
+    str(after) ? `Text after the passage (do not repeat it):\n"""\n${str(after).slice(0, MAX_AROUND)}\n"""` : '',
+    `Instruction: ${ask}`,
+  ].filter(Boolean);
+  return [{ role: 'system', content: EDIT_SYSTEM }, { role: 'user', content: parts.join('\n\n') }];
+}
+
+// Ce que renvoie l'IA, sans l'emballage qu'elle ajoute parfois (bloc de code, guillemets).
+export function cleanEdit(raw) {
+  let t = String(raw ?? '').replace(/\r\n/g, '\n');
+  const fence = t.trim().match(/^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n?\1\s*$/);
+  if (fence) t = fence[2];
+  t = t.replace(/^\s*"""\n?/, '').replace(/\n?"""\s*$/, '');
+  return t.replace(/^\n+/, '').replace(/\s+$/, '');
+}

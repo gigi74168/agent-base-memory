@@ -229,7 +229,7 @@
   --glass: rgba(255, 255, 255, .72);
   --glass-edge: rgba(255, 255, 255, .9);
   --ai: #6d5dfc;
-  --ai-2: #0ea5e9;
+  --ai-2: #c026d3;
 }
 [data-theme="studio-sombre"] {
   color-scheme: dark;
@@ -264,7 +264,7 @@
   --glass: rgba(26, 26, 26, .7);
   --glass-edge: rgba(255, 255, 255, .06);
   --ai: #8b7bff;
-  --ai-2: #38bdf8;
+  --ai-2: #e879f9;
 }
 @media (prefers-color-scheme: dark) {
   [data-theme="studio"] {
@@ -297,7 +297,7 @@
     --glass: rgba(26, 26, 26, .7);
     --glass-edge: rgba(255, 255, 255, .06);
     --ai: #8b7bff;
-    --ai-2: #38bdf8;
+    --ai-2: #e879f9;
   }
 }
 

@@ -90,3 +90,67 @@ test('chat : « Réfléchit » avec les étapes, puis « Réfléchi pendant … 
   await kept.locator('.ai-think-head').click();
   await expect(kept.locator('.ai-think-steps li').first()).toContainText('Cherche dans ta base');
 });
+
+test('code à 6 chiffres : six cases qui se remplissent en tapant', async ({ page }) => {
+  await page.goto('/settings/securite');
+  const otp = page.locator('.otp');
+  await expect(otp.locator('.otp-slot')).toHaveCount(6);
+  await expect(otp.locator('.otp-sep')).toHaveCount(1);
+  const field = page.getByLabel('Code à 6 chiffres');
+  await field.click();
+  await page.keyboard.type('12a3');
+  await expect(field).toHaveValue('123');
+  await expect(otp.locator('.otp-slot.filled')).toHaveCount(3);
+  await expect(otp.locator('.otp-slot').nth(2)).toHaveText('3');
+  await field.fill('987654');
+  await expect(otp).toHaveClass(/full/);
+  await expect(otp.locator('.otp-slot').nth(5)).toHaveText('4');
+});
+
+test('import : zone où déposer les fichiers, une carte par fichier avec son état', async ({ page, request }, ti) => {
+  await page.goto('/browse');
+  await page.locator('.exp-new').click();
+  await page.getByRole('menuitem', { name: 'Importer des fichiers ici' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Importer des fichiers' });
+  await expect(dlg.locator('.dz')).toBeVisible();
+  await expect(dlg.locator('.dz-title')).toHaveText('Dépose tes fichiers ici');
+  const name = `budget-${ti.project.name}-${Date.now()}.csv`;
+  await dlg.locator('.dz input[type=file]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from('mois;total\njanvier;70\n') });
+  const card = dlg.locator('.dz-file', { hasText: name });
+  await expect(card).toHaveAttribute('data-state', 'ok');
+  await expect(card.locator('.dz-badge')).toHaveText('X');
+  expect((await request.get(`/api/v1/files/${encodeURIComponent(name)}`, { headers: H })).status()).toBe(200);
+  await dlg.getByRole('button', { name: 'Fermer' }).click();
+  await expect(dlg).toHaveCount(0);
+});
+
+test('éditeur IA : barre sur la sélection, l\'IA réécrit le passage, on remplace', async ({ page, request }, ti) => {
+  const pn = ti.project.name;
+  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'qwen2.5-coder:1.5b', chatEnabled: true, chatModel: 'llama3.1:8b' } });
+  const p = `edition-${pn}-${Date.now()}/Liste.md`;
+  await request.put(`/api/v1/notes/${enc(p)}`, { headers: H, data: { content: '# Liste\n\nil faut acheter des pomes\n' } });
+  await page.goto(`/note/${enc(p)}`);
+  if (!(await page.locator('.editor-wrap.live').isVisible())) await page.locator('#mode-btn').click();
+  const ed = page.locator('.live-host .cm-content');
+  await expect(ed).toBeVisible();
+  await ed.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  const bar = page.locator('.sel-bar');
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('[data-format="bold"]')).toBeVisible();
+  await bar.getByRole('button', { name: /Demander à l'IA/ }).click();
+  const panel = page.locator('.ai-ed');
+  await expect(panel).toBeVisible();
+  await expect(page.locator('.cm-ai-sel')).toHaveText('il faut acheter des pomes');
+  await panel.locator('[data-ask="fix"]').click();
+  // l'IA écrit (points animés), puis propose sa version
+  await expect(panel).toHaveClass(/busy/);
+  await expect(panel.locator('.ai-ed-text')).toHaveText('Tu as noté **4 pommes**.', { timeout: 10_000 });
+  await panel.getByRole('button', { name: 'Remplacer' }).click();
+  await expect(panel).toBeHidden();
+  await expect(ed).toContainText('Tu as noté');
+  await expect.poll(async () => (await (await request.get(`/api/v1/notes/${enc(p)}`, { headers: H })).json()).content, { timeout: 8000 }).toBe('# Liste\n\nTu as noté **4 pommes**.\n');
+});
