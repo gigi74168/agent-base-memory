@@ -16,8 +16,9 @@ export function baseKey(user, base) {
 }
 
 export class Bases {
-  constructor(config, { owner, ownerGit, storeOpts = {}, log = console }) {
+  constructor(config, { owner, ownerGit, storeOpts = {}, quotaOf = () => null, log = console }) {
     this.config = config;
+    this.quotaOf = quotaOf; // (clé de base) -> octets ou null
     this.storeOpts = storeOpts;
     this.log = log;
     this.map = new Map([['owner', { store: owner, git: ownerGit }]]);
@@ -44,6 +45,7 @@ export class Bases {
         await store.init();
         await git.init();
         store.baseKey = key;
+        store.quota = () => this.quotaOf(key);
         this.map.set(key, { store, git });
         return store;
       })().finally(() => this.loading.delete(key)));

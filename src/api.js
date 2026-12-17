@@ -35,7 +35,7 @@ const pathParam = (req) => {
   return p;
 };
 
-export function apiRouter({ store, auth, config, tunnel, updates, renderer = null, codeAI = null }) {
+export function apiRouter({ store, auth, config, tunnel, updates, renderer = null, codeAI = null, bases = null }) {
   const r = express.Router();
 
   // Version installée et dernière version publiée (bandeau « mise à jour disponible »).
@@ -281,8 +281,15 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
 
   // ---------- plusieurs comptes (propriétaire seulement) ----------
   const admin = requireScope('admin');
-  r.get('/members', admin, (_req, res) => res.json({ members: auth.listMembers() }));
+  // avec l'espace utilisé par chacun (sa base, sans la corbeille)
+  const withUsage = async (m) => {
+    if (!bases || !m.active) return { ...m, usedBytes: 0 };
+    const st = await (await bases.get(`u:${m.id}`)).stats();
+    return { ...m, usedBytes: st.used };
+  };
+  r.get('/members', admin, ah(async (_req, res) => res.json({ members: await Promise.all(auth.listMembers().map(withUsage)) })));
   r.post('/members', admin, express.json({ limit: '10kb' }), ah(async (req, res) => res.status(201).json(await auth.inviteMember(req.body || {}))));
+  r.put('/members/:id', admin, express.json({ limit: '10kb' }), ah(async (req, res) => res.json(await withUsage(await auth.setMemberQuota(req.params.id, req.body?.quotaGb)))));
   r.post('/members/:id/reset', admin, ah(async (req, res) => res.json(await auth.resetMember(req.params.id))));
   r.delete('/members/:id', admin, ah(async (req, res) => res.json(await auth.removeMember(req.params.id))));
 

@@ -160,3 +160,40 @@ test('session de rendu : la capture montre la base de celui qui la demande', asy
     assert.deepEqual(r.json.notes, [], 'base de Léa, pas celle de Paul ni le partagé');
   } finally { await s.close(); }
 });
+
+test('limite d\'espace par compte : écriture refusée au-delà, réglable par le propriétaire', async () => {
+  const s = await startServer();
+  try {
+    const inv = await s.req('POST', '/api/v1/members', { body: { username: 'lea', quotaGb: '0,0001' } });
+    assert.equal(inv.status, 400, 'trop petit');
+    const inv2 = await s.req('POST', '/api/v1/members', { body: { username: 'lea', quotaGb: 0.01 } });
+    assert.equal(inv2.status, 201, inv2.text);
+    assert.equal(inv2.json.quotaBytes, Math.round(0.01 * 1024 ** 3));
+    const lea = await acceptInvite(s, inv2.json.invite);
+    // on baisse la limite à ~10 Mo… puis on teste avec une limite minuscule réglée directement
+    s.ctx.auth.data.members[0].quotaBytes = 3000;
+    let w = await s.req('PUT', '/api/v1/notes/a.md', { ...as(lea.cookie), body: { content: 'x'.repeat(2000) } });
+    assert.equal(w.status, 201, w.text);
+    w = await s.req('PUT', '/api/v1/notes/b.md', { ...as(lea.cookie), body: { content: 'y'.repeat(2000) } });
+    assert.equal(w.status, 507);
+    assert.equal(w.json.error, 'quota_exceeded');
+    assert.match(w.json.message, /Espace plein/);
+    // remplacer par plus petit passe toujours
+    w = await s.req('PUT', '/api/v1/notes/a.md', { ...as(lea.cookie), body: { content: 'petit' } });
+    assert.equal(w.status, 200, w.text);
+    // le statut donne l'espace utilisé et la limite
+    const st = await s.req('GET', '/api/v1/status', as(lea.cookie));
+    assert.equal(st.json.quota, 3000);
+    assert.ok(st.json.used > 0 && st.json.used < 3000);
+    // le propriétaire voit l'espace utilisé, change ou enlève la limite
+    let m = await s.req('GET', '/api/v1/members');
+    assert.ok(m.json.members[0].usedBytes > 0);
+    m = await s.req('PUT', `/api/v1/members/${inv2.json.id}`, { body: { quotaGb: '' } });
+    assert.equal(m.json.quotaBytes, null);
+    w = await s.req('PUT', '/api/v1/notes/b.md', { ...as(lea.cookie), body: { content: 'y'.repeat(5000) } });
+    assert.equal(w.status, 201);
+    // pas de limite pour le propriétaire ; Léa ne peut pas changer sa limite
+    assert.equal((await s.req('PUT', `/api/v1/members/${inv2.json.id}`, { ...as(lea.cookie), body: { quotaGb: 100 } })).status, 403);
+    assert.equal((await s.req('GET', '/api/v1/status')).json.quota, null);
+  } finally { await s.close(); }
+});

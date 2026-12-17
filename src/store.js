@@ -497,6 +497,7 @@ export class NoteStore extends EventEmitter {
     return this.withLock(async () => {
       const meta = await fs.readFile(path.join(dir, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
       if (!meta) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
+      await this.assertSpace(meta.size || 0);
       const src = path.join(dir, meta.name);
       if (!(await fs.stat(src).catch(() => null))) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
       // chemin libre : l'ancien, sinon « nom (2).ext », « nom (3).ext »…
@@ -569,6 +570,7 @@ export class NoteStore extends EventEmitter {
         throw conflict('La note a été modifiée entre-temps (par un autre agent ou à la main). Relis-la puis réessaie.', { currentVersion: versionOf(existing) });
       }
       if (expectedVersion && existing == null) throw conflict('La note n\'existe plus.', { currentVersion: null });
+      await this.assertSpace(Buffer.byteLength(content), existing == null ? 0 : Buffer.byteLength(existing));
       if (existing === content) return { ...this.publicMeta(this.buildMeta(p, content, null)), created: false, changed: false };
       await this.atomicWrite(abs, content);
       await this.afterWrite(`${existing == null ? 'Crée' : 'Modifie'} ${p}`, author);
@@ -590,6 +592,7 @@ export class NoteStore extends EventEmitter {
         const sep = existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n';
         next = existing + sep + (heading ? `## ${heading}\n\n` : '') + text.replace(/\s*$/, '\n');
       }
+      await this.assertSpace(Buffer.byteLength(next), existing == null ? 0 : Buffer.byteLength(existing));
       await this.atomicWrite(abs, next);
       await this.afterWrite(`Complète ${p}`, author);
       return { ...this.publicMeta(this.notes.get(p) || this.buildMeta(p, next, null)), created: existing == null };
@@ -658,6 +661,7 @@ export class NoteStore extends EventEmitter {
   async saveImage({ filename = 'image', data, mimeType = null, notePath: forNote = null, author = 'web' }) {
     if (!Buffer.isBuffer(data) || !data.length) throw badRequest('Image vide');
     if (data.length > this.maxImageBytes) throw badRequest(`Image trop lourde (max ${Math.round(this.maxImageBytes / 1048576)} Mo)`, 'too_large');
+    await this.assertSpace(data.length);
     let ext = path.extname(String(filename)).toLowerCase();
     const sniffed = sniffImage(data);
     if (!sniffed) throw badRequest('Ce fichier n\'est pas une image reconnue (png, jpg, gif, webp, avif, svg)', 'unsupported_type');
@@ -795,6 +799,7 @@ export class NoteStore extends EventEmitter {
         throw conflict('Le fichier a été modifié entre-temps. Relis-le puis réessaie.', { currentVersion: versionOf(existing) });
       }
       if (expectedVersion && existing == null) throw conflict('Le fichier n\'existe plus.', { currentVersion: null });
+      await this.assertSpace(Buffer.byteLength(content), existing == null ? 0 : Buffer.byteLength(existing));
       if (existing !== content) {
         await this.atomicWrite(abs, content);
         await this.afterWrite(`${existing == null ? 'Crée' : 'Modifie'} ${p}`, author);
@@ -815,6 +820,7 @@ export class NoteStore extends EventEmitter {
     }
     if (data.length > this.maxFileBytes) throw badRequest(`Fichier trop lourd (max ${Math.round(this.maxFileBytes / 1048576)} Mo)`, 'too_large');
     let p = cleanRelPath(input);
+    await this.assertSpace(data.length, overwrite ? (this.files.get(p)?.size || 0) : 0);
     const kind = fileKind(p);
     if (['docx', 'xlsx', 'pptx', 'office'].includes(kind) && /\.(docx|xlsx|pptx|odt|ods|odp)$/i.test(p) && !(data[0] === 0x50 && data[1] === 0x4b)) {
       throw badRequest('Ce fichier n\'est pas un document Office valide', 'unsupported_type');
@@ -885,8 +891,36 @@ export class NoteStore extends EventEmitter {
     const li = this.linkIndex();
     let links = 0;
     for (const s of li.outgoing.values()) links += s.size;
-    return { notes: this.notes.size, files: this.files.size, links, revision: this.revision };
+    const quota = this.quotaBytes();
+    return { notes: this.notes.size, files: this.files.size, links, revision: this.revision, used: this.usedBytes(), quota };
   }
+
+  // ---------- limite d'espace (comptes invités : réglée par le propriétaire) ----------
+  quotaBytes() { const q = typeof this.quota === 'function' ? this.quota() : null; return q > 0 ? q : null; }
+
+  usedBytes() {
+    let n = 0;
+    for (const m of this.notes.values()) n += m.size || 0;
+    for (const f of this.files.values()) n += f.size || 0;
+    return n;
+  }
+
+  // add : octets en plus ; removed : octets remplacés (fichier écrasé)
+  async assertSpace(add, removed = 0) {
+    const q = this.quotaBytes();
+    if (!q || add <= removed) return;
+    await this.ensureFresh();
+    const used = this.usedBytes();
+    if (used - removed + add > q) {
+      throw new HttpError(507, 'quota_exceeded', `Espace plein : ${fmtBytes(used)} utilisés sur ${fmtBytes(q)}. Libère de la place (vide aussi la corbeille) ou demande plus d'espace au propriétaire.`, { expose: true });
+    }
+  }
+}
+
+export function fmtBytes(n) {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1).replace('.', ',')} Go`;
+  if (n >= 1024 ** 2) return `${Math.round(n / 1024 ** 2)} Mo`;
+  return `${Math.max(1, Math.round(n / 1024))} Ko`;
 }
 
 export function sniffImage(buf) {

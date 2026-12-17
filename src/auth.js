@@ -14,6 +14,14 @@ const SHORT_SESSION_MS = 12 * 3600000;
 const INVITE_MS = 7 * 86400000; // un lien d'invitation marche 7 jours
 const MAX_MEMBERS = 50;
 
+// « 2 », « 0,5 », 1.5 (Go) ; vide, 0 ou null : pas de limite.
+export function parseQuota(gb) {
+  if (gb == null || gb === '' || gb === 0 || gb === '0') return null;
+  const n = Number(String(gb).replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0.01 || n > 100000) throw badRequest('Limite d\'espace invalide : un nombre de Go entre 0,01 et 100000 (vide = sans limite).', 'bad_quota');
+  return Math.round(n * 1024 ** 3);
+}
+
 function scryptAsync(password, salt) {
   return new Promise((resolve, reject) => {
     crypto.scrypt(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, maxmem: 64 * 1024 * 1024 }, (err, key) => (err ? reject(err) : resolve(key)));
@@ -318,6 +326,7 @@ export class AuthStore {
   listMembers() {
     return this.data.members.map((m) => ({
       id: m.id, username: m.username, createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null, active: Boolean(m.totpEnabled),
+      quotaBytes: m.quotaBytes || null,
       inviteExpires: !m.totpEnabled && m.invite ? new Date(m.invite.expires).toISOString() : null,
     }));
   }
@@ -328,7 +337,18 @@ export class AuthStore {
     return token;
   }
 
-  async inviteMember({ username }) {
+  // Limite d'espace de la base d'une personne (null : pas de limite). En octets.
+  quotaOf(id) { return this.data.members.find((m) => m.id === id)?.quotaBytes || null; }
+
+  async setMemberQuota(id, quotaGb) {
+    const m = this.data.members.find((x) => x.id === id);
+    if (!m) throw new HttpError(404, 'not_found', 'Compte introuvable.');
+    m.quotaBytes = parseQuota(quotaGb);
+    await this.save();
+    return this.listMembers().find((x) => x.id === id);
+  }
+
+  async inviteMember({ username, quotaGb = null }) {
     const u = String(username || '').trim();
     if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u)) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
     const low = u.toLowerCase();
@@ -336,7 +356,7 @@ export class AuthStore {
       throw new HttpError(409, 'username_taken', 'Cet identifiant est déjà pris.');
     }
     if (this.data.members.length >= MAX_MEMBERS) throw new HttpError(409, 'too_many_members', `${MAX_MEMBERS} comptes au maximum.`);
-    const m = { id: crypto.randomBytes(6).toString('hex'), username: u, createdAt: new Date().toISOString(), totpEnabled: false, sessionEpoch: 1 };
+    const m = { id: crypto.randomBytes(6).toString('hex'), username: u, createdAt: new Date().toISOString(), totpEnabled: false, sessionEpoch: 1, quotaBytes: parseQuota(quotaGb) };
     const invite = this.newInvite(m);
     this.data.members.push(m);
     await this.save();

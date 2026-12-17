@@ -707,3 +707,18 @@ body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
   .ai-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
   .ai-input { font-size: 16px; }
 }
+
+/* ---------- v0.8 : plusieurs comptes ---------- */
+.base-switch { display: flex; gap: 6px; padding: 6px 10px 8px; }
+.base-chip { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-2); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), color var(--dur) var(--ease), transform .12s var(--ease); }
+.base-chip:hover { border-color: var(--accent); color: var(--text); }
+.base-chip:active { transform: scale(.96); }
+.base-chip.on { background: var(--accent-soft, var(--surface)); border-color: var(--accent); color: var(--text); font-weight: 600; }
+html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); }
+.members-panel .member-row .meta b { margin-right: 6px; }
+.quota-btn { border: 1px solid var(--border); background: var(--bg-2); color: var(--text-2); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.quota-btn:hover { border-color: var(--accent); color: var(--text); }
+.invite-box { border: 1px dashed var(--accent); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; background: var(--surface); animation: rise var(--dur) var(--ease) both; }
+.invite-box code { word-break: break-all; display: block; margin: 6px 0; font-size: 12px; }
+.quota-stat progress { width: 100%; height: 6px; margin-top: 4px; accent-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .invite-box { animation: none; } .base-chip, .base-chip:active { transition: none; transform: none; } }

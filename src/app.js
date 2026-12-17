@@ -41,7 +41,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   await store.init();
   await git.init();
   // une base par compte + l'espace partagé (ouverts à la demande)
-  const bases = new Bases(config, { owner: store, ownerGit: git, storeOpts, log });
+  const bases = new Bases(config, { owner: store, ownerGit: git, storeOpts, log, quotaOf: (key) => (key.startsWith('u:') ? auth.quotaOf(key.slice(2)) : null) });
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
   const stopAuthWatch = auth.watch();
   const shares = await new ShareStore(config.dataDir, { store, log }).init();
@@ -187,7 +187,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   });
   app.get('/api/v1/stats', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.summary({ days: req.query.days })));
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
-  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI }));
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));
@@ -287,7 +287,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     setHeaders: (res) => res.set('Cache-Control', REVALIDATE),
   }));
   const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
-  app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/settings/*', '/login', '/setup', '/search', '/render', '/browse', '/browse/*', '/trash'], (_req, res) => {
+  app.get(['/', '/note/*', '/file/*', '/graph', '/settings', '/settings/*', '/login', '/setup', '/invite', '/search', '/render', '/browse', '/browse/*', '/trash'], (_req, res) => {
     res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' }).sendFile(path.join(PUBLIC, 'index.html'));
   });
 
