@@ -312,3 +312,124 @@ export function usedSources(answer, sources = [], { read = [], pinned = [] } = {
     return (title.length >= 8 && text.includes(title)) || (name.length >= 10 && text.includes(name));
   });
 }
+
+// ---------- résumé d'une note et liens proposés (v0.15) ----------
+// 1) relatedNotes : notes proches, trouvées sans IA (mots les plus fréquents de la note, cherchés un par un).
+//    Les notes déjà reliées (dans un sens ou dans l'autre) sont laissées de côté. Sert aussi à l'outil MCP suggest_links.
+// 2) summaryConversation : l'IA résume la note et choisit, dans cette liste, les notes vraiment liées.
+// 3) parseSummary : le résumé et les liens retenus (uniquement des notes de la liste : l'IA ne peut pas en inventer).
+const MAX_SUM_NOTE = 12_000; // caractères de la note envoyés à l'IA
+const MAX_CANDIDATE = 300; // caractères d'extrait par note proposée
+export const MAX_RELATED = 12;
+
+// Texte d'une note sans ce qui gêne le décompte des mots (frontmatter, code, liens d'images, adresses).
+const plain = (md) => String(md || '')
+  .replace(/^---\n[\s\S]*?\n---\n?/, '')
+  .replace(/```[\s\S]*?```/g, ' ')
+  .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, ' ')
+  .replace(/https?:\/\/\S+/g, ' ');
+
+// Mots les plus parlants d'un texte : ceux du titre d'abord, puis les plus fréquents (4 lettres au moins).
+export function topWords(title, text, max = 10) {
+  const count = new Map();
+  const first = new Map();
+  for (const raw of plain(text).split(/[^\p{L}\p{N}_-]+/u)) {
+    const w = raw.replace(/^-+|-+$/g, '');
+    const n = norm(w);
+    if (w.length < 4 || STOP.has(n) || /^\d+$/.test(n)) continue;
+    count.set(n, (count.get(n) || 0) + 1);
+    if (!first.has(n)) first.set(n, w);
+  }
+  const fromTitle = keywords(title, 4).filter((w) => !/^\d+$/.test(w));
+  const seen = new Set(fromTitle.map(norm));
+  const byCount = [...count.entries()].filter(([n, c]) => c >= 2 && !seen.has(n)).sort((a, b) => b[1] - a[1]).map(([n]) => first.get(n));
+  return [...fromTitle, ...byCount].slice(0, max);
+}
+
+// Notes proches d'une note, sans IA. Renvoie [{ path, title, score, words, snippet }], la plus proche d'abord.
+export async function relatedNotes(store, input, { limit = MAX_RELATED } = {}) {
+  const note = await store.get(input);
+  const skip = new Set([note.path, ...(note.links || []), ...(note.backlinks || [])]);
+  const words = topWords(note.title, `${(note.tags || []).join(' ')}\n${note.content}`);
+  const found = new Map();
+  for (const w of words) {
+    const hits = (await store.search(w, { limit: 50 }).catch(() => [])).filter((x) => !skip.has(x.path));
+    if (!hits.length) continue;
+    // un mot présent dans beaucoup de notes compte moins
+    const weight = 1 / Math.sqrt(hits.length);
+    for (const x of hits) {
+      const cur = found.get(x.path) || { path: x.path, title: x.title, score: 0, words: [], snippet: x.snippet || '' };
+      cur.score += Math.min(x.score, 30) * weight;
+      cur.words.push(w);
+      found.set(x.path, cur);
+    }
+  }
+  // une seule petite rencontre (un mot, une fois) ne suffit pas
+  return [...found.values()]
+    .filter((x) => x.words.length >= 2 || x.score >= 6)
+    .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
+    .slice(0, Math.max(1, Math.min(limit, 30)))
+    .map((x) => ({ ...x, score: Math.round(x.score * 10) / 10 }));
+}
+
+const SUMMARY_SYSTEM = `You help the user organise a personal knowledge base of Markdown notes.
+You get one note, then a numbered list of other notes of the base that may be related to it.
+Write in the language of the note. In French, use the informal « tu » if you address the user.
+Reply in exactly this format, with nothing before or after:
+1. A short summary of the note: 2 to 4 sentences (or a short bullet list if the note is a list), plain Markdown, no heading, no preamble like "This note".
+2. A line with only: LINKS:
+3. One line per note of the list that is truly related to this one (at most 5, best first): the note's number, a | sign, then one short sentence (under 15 words) saying what links them. For example:
+3 | Same project, this note lists its tasks.
+Leave out notes that only share a common word. If none is truly related, write nothing after LINKS:.
+Never invent a note that is not in the list.`;
+
+export function summaryConversation(note, candidates = []) {
+  if (!note || !String(note.content || '').trim()) throw badRequest('La note est vide : rien à résumer.', 'empty_note');
+  const text = String(note.content);
+  const list = candidates.length
+    ? candidates.map((c, i) => `${i + 1}. [[${c.title}]] (${c.path})${c.snippet ? `\n   ${String(c.snippet).slice(0, MAX_CANDIDATE)}` : ''}`).join('\n')
+    : '(no other note found)';
+  const user = [
+    `Note: [[${note.title}]] (${note.path})`,
+    `"""\n${text.slice(0, MAX_SUM_NOTE)}${text.length > MAX_SUM_NOTE ? '\n(…cut)' : ''}\n"""`,
+    `Other notes of the base:\n${list}`,
+  ].join('\n\n');
+  return [{ role: 'system', content: SUMMARY_SYSTEM }, { role: 'user', content: user }];
+}
+
+// Réponse de l'IA → { summary, links: [{ path, title, why }] }. Les notes hors de la liste sont ignorées.
+export function parseSummary(raw, candidates = []) {
+  let t = String(raw ?? '').replace(/\r\n/g, '\n');
+  const fence = t.trim().match(/^(`{3,})[^\n]*\n([\s\S]*?)\n?\1\s*$/);
+  if (fence) t = fence[2];
+  const m = t.match(/^[ \t>*#_]*(?:\d\.\s*)?\**\s*(?:LINKS|LIENS)\s*\**\s*:?\**[ \t]*$/im);
+  const summary = (m ? t.slice(0, m.index) : t).replace(/^\s*(?:1\.\s*)?(?:\*\*)?(?:summary|résumé)(?:\*\*)?\s*:\s*/i, '').trim();
+  const links = [];
+  if (m) {
+    const byTitle = new Map(candidates.map((c) => [fold(c.title), c]));
+    for (const line of t.slice(m.index + m[0].length).split('\n')) {
+      const l = line.replace(/^\s*[-*•]\s*/, '').trim();
+      if (!l) continue;
+      const parts = l.split('|');
+      const head = parts[0].trim();
+      const why = parts.slice(1).join('|').trim().replace(/^["“«]\s*|\s*["”»]$/g, '');
+      const num = head.match(/^\[?(\d{1,2})\]?\.?$/);
+      const title = head.match(/\[\[([^\]|#]+)/);
+      const c = num ? candidates[Number(num[1]) - 1] : title ? byTitle.get(fold(title[1])) : null;
+      if (!c || links.some((x) => x.path === c.path)) continue;
+      links.push({ path: c.path, title: c.title, why: why.slice(0, 200) });
+      if (links.length >= 5) break;
+    }
+  }
+  return { summary, links };
+}
+
+// Lien à écrire dans la note : [[nom-du-fichier]] (les liens se résolvent par nom de fichier),
+// le chemin entier si un autre fichier porte le même nom, et « |Titre » si le titre est différent.
+export function linkText(store, c) {
+  const p = String(c.path).replace(/\.md$/i, '');
+  const name = p.split('/').pop();
+  const target = store?.resolveLink?.(name, '') === c.path ? name : p;
+  const title = String(c.title || '').trim();
+  return `[[${target}${title && title !== name && !/[[\]|#]/.test(title) ? `|${title}` : ''}]]`;
+}
