@@ -24,6 +24,13 @@ export class Bases {
     this.map = new Map([['owner', { store: owner, git: ownerGit }]]);
     owner.baseKey = 'owner';
     this.loading = new Map();
+    this.openers = []; // appelés pour chaque base ouverte (ex. : un partage entre comptes suit le document déplacé)
+  }
+
+  // fn(store, clé) : tout de suite pour les bases déjà ouvertes, puis pour chaque nouvelle.
+  onOpen(fn) {
+    this.openers.push(fn);
+    for (const [key, b] of this.map) fn(b.store, key);
   }
 
   rootOf(key) {
@@ -47,6 +54,7 @@ export class Bases {
         store.baseKey = key;
         store.quota = () => this.quotaOf(key);
         this.map.set(key, { store, git });
+        for (const fn of this.openers) { try { fn(store, key); } catch (e) { this.log.warn?.(`base ${key}: ${e.message}`); } }
         return store;
       })().finally(() => this.loading.delete(key)));
     }

@@ -757,6 +757,11 @@ body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
 .base-chip { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-2); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), color var(--dur) var(--ease), transform .12s var(--ease); }
 .base-chip:hover { border-color: var(--accent); color: var(--text); }
 .base-chip:active { transform: scale(.96); }
+.base-switch:has(> :nth-child(3)) .base-chip { padding: 6px 4px; font-size: 12.5px; white-space: nowrap; min-width: 0; }
+.base-switch:has(> :nth-child(3)) .base-chip .ic { display: none; }
+.grant-list { display: grid; gap: 0; margin-bottom: 12px; }
+.grant-list > label { font-size: 13px; color: var(--text-3); margin: 8px 0 6px; }
+.grant-row .meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .base-chip.on { background: var(--accent-soft, var(--surface)); border-color: var(--accent); color: var(--text); font-weight: 600; }
 html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); }
 .members-panel .member-row .meta b { margin-right: 6px; }

@@ -2,6 +2,16 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.15.0] - 2026-12-18
+
+### Ajouté
+- **Partage d'un document précis entre deux comptes** du serveur : menu d'une note ou d'un fichier › **Partager avec un compte…**, on choisit la personne et **lecture seule** ou **lecture et modification**. Toi et les personnes invitées pouvez partager (pas depuis l'espace « Partagé », que tout le monde voit déjà).
+- La personne le retrouve avec le bouton **Avec moi** (à côté de Ma base / Partagé) et l'ouvre tel quel, sans copie : les modifications arrivent en direct des deux côtés, la deuxième personne qui écrit en même temps est prévenue au lieu d'écraser, et l'historique garde son nom (« lea (partage) »). Elle ne voit rien d'autre de ta base.
+- Le partage suit le document s'il est renommé ou déplacé ; supprimé, il apparaît « supprimé » ; il disparaît si l'un des deux comptes est supprimé.
+- **Réglages › Entre comptes** : ce que tu partages (changer le droit, ne plus partager) et ce qu'on te partage (ouvrir, enlever de ta liste).
+- **Agents IA** : 3 outils MCP, `list_shared_with_me`, `read_shared` et `write_shared` (32 outils en tout). Un agent ne voit que les documents partagés avec son compte et n'écrit que si le partage le permet (et si son jeton n'est pas en lecture seule).
+- API : `/api/v1/grants` (voir [docs/partage.md](docs/partage.md)).
+
 ## [0.14.0] - 2026-12-18
 
 ### Ajouté

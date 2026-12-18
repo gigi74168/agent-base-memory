@@ -6,6 +6,7 @@ import { api, ApiError, enc, notes as notesApi, files as filesApi, folders as fo
 import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js';
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 import { shareModal, sharesSection } from './shares-ui.js';
+import { grantModal, withMeModal, grantsSection } from './grants-ui.js';
 import { membersPanel, fmtSize as fmtSpace } from './accounts-ui.js';
 import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
@@ -256,6 +257,8 @@ export function refreshMyAvatar() {
 }
 // le partage par lien ne concerne que la base du propriétaire
 const canShare = () => isOwner() && state.me?.base !== 'shared';
+// partager un document de sa base avec un autre compte du serveur (tout le monde, pas depuis le Partagé)
+const canGrant = () => !!state.me?.multi && state.me?.base !== 'shared';
 // Choix de la base : la sienne ou l'espace « Partagé » (cookie lu par le serveur, puis on recharge tout).
 function baseSwitch() {
   if (!state.me?.multi) return null;
@@ -268,7 +271,10 @@ function baseSwitch() {
   return h('div', { class: 'base-switch', role: 'radiogroup', 'aria-label': T('Base ouverte') },
     [['me', 'user', T('Ma base')], ['shared', 'users', T('Partagé')]].map(([b, icon, label]) => h('button', {
       type: 'button', role: 'radio', class: `base-chip${b === cur ? ' on' : ''}`, 'aria-checked': String(b === cur), 'data-base': b, onclick: () => pick(b),
-    }, ico(icon, 'ic-s'), h('span', { text: label }))));
+    }, ico(icon, 'ic-s'), h('span', { text: label }))),
+    // documents qu'un autre compte m'a partagés (ils restent dans sa base : on les ouvre à part)
+    h('button', { type: 'button', class: 'base-chip', 'data-base': 'with-me', title: T('Documents partagés avec moi'), onclick: () => withMeModal({ modal }) },
+      ico('link', 'ic-s'), h('span', { text: T('Avec moi') })));
 }
 
 // ---------- coquille de l'appli ----------
@@ -1007,6 +1013,7 @@ function noteMenu(anchor) {
       menuItem('pen', T('Renommer ou déplacer'), () => { close(); moveNoteModal(c.path); }),
       menuItem('copy', T('Copier le lien [[…]]'), () => { navigator.clipboard?.writeText(`[[${stripMd(c.data.name)}]]`); toast(T('Lien copié')); close(); }),
       canShare() ? menuItem('users', T('Partager…'), () => { close(); shareModal(c.path, 'file', { modal }); }) : null,
+      canGrant() ? menuItem('user', T('Partager avec un compte…'), () => { close(); grantModal(c.path, { modal }); }) : null,
       menuItem('clock', T('Historique des versions'), () => { close(); historyModal(c.path); }),
       menuItem('compass', T('Voir dans le graphe'), () => { close(); go(`/graph?center=${encodeURIComponent(c.path)}`); }),
       menuItem('download', T('Télécharger le .md'), () => { close(); downloadText(c.data.name, c.content); }),
@@ -1265,6 +1272,7 @@ function itemMenuItems(path) {
     { label: T('Dupliquer'), icon: 'copy', run: () => duplicatePath(path) },
     { label: T('Copier le lien [[…]]'), icon: 'link', run: () => { navigator.clipboard?.writeText(`[[${isNote ? stripMd(name) : name}]]`); toast(T('Lien copié')); } },
     canShare() ? { label: T('Partager…'), icon: 'users', run: () => shareModal(path, 'file', { modal }) } : null,
+    canGrant() ? { label: T('Partager avec un compte…'), icon: 'user', run: () => grantModal(path, { modal }) } : null,
     { label: T('Télécharger'), icon: 'download', run: () => downloadPath(path) },
     isNote || TEXT_KINDS.has(kind) ? { label: T('Historique des versions'), icon: 'clock', run: () => historyModal(path, isNote ? notesApi.history : filesApi.history) } : null,
     isNote ? { label: T('Voir dans le graphe'), icon: 'compass', run: () => go(`/graph?center=${encodeURIComponent(path)}`) } : null,
@@ -2286,6 +2294,7 @@ const SETTINGS = [
   { id: 'agents', group: 'ia', icon: 'bolt', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran'), keys: () => 'mcp jeton api claude chatgpt captures' },
   { id: 'memoire', group: 'base', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base'), keys: () => 'dossiers notes espace' },
   { id: 'partages', group: 'base', owner: true, icon: 'link', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes'), keys: () => 'lien partage' },
+  { id: 'entre-comptes', group: 'base', multi: true, icon: 'users', title: () => T('Entre comptes'), desc: () => T('Documents partagés avec un autre compte du serveur'), keys: () => 'partage compte avec moi' },
   { id: 'comptes', group: 'serveur', owner: true, icon: 'users', title: () => T('Comptes'), desc: () => T('Inviter des personnes, limite d\'espace, accès à l\'IA'), keys: () => 'utilisateurs invitation quota go' },
   { id: 'internet', group: 'serveur', owner: true, icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare'), keys: () => 'cloudflare tunnel domaine' },
   { id: 'stats', group: 'serveur', owner: true, icon: 'grid', title: () => T('Stats'), desc: () => T('Agents, temps de réponse (ms), vitesse de l\'IA et avis'), keys: () => 'statistiques tokens tok/s vitesse avis commentaires millisecondes ms latence temps de réponse' },
@@ -2294,7 +2303,7 @@ const SETTINGS = [
 async function showSettings(sub = '') {
   state.route = 'settings'; setNav('settings');
   renderRightPanel();
-  const LIST = SETTINGS.filter((x) => !x.owner || isOwner());
+  const LIST = SETTINGS.filter((x) => (!x.owner || isOwner()) && (!x.multi || state.me?.multi));
   const found = LIST.find((x) => x.id === sub);
   if (sub && !found) return go('/settings', { replace: true });
   // téléphone sans rubrique : la liste des rubriques ; ordinateur : la première rubrique
@@ -2461,6 +2470,7 @@ function settingsSection(id) {
     ];
   }
   if (id === 'partages') return sharesSection({ modal, handleAuthError, openPath });
+  if (id === 'entre-comptes') return grantsSection({ handleAuthError, openPath });
   if (id === 'securite') {
     const pw = { cur: h('input', { class: 'input', type: 'password', autocomplete: 'current-password', id: 'pw-cur' }), nw: h('input', { class: 'input', type: 'password', autocomplete: 'new-password', id: 'pw-new', minlength: '10' }), code: null };
     const pwCode = otpField({ id: 'pw-code' });

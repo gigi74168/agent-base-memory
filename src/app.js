@@ -19,6 +19,8 @@ import { sharesOwnerRouter, sharePublicRouter } from './share-api.js';
 import { APP_DIR } from './store.js';
 import { StatsStore, apiAction, mcpActions, estimateTokens } from './stats.js';
 import { Bases, BASE_COOKIE, SHARED } from './bases.js';
+import { GrantStore } from './grants.js';
+import { grantsRouter } from './grant-api.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../public');
@@ -45,6 +47,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   const auth = await new AuthStore(config.dataDir, { setupToken: config.setupToken, sessionDays: config.sessionDays, log }).init();
   const stopAuthWatch = auth.watch();
   const shares = await new ShareStore(config.dataDir, { store, log }).init();
+  const grants = await new GrantStore(config.dataDir, { bases, auth, log }).init();
   const tunnel = new Tunnel({ appDir: path.join(config.dataDir, APP_DIR), ...tunnelOpts });
   await tunnel.init();
   const renderer = new Renderer({ url: config.renderUrl, appUrl: config.renderAppUrl, auth, log });
@@ -196,13 +199,15 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.get('/api/v1/stats/latency', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.latencySummary({ days: req.query.days, recent: req.query.recent })));
   app.get('/api/v1/stats/tokens', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.tokenSummary()));
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
+  // partage d'un document précis entre deux comptes du serveur
+  app.use('/api/v1/grants', grantsRouter({ grants, shares }));
   app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases, stats }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));
 
   // ---------- MCP ----------
-  const mcp = mcpHandler(store, { renderer });  // utilise req.store (base du jeton)
+  const mcp = mcpHandler(store, { renderer, grants });  // utilise req.store (base du jeton)
   // chaque appel MCP compte : l'action (nom de l'outil) et les « tokens » échangés
   // (mots découpés en morceaux de 3 caractères, demande + réponse), pour la carte Tokens des stats
   const countMcp = (req, res) => {
@@ -325,6 +330,11 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' }).sendFile(path.join(PUBLIC, 'share.html'));
   });
 
+  // Document partagé par un autre compte du serveur : même page que le partage par lien, avec la session de l'appli
+  app.get('/g/:id', (_req, res) => {
+    res.set({ 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' }).sendFile(path.join(PUBLIC, 'share.html'));
+  });
+
   // ---------- erreurs ----------
   app.use((err, req, res, _next) => {
     const status = err.status || err.statusCode || 500;
@@ -340,5 +350,5 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.status(status).json(body);
   });
 
-  return { app, store, auth, shares, git, tunnel, updates, renderer, stats, codeAI, bases, close: () => { clearInterval(timer); clearInterval(purgeTimer); stats.flushSync(); updates.stop(); stopAuthWatch(); tunnel.stop(); bases.close(); store.close(); } };
+  return { app, store, auth, shares, grants, git, tunnel, updates, renderer, stats, codeAI, bases, close: () => { clearInterval(timer); clearInterval(purgeTimer); stats.flushSync(); updates.stop(); stopAuthWatch(); tunnel.stop(); bases.close(); store.close(); } };
 }

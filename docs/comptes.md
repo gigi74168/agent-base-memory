@@ -11,6 +11,7 @@ Depuis la 0.8, tu peux inviter d'autres personnes sur ton serveur.
 | Ses jetons et agents MCP | oui | oui, limités à sa base (ou au Partagé) |
 | Chatbot, assistant de code, prédiction IA | oui | seulement si tu coches **IA** sur son compte (coupé par défaut) |
 | Inviter, limiter l'espace (le sien, celui des autres, le Partagé) | oui | non |
+| Partager un document précis avec un autre compte | oui | oui |
 | Accès Internet, partages par lien, mises à jour | oui | non |
 
 Tu ne vois pas la base d'une personne dans l'appli, et elle ne voit pas la tienne. Les deux bases sont dans ton dossier de données : pense à le dire aux personnes que tu invites.
@@ -39,6 +40,17 @@ En haut de la liste des fichiers : **Ma base** / **Partagé**. Dans le Partagé,
 Pour un agent : Réglages › Agents IA, choisis **Partagé** en créant le jeton.
 
 Le partage par lien (envoyer une note à quelqu'un sans compte) ne marche que depuis ta propre base.
+
+## Partager un seul document avec un compte (0.15)
+
+Pour donner accès à **une** note ou **un** fichier de ta base, sans le mettre dans le Partagé :
+
+1. Menu de la note (« Plus d'actions ») ou clic droit sur un fichier › **Partager avec un compte…**
+2. Choisis la personne et **Lecture seule** ou **Lecture et modification**, puis **Partager**.
+
+La personne clique **Avec moi** (à côté de Ma base / Partagé) et l'ouvre. C'est le même document, pas une copie : vous voyez les modifications de l'autre en direct, et il reste compté dans ton espace. Ses agents IA le voient aussi (`list_shared_with_me`, `read_shared`, `write_shared`).
+
+Tout le monde peut partager ainsi, toi comme les personnes invitées. Pour changer le droit ou arrêter : la même fenêtre, ou **Réglages › Entre comptes**.
 
 ## Limite d'espace
 
