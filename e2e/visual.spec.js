@@ -52,7 +52,9 @@ test.beforeAll(async () => {
     }
     if (u.pathname === '/api/chat') {
       const msgs = JSON.parse(body).messages;
+      const docs = /documents/.test(msgs.at(-1).content);
       const text = /^You write web search queries/.test(msgs[0].content) ? 'Annecy'
+        : docs ? 'Voici ta présentation et ton budget :\n\n```markdown file=Cours/Réseaux.slides.md\n# Les réseaux\n\nBac Pro CIEL\n---\n# Le modèle OSI\n\n- 7 couches\n- de la prise au navigateur\n---\n# Fin\n```\n\n```csv file=Budget/Ski.csv\nposte,montant,payé\nForfait,45,oui\nLocation skis,120,non\nRepas,30,oui\n```\n'
         : 'Annecy est en **Haute-Savoie** [1], et il devrait neiger demain [2].\n\n- Lac d\'Annecy\n- Vieille ville\n\n```js\nconsole.log("Annecy");\n```';
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       res.write(`${JSON.stringify({ message: { role: 'assistant', content: text }, done: false })}\n`);
@@ -144,6 +146,36 @@ test('captures de chaque écran', async ({ page, request }, ti) => {
   await expect(page.getByRole('menu', { name: 'Discussion' })).toBeVisible();
   await shot('chat-menu');
   await page.keyboard.press('Escape');
+
+  // v0.13.2 : documents de l'IA (aperçu diapos + tableur), barre sous la réponse, avis 👎, stats IA, recherche des réglages
+  await page.goto('/chat/new');
+  await page.locator('.chat-input').fill(`Fais-moi des documents ${pn}`);
+  await page.locator('.chat-send').click();
+  const docAnswer = page.locator('.chat-msg.assistant').last();
+  await expect(docAnswer.locator('[data-ai-doc]')).toHaveCount(2);
+  await docAnswer.locator('[data-ai-doc]').first().scrollIntoViewIfNeeded();
+  await shot('chat-documents-diapos');
+  await docAnswer.locator('[data-ai-doc]').last().scrollIntoViewIfNeeded();
+  await shot('chat-documents-tableur');
+  await docAnswer.locator('[data-rate="down"]').click();
+  await expect(docAnswer.locator('[data-answer-feedback]')).toBeVisible();
+  await docAnswer.locator('[data-answer-feedback] textarea').fill('Il manque le prix des chaussures');
+  await docAnswer.locator('[data-answer-feedback]').scrollIntoViewIfNeeded();
+  await shot('chat-avis-commentaire');
+  await docAnswer.locator('[data-feedback-send]').click();
+  await expect(docAnswer.locator('[data-answer-comment]')).toBeVisible();
+  await docAnswer.locator('[data-ai-modify]').last().click();
+  await expect(page.locator('[data-edit-doc]')).toBeVisible();
+  await shot('chat-modifier-avec-ia');
+  for (const t of ['studio-clair', 'studio-sombre']) {
+    await theme(page, t);
+    await page.goto('/settings/stats');
+    await page.locator('[data-ai-stats]').scrollIntoViewIfNeeded();
+    await shot(`stats-ia-${t === 'studio-clair' ? 'clair' : 'sombre'}`);
+  }
+  await page.goto('/settings');
+  await page.locator('[data-settings-find]').fill('ia');
+  await shot('reglages-recherche');
 
   fs.writeFileSync(`${d}/mise-en-page.json`, JSON.stringify(report, null, 1));
   // résumé lisible dans le journal de la CI : ce qui dépasse de l'écran, écran par écran

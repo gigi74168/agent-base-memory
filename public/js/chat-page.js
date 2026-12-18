@@ -3,15 +3,16 @@
 // (« Lire un dossier », « Lire une note ») : elle répond surtout à partir de ça.
 // Les discussions sont gardées sur le serveur, une liste par compte.
 // Sur téléphone : la liste, puis la discussion en plein écran avec un bouton retour.
-import { T } from './i18n.js';
+import { T, LOCALE } from './i18n.js';
 import { h, ico, toast, isMobile } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
 import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
-import { streamChat, codeBlocks } from './ai-stream.js';
+import { streamChat, codeBlocks, lineDiff } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 import { webRun, webView, favicon } from './ai-web.js';
 import { popover } from './editors/common.js';
+import { docKind, docPreview, docSummary, docEditPrompt, codeFirst, DOC_LABEL, DOC_ICON } from './doc-preview.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
 const ROOT = '';
@@ -19,7 +20,22 @@ const nameOf = (p) => p.split('/').pop();
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 const fmtBytes = (n) => (n >= 1024 ? `${Math.max(1, Math.round(n / 1024))} ${T('Ko')}` : `${n} o`);
 // le texte envoyé à l'IA : le message, puis le contenu des fichiers joints
-const withFiles = (m) => (m.attach?.length ? `${m.content}\n\n${m.attach.map((f) => `${T('Fichier joint : {name}', { name: f.name })}\n\`\`\`\n${f.text}\n\`\`\``).join('\n\n')}` : m.content);
+const withFiles = (m) => {
+  let t = m.attach?.length ? `${m.content}\n\n${m.attach.map((f) => `${T('Fichier joint : {name}', { name: f.name })}\n\`\`\`\n${f.text}\n\`\`\``).join('\n\n')}` : m.content;
+  // document écrit par l'IA, à modifier (v0.13.2)
+  if (m.doc?.path) t = `${t}\n\n${docEditPrompt(m.doc)}`;
+  return t;
+};
+// vitesse sous une réponse : « ⚡ 33,2 tok/s · 75 tokens · 2,3 s »
+const fmt1 = (n) => new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 }).format(n || 0);
+export function usageText(u) {
+  if (!u || !(u.tokens > 0)) return '';
+  const parts = [];
+  if (u.tps > 0) parts.push(T('{n} tok/s', { n: fmt1(u.tps) }));
+  parts.push(T('{n} tokens', { n: `${u.estimated ? '≈' : ''}${new Intl.NumberFormat(LOCALE).format(u.tokens)}` }));
+  if (u.ms > 0) parts.push(`${fmt1(u.ms / 1000)} s`);
+  return parts.join(' · ');
+}
 const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.board\.json$/i.test(p) ? 'board' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
 const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.board\.json$/i.test(p) ? T('Tableau de projet') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
 const noteTitle = (p) => nameOf(p).replace(/\.md$/i, '');
@@ -87,6 +103,7 @@ function buildPage(ctx) {
   // ce que l'IA doit créer (menu « + ») et les fichiers joints (texte seulement)
   let make = null;
   let attach = []; // { name, size, text }
+  let editDoc = null; // { path, text } : document de l'IA à modifier avec le prochain message
   const MAKES = { note: ['paper', T('Note'), '.md'], document: ['pen', T('Document'), '.html'], sheet: ['grid', T('Tableur'), '.csv'], slides: ['multiples-screens', T('Présentation'), '.slides.md'], board: ['board', T('Tableau de projet'), '.board.json'], code: ['code', T('Code ou page web'), '.html, .js, .py…'] };
   const pending = h('div', { class: 'composer-chips', hidden: true });
   function drawPending() {
@@ -94,6 +111,10 @@ function buildPage(ctx) {
     if (make) {
       chips.push(h('span', { class: 'composer-chip make', 'data-make': make }, ico(MAKES[make][0], 'ic-s'), h('span', { text: T('Créer : {kind}', { kind: MAKES[make][1].toLowerCase() }) }),
         h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer'), onclick: () => { make = null; drawPending(); } }, ico('cross', 'ic-s'))));
+    }
+    if (editDoc) {
+      chips.push(h('span', { class: 'composer-chip make doc', 'data-edit-doc': editDoc.path }, ico('pen', 'ic-s'), h('span', { class: 'composer-chip-name', text: T('Modifier : {name}', { name: nameOf(editDoc.path) }) }),
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Ne plus modifier ce document'), onclick: () => { editDoc = null; drawPending(); } }, ico('cross', 'ic-s'))));
     }
     for (const f of attach) {
       chips.push(h('span', { class: 'composer-chip file', 'data-attach': f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size) }),
@@ -362,6 +383,7 @@ function buildPage(ctx) {
     const el = h('div', { class: `chat-msg ${m.role}${m.error ? ' err' : ''}`, 'data-i': i });
     if (m.role === 'user') {
       el.append(h('div', { class: 'chat-text', text: m.content }));
+      if (m.doc?.path) el.append(h('div', { class: 'chat-attach' }, h('span', { class: 'composer-chip make doc', title: m.doc.path, 'data-msg-doc': m.doc.path }, ico('pen', 'ic-s'), h('span', { class: 'composer-chip-name', text: T('Modifier : {name}', { name: nameOf(m.doc.path) }) }))));
       if (m.attach?.length) el.append(h('div', { class: 'chat-attach' }, ...m.attach.map((f) => h('span', { class: 'composer-chip file', title: f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size || f.text?.length || 0) })))));
       if (!busy) {
         el.append(h('div', { class: 'chat-msg-tools' },
@@ -392,11 +414,66 @@ function buildPage(ctx) {
       el.append(h('div', { class: 'ai-sources ai-web' }, h('span', { text: T('Sur le web :') }),
         ...m.web.map((w) => h('a', { class: 'chip', href: w.url, target: '_blank', rel: 'noopener noreferrer', 'data-web': w.url, title: w.title }, favicon(w.url), hostOf(w.url)))));
     }
-    if (m.done !== false) {
-      el.append(h('div', { class: 'chat-msg-tools' },
-        h('button', { class: 'icon-btn small', type: 'button', title: T('Copier'), 'aria-label': T('Copier la réponse'), onclick: () => { navigator.clipboard?.writeText(m.content); toast(T('Copié')); } }, ico('copy', 'ic-s'))));
-    }
+    if (m.done !== false) el.append(answerBar(m, i, el));
     return el;
+  }
+  // Barre sous une réponse : 👍 / 👎 (+ commentaire), relancer, copier, et la vitesse de l'IA
+  function answerBar(m, i, el) {
+    const rateBtn = (v, icon, label) => h('button', {
+      class: `icon-btn small chat-rate${m.rating === v ? ' on' : ''}`, type: 'button', title: label, 'aria-label': label,
+      'aria-pressed': String(m.rating === v), 'data-rate': v, onclick: () => rate(m, i, el, m.rating === v ? null : v),
+    }, ico(icon, 'ic-s'));
+    const last = i === cur.messages.length - 1 && cur.messages[i - 1]?.role === 'user';
+    const speed = usageText(m.usage);
+    const bar = h('div', { class: 'chat-msg-tools answer-bar', 'data-answer-bar': String(i) },
+      rateBtn('up', 'thumbs-up', T('Bonne réponse')),
+      rateBtn('down', 'thumbs-down', T('Mauvaise réponse')),
+      last && !busy ? h('button', { class: 'icon-btn small', type: 'button', title: T('Relancer'), 'aria-label': T('Relancer la réponse'), 'data-regen': '', onclick: () => regenerate(i) }, ico('refresh', 'ic-s')) : '',
+      h('button', { class: 'icon-btn small', type: 'button', title: T('Copier'), 'aria-label': T('Copier la réponse'), 'data-copy-answer': '', onclick: () => { navigator.clipboard?.writeText(m.content); toast(T('Copié')); } }, ico('copy', 'ic-s')),
+      speed ? h('span', { class: 'answer-speed', 'data-answer-speed': '', title: [m.model, m.usage?.estimated ? T('tokens estimés (le fournisseur ne les donne pas)') : ''].filter(Boolean).join(' · ') }, ico('bolt', 'ic-s'), h('span', { text: speed })) : '');
+    if (m.rating === 'down' && m.comment) bar.append(h('div', { class: 'answer-comment', 'data-answer-comment': '' }, ico('message', 'ic-s'), h('span', { text: m.comment })));
+    return bar;
+  }
+  const rateId = (m, i) => `${cur.id || 'new'}:${i}:${String(m.at || '').replace(/[^\w:.-]/g, '')}`.slice(0, 120);
+  async function rate(m, i, el, v, comment) {
+    const before = { rating: m.rating, comment: m.comment };
+    if (v) m.rating = v; else delete m.rating;
+    if (v === 'down' && comment != null) { if (comment) m.comment = comment; else delete m.comment; }
+    if (v !== 'down') delete m.comment;
+    el.querySelector('[data-answer-bar]')?.replaceWith(answerBar(m, i, el));
+    try {
+      await api('POST', '/api/v1/ai/rating', { body: { id: rateId(m, i), rating: v || null, comment: v === 'down' ? (m.comment || '') : '', model: m.model || '', provider: m.provider || '' } });
+      if (cur.id) await save({ messages: cur.messages.map(({ done, live, run, ...x }) => x) });
+    } catch (e) {
+      Object.assign(m, before); if (!before.rating) delete m.rating; if (!before.comment) delete m.comment;
+      el.querySelector('[data-answer-bar]')?.replaceWith(answerBar(m, i, el));
+      toast(T(e.message), { err: true }); return;
+    }
+    // 👎 : on demande ce qui n'allait pas (facultatif)
+    if (v === 'down' && comment == null) askComment(m, i, el);
+    else if (v) toast(v === 'up' ? T('Merci, c\'est noté 👍') : T('Merci, c\'est noté'));
+  }
+  function askComment(m, i, el) {
+    el.querySelector('.answer-feedback')?.remove();
+    const ta = h('textarea', { class: 'input answer-feedback-in', rows: 2, maxlength: 1000, placeholder: T('Qu\'est-ce qui n\'allait pas ? (facultatif)'), 'aria-label': T('Commentaire sur la réponse') });
+    ta.value = m.comment || '';
+    const box = h('div', { class: 'answer-feedback', 'data-answer-feedback': '' }, ta, h('div', { class: 'chat-edit-actions' },
+      h('button', { class: 'btn ghost small', type: 'button', onclick: () => { box.remove(); toast(T('Merci, c\'est noté')); } }, T('Passer')),
+      h('button', { class: 'btn primary small', type: 'button', 'data-feedback-send': '', onclick: () => { box.remove(); rate(m, i, el, 'down', ta.value.trim()); } }, T('Envoyer'))));
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); box.remove(); rate(m, i, el, 'down', ta.value.trim()); }
+      else if (e.key === 'Escape') { e.preventDefault(); box.remove(); }
+    });
+    el.querySelector('[data-answer-bar]')?.after(box);
+    ta.focus();
+  }
+  // relancer : la dernière réponse est refaite à partir du même message
+  function regenerate(i) {
+    if (busy) return;
+    const um = cur.messages[i - 1];
+    if (um?.role !== 'user') return;
+    cur.messages.splice(i - 1);
+    ask(um.content, { attach: um.attach, make: um.make, doc: um.doc });
   }
   function fill(body, m) {
     body.hidden = !m.content && m.done === false; // pendant la réflexion, seul le bloc « Réfléchit » se voit
@@ -405,47 +482,81 @@ function buildPage(ctx) {
     body.replaceChildren(fragment);
     revealWords(body, m, m.done === false);
     if (m.done === false) return;
-    // fichiers proposés par l'IA (```csv file=…) : un bouton les crée dans la base
+    // documents écrits par l'IA (```csv file=…) : une carte avec un vrai aperçu, le code,
+    // « Créer dans ta base » et « Modifier avec l'IA » (v0.13.2)
     const blocks = codeBlocks(m.content);
     body.querySelectorAll('pre').forEach((pre, k) => {
       const blk = blocks[k];
-      if (!blk?.path) return;
-      const target = blk.path;
-      const made = (m.created || []).includes(target);
-      const openBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-ai-open': target, hidden: !made, onclick: () => ctx.openPath(target) }, ico('external-link', 'ic-s'), T('Ouvrir'));
-      // page web créée : aperçu en direct juste sous le code, isolé comme dans l'appli
-      const page = /\.html?$/i.test(target) && made;
-      const previewBtn = page ? h('button', { class: 'btn ghost small', type: 'button', 'data-ai-preview': target, 'aria-expanded': 'false' }, ico('eye', 'ic-s'), T('Aperçu')) : '';
-      if (page) {
-        previewBtn.onclick = () => {
-          const box = previewBtn.closest('.ai-code-tools').nextElementSibling;
-          if (box?.classList.contains('ai-page-preview')) { box.remove(); previewBtn.setAttribute('aria-expanded', 'false'); return; }
-          const frame = h('iframe', { class: 'web-preview', title: T('Aperçu de la page'), sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-forms allow-pointer-lock', referrerpolicy: 'no-referrer', src: `/view/${target.split('/').map(encodeURIComponent).join('/')}?v=${Date.now()}` });
-          previewBtn.closest('.ai-code-tools').after(h('div', { class: 'ai-page-preview web-preview-wrap' }, frame));
-          previewBtn.setAttribute('aria-expanded', 'true');
-        };
-      }
-      const makeBtn = h('button', { class: `btn ${made ? 'ghost' : 'primary'} small`, type: 'button', 'data-ai-create': target, disabled: made }, ico(made ? 'check' : kindIcon(target), 'ic-s'), made ? T('Créé') : T('Créer dans ta base'));
-      makeBtn.onclick = () => createFile(m, target, blk.code, makeBtn);
-      pre.before(h('div', { class: 'ai-file-head', 'data-ai-file': target }, ico(kindIcon(target), 'ic-s'), h('b', { text: target }), h('span', { class: 'ai-file-kind', text: kindName(target) })));
-      pre.after(h('div', { class: 'ai-code-tools' }, makeBtn, openBtn, previewBtn,
-        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), T('Copier'))));
+      if (blk?.path) pre.replaceWith(docCard(m, blk, pre));
     });
   }
-  async function createFile(m, target, text, btn) {
+  // la version précédente d'un document dans la discussion (pour « +3 −1 lignes »)
+  function previousVersion(m, path) {
+    const at = cur.messages.indexOf(m);
+    for (let j = at - 1; j >= 0; j--) {
+      const x = cur.messages[j];
+      if (x.role === 'user' && x.doc?.path === path && typeof x.doc.text === 'string') return x.doc.text;
+      if (x.role !== 'assistant' || x.error) continue;
+      const b = codeBlocks(x.content).filter((y) => y.path === path).pop();
+      if (b) return b.code;
+    }
+    return null;
+  }
+  function docCard(m, blk, pre) {
+    const target = blk.path;
+    const kind = docKind(target);
+    const made = (m.created || []).includes(target);
+    const prev = previousVersion(m, target);
+    const update = prev != null; // nouvelle version d'un document déjà écrit dans la discussion
+    const diff = update ? lineDiff(prev, blk.code) : null;
+    const card = h('div', { class: `ai-doc kind-${kind}`, 'data-ai-doc': target });
+    const head = h('div', { class: 'ai-file-head ai-doc-head', 'data-ai-file': target },
+      h('span', { class: 'ai-doc-ico' }, ico(DOC_ICON[kind] || 'paper', 'ic-s')),
+      h('span', { class: 'ai-doc-name' }, h('b', { text: nameOf(target) }), h('small', { text: [target.includes('/') ? target.slice(0, target.lastIndexOf('/')) : '', docSummary(target, blk.code)].filter(Boolean).join(' · ') })),
+      h('span', { class: 'ai-file-kind', text: DOC_LABEL()[kind] }),
+      diff ? h('span', { class: 'ai-file-stat', title: T('Changements depuis la version d\'avant'), 'data-ai-doc-diff': '' }, h('span', { class: 'add', text: `+${diff.plus}` }), h('span', { class: 'del', text: `−${diff.minus}` })) : '');
+    // onglets Aperçu / Code
+    let preview = null;
+    const panel = h('div', { class: 'ai-doc-panel' });
+    const tabs = ['preview', 'code'].map((t) => h('button', { type: 'button', role: 'tab', class: 'ai-doc-tab', 'data-doc-tab': t, onclick: () => show(t) }, ico(t === 'preview' ? 'eye' : 'code', 'ic-s'), t === 'preview' ? T('Aperçu') : T('Code')));
+    pre.classList.add('ai-doc-code');
+    const show = (t) => {
+      tabs.forEach((b) => { const on = b.dataset.docTab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      if (t === 'preview') panel.replaceChildren(preview ||= docPreview(target, blk.code, { resolve: state.resolve || (() => null) }));
+      else panel.replaceChildren(pre);
+    };
+    const openBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-ai-open': target, hidden: !made, onclick: () => ctx.openPath(target) }, ico('external-link', 'ic-s'), T('Ouvrir'));
+    const makeLabel = made ? T('Créé') : update ? T('Mettre à jour dans ta base') : T('Créer dans ta base');
+    const makeBtn = h('button', { class: `btn ${made ? 'ghost' : 'primary'} small`, type: 'button', 'data-ai-create': target, disabled: made }, ico(made ? 'check' : kindIcon(target), 'ic-s'), makeLabel);
+    makeBtn.onclick = () => createFile(m, target, blk.code, makeBtn, { update });
+    const modifyBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-ai-modify': target, title: T('Demande à l\'IA de changer ce document') }, ico('sparkles', 'ic-s'), T('Modifier avec l\'IA'));
+    modifyBtn.onclick = () => {
+      editDoc = { path: target, text: blk.code };
+      drawPending();
+      input.placeholder = T('Que faut-il changer dans « {name} » ?', { name: nameOf(target) });
+      input.focus();
+    };
+    const tools = h('div', { class: 'ai-code-tools ai-doc-tools' }, makeBtn, openBtn, modifyBtn,
+      h('button', { class: 'btn ghost small', type: 'button', onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), T('Copier')));
+    card.append(head, h('div', { class: 'ai-doc-tabs', role: 'tablist', 'aria-label': T('Vue du document') }, ...tabs), panel, tools);
+    show(codeFirst(target) ? 'code' : 'preview');
+    return card;
+  }
+  async function createFile(m, target, text, btn, { update = false } = {}) {
     btn.disabled = true;
     const content = text.endsWith('\n') ? text : `${text}\n`;
     const isNote = /\.md$/i.test(target);
     try {
       let exists = true;
       try { await (isNote ? notesApi.get(target) : filesApi.get(target)); } catch { exists = false; }
-      if (exists && !confirm(T('« {name} » existe déjà. Le remplacer ?', { name: target }))) { btn.disabled = false; return; }
+      // nouvelle version demandée avec « Modifier avec l'IA » : on remplace sans redemander
+      if (exists && !update && !confirm(T('« {name} » existe déjà. Le remplacer ?', { name: target }))) { btn.disabled = false; return; }
       if (isNote) await notesApi.put(target, content); else await filesApi.put(target, content);
       m.created = [...new Set([...(m.created || []), target])];
       if (cur.id) await save({ messages: cur.messages.map(({ done, live, ...x }) => x) });
       ctx.refresh?.();
       drawMsgs();
-      toast(T('Fichier créé : {name}', { name: target }), { ms: 4000 });
+      toast(update ? T('Fichier mis à jour : {name}', { name: target }) : T('Fichier créé : {name}', { name: target }), { ms: 4000 });
     } catch (e) { btn.disabled = false; toast(T(e.message), { err: true }); }
   }
   msgsEl.addEventListener('click', (e) => {
@@ -500,10 +611,12 @@ function buildPage(ctx) {
     if (!text || busy) return;
     const files = typeof given === 'string' ? (opts.attach || []) : attach;
     const want = typeof given === 'string' ? (opts.make || null) : make;
-    if (typeof given !== 'string') { input.value = ''; grow(); attach = []; make = null; drawPending(); }
+    const doc = typeof given === 'string' ? (opts.doc || null) : editDoc;
+    if (typeof given !== 'string') { input.value = ''; grow(); attach = []; make = null; editDoc = null; input.placeholder = T('Écris ton message…'); drawPending(); }
     const um = { role: 'user', content: text, at: new Date().toISOString() };
     if (files.length) um.attach = files.map(({ name, size, text: t }) => ({ name, size, text: t }));
     if (want) um.make = want;
+    if (doc?.path) um.doc = { path: doc.path, text: doc.text || '' };
     if (effort === 'high') um.effort = 'high';
     cur.messages.push(um);
     const useWeb = (webOn || effort === 'high') && !webBtn.hidden;
@@ -552,7 +665,12 @@ function buildPage(ctx) {
             const s = st.meta(o);
             think.step(s, { id: 'base', chips: st.chips(o.sources || []) });
           },
-          done: (o) => { answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; else delete answer.web; },
+          done: (o) => {
+            answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; else delete answer.web;
+            if (o.usage) answer.usage = o.usage;
+            if (o.model) answer.model = o.model;
+            if (o.provider) answer.provider = o.provider;
+          },
           web: (o) => {
             const run = webCard();
             if (o.queries?.length && !o.results) run.start(o.queries);
@@ -595,7 +713,7 @@ function buildPage(ctx) {
       ...(kind === 'denied'
         ? [h('h2', { text: T('L\'IA n\'est pas activée pour ton compte') }), h('p', { class: 'muted', text: T('Le propriétaire ne t\'a pas donné accès à l\'IA.') })]
         : [h('h2', { text: T('Le chatbot IA n\'est pas activé.') }),
-          h('p', { class: 'muted', text: T('Choisis un fournisseur (Ollama, OpenAI…) et active le chatbot dans Réglages › Paramètres supplémentaires.') }),
+          h('p', { class: 'muted', text: T('Choisis un fournisseur (Ollama, OpenAI…) et active le chatbot dans Réglages › IA et chatbot.') }),
           ctx.isOwner() ? h('button', { class: 'btn primary', type: 'button', onclick: () => go('/settings/plus') }, ico('gears', 'ic-s'), T('Ouvrir les réglages')) : ''])));
   }
   async function open(id) {

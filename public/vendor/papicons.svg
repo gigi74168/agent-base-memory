@@ -67,4 +67,8 @@
 <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="18" rx="2"/><rect x="9.5" y="3" width="5" height="12" rx="2"/><rect x="16" y="3" width="5" height="15" rx="2"/></symbol>
 <symbol id="i-paperclip" viewBox="0 0 24 24"><path style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" d="M20 11.5l-7.7 7.7a5 5 0 0 1-7.1-7.1l7.8-7.8a3.3 3.3 0 0 1 4.7 4.7l-7.8 7.8a1.7 1.7 0 0 1-2.4-2.4l7.1-7.1"/></symbol>
 <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/></symbol>
+<symbol id="i-thumbs-up" viewBox="0 0 24 24"><path style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" d="M7 10.5v9M7 19.5h9.2a2 2 0 0 0 2-1.6l1.2-6a2 2 0 0 0-2-2.4H14V6.2a2.2 2.2 0 0 0-2.2-2.2L9 10.5H7m-3 0h3v9H4z"/></symbol>
+<symbol id="i-thumbs-down" viewBox="0 0 24 24"><path style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" d="M17 13.5v-9M17 4.5H7.8a2 2 0 0 0-2 1.6l-1.2 6a2 2 0 0 0 2 2.4H10v3.3a2.2 2.2 0 0 0 2.2 2.2l2.8-6.5h2m3 0h-3v-9h3z"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4h-4"/></symbol>
+<symbol id="i-message" viewBox="0 0 24 24"><path style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3v-3H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5"/></symbol>
 </svg>

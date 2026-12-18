@@ -181,7 +181,7 @@ export function openAssistant(opts = {}) {
         ...(ready === 'denied'
           ? [h('p', { text: T('Le propriétaire ne t\'a pas donné accès à l\'IA.') })]
           : [h('p', { text: T('Le chatbot IA n\'est pas activé.') }),
-            h('p', { class: 'muted', text: T('Choisis un fournisseur (Ollama, OpenAI…) et active le chatbot dans Réglages › Paramètres supplémentaires.') }),
+            h('p', { class: 'muted', text: T('Choisis un fournisseur (Ollama, OpenAI…) et active le chatbot dans Réglages › IA et chatbot.') }),
             h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); opts.go?.('/settings/plus'); } }, ico('gears', 'ic-s'), T('Ouvrir les réglages'))])));
       input.disabled = true; send.disabled = true;
       return;

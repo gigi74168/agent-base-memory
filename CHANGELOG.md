@@ -2,6 +2,18 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.13.2] - 2026-12-18
+
+### Ajouté
+- **Barre sous chaque réponse de l'IA** : 👍 / 👎, Relancer (dernière réponse), Copier, et la vitesse (« 40 tok/s · 60 tokens · 1,6 s »). Un 👎 propose de dire ce qui n'allait pas (facultatif). Note et commentaire restent dans la discussion et vont dans les stats.
+- **Vrais aperçus des documents écrits par l'IA** dans le chat : diapos (une à la fois, Précédente / Suivante, flèches du clavier), tableur (vrai tableau), tableau de projet (colonnes et tickets), note, page web (en direct, isolée), texte et code (lignes numérotées). Onglets Aperçu / Code.
+- **« Modifier avec l'IA »** sur chaque document : le document part avec ton message, l'IA renvoie la nouvelle version, qui montre ce qui a changé (+ / −) et se met à jour dans ta base en un clic.
+- **Stats › IA : vitesse et avis** : tok/s par fournisseur et par modèle, appels, tokens écrits, 👍 / 👎 et derniers commentaires. Les fournisseurs qui ne donnent pas leurs tokens sont estimés (≈).
+- API : `POST /api/v1/ai/rating`, `GET /api/v1/stats/ai`, et `provider` + `usage` dans le `done` du chat.
+
+### Changé
+- **Réglages réorganisés** en groupes (Toi, Intelligence artificielle, Ta base, Serveur, Aide) avec une recherche (« ollama », « tok/s », « mot de passe »… ; Entrée ouvre le premier résultat). « Paramètres supplémentaires » s'appelle maintenant « IA et chatbot ».
+
 ## [0.13.0] - 2026-12-18
 
 ### Ajouté

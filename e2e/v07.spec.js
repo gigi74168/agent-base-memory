@@ -27,7 +27,7 @@ test.afterAll(async () => { await new Promise((r) => fake.close(r)); });
 test('réglages : la section « Paramètres supplémentaires » règle le fournisseur et le bouton Tester répond', async ({ page }, ti) => {
   const press = (l) => (ti.project.name === 'ordinateur' ? l.click() : l.tap());
   await page.goto('/settings/plus');
-  await expect(page.locator('#settings-title')).toHaveText('Paramètres supplémentaires');
+  await expect(page.locator('#settings-title')).toHaveText('IA et chatbot');
   for (const t of ['Prédiction de code (IA)', 'Chatbot IA']) await expect(page.locator('.settings h2', { hasText: t })).toBeVisible();
   // v0.9 : la gestion des comptes a sa propre rubrique, séparée des options IA
   await expect(page.locator('.settings h2', { hasText: 'Plusieurs comptes' })).toHaveCount(0);

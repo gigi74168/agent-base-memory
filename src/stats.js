@@ -14,6 +14,11 @@ const pad = (n) => String(n).padStart(2, '0');
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hourKey = (d = new Date()) => `${dayKey(d)}T${pad(d.getHours())}`;
 const emptyTok = () => ({ total: 0, input: 0, output: 0, days: {}, hours: {}, agents: {} });
+// Appels à l'IA (v0.13.2) : par fournisseur et modèle, et les notes 👍/👎 laissées sous les réponses.
+const emptyAi = () => ({ models: {}, ratings: {} });
+const MAX_RATINGS = 2000;
+const MAX_COMMENT = 1000;
+const clip = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 
 // « Tokens » à la façon des modèles d'IA, sans tokenizer : chaque mot compte pour un token
 // par morceau de 3 caractères (« bonjour » = 3, « le » = 1).
@@ -28,14 +33,14 @@ export class StatsStore {
     this.file = path.join(root, APP_DIR, 'stats.json');
     this.log = log;
     this.now = now;
-    this.data = { days: {}, agents: {}, tok: emptyTok() };
+    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi() };
     this._timer = null;
   }
 
   async init() {
     const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
     if (raw) {
-      try { const d = JSON.parse(raw); if (d && typeof d.days === 'object') this.data = { days: d.days || {}, agents: d.agents || {}, tok: { ...emptyTok(), ...(d.tok || {}) } }; } catch { /* fichier abîmé : on repart de zéro */ }
+      try { const d = JSON.parse(raw); if (d && typeof d.days === 'object') this.data = { days: d.days || {}, agents: d.agents || {}, tok: { ...emptyTok(), ...(d.tok || {}) }, ai: { ...emptyAi(), ...(d.ai || {}) } }; } catch { /* fichier abîmé : on repart de zéro */ }
     }
     this.prune();
     return this;
@@ -86,6 +91,7 @@ export class StatsStore {
     cut(t.days, KEEP_TOKEN_DAYS);
     cut(t.hours, KEEP_TOKEN_HOURS);
     for (const a of Object.values(t.agents)) cut(a.days, KEEP_TOKEN_DAYS);
+    for (const m of Object.values(this.data.ai?.models || {})) cut(m.days || {}, KEEP_TOKEN_DAYS);
   }
 
   schedule() {
@@ -114,8 +120,93 @@ export class StatsStore {
     } catch (e) { this.log.warn?.(`stats: ${e.message}`); }
   }
 
+  // Un appel à l'IA : kind chat | complete ; out = tokens produits ; genMs = temps d'écriture.
+  aiCall({ kind = 'chat', provider = '', model = '', out = 0, genMs = 0, ms = 0, estimated = false } = {}) {
+    model = clip(model, 120);
+    provider = clip(provider, 40);
+    if (!model) return;
+    const key = `${provider}|${model}`;
+    const m = (this.data.ai.models[key] ||= { provider, model, calls: 0, chat: 0, complete: 0, out: 0, genMs: 0, ms: 0, estimated: 0, days: {}, last: null });
+    m.calls++;
+    m[kind === 'complete' ? 'complete' : 'chat']++;
+    m.out += Math.max(0, Math.round(out) || 0);
+    m.genMs += Math.max(0, Math.round(genMs) || 0);
+    m.ms += Math.max(0, Math.round(ms) || 0);
+    if (estimated) m.estimated++;
+    const day = dayKey(this.now());
+    const d = (m.days[day] ||= { calls: 0, out: 0, genMs: 0 });
+    d.calls++; d.out += Math.max(0, Math.round(out) || 0); d.genMs += Math.max(0, Math.round(genMs) || 0);
+    m.last = this.now().toISOString();
+    this.schedule();
+  }
+
+  // Note d'une réponse : rating up | down | null (retire la note), avec un commentaire pour 👎.
+  // id : la réponse notée (une seule note par réponse : la nouvelle remplace l'ancienne).
+  aiRate({ id, rating, comment = '', provider = '', model = '', who = '' } = {}) {
+    id = clip(id, 120);
+    if (!id) return null;
+    const r = this.data.ai.ratings;
+    if (rating !== 'up' && rating !== 'down') { delete r[id]; this.schedule(); return null; }
+    const entry = { rating, provider: clip(provider, 40), model: clip(model, 120), who: clip(who, 80), at: this.now().toISOString() };
+    const c = rating === 'down' ? clip(comment, MAX_COMMENT) : '';
+    if (c) entry.comment = c;
+    delete r[id];
+    r[id] = entry;
+    const keys = Object.keys(r);
+    if (keys.length > MAX_RATINGS) {
+      keys.sort((a, b) => String(r[a].at).localeCompare(String(r[b].at)));
+      for (const k of keys.slice(0, keys.length - MAX_RATINGS)) delete r[k];
+    }
+    this.schedule();
+    return entry;
+  }
+
+  // Pour la carte « IA » des stats : vitesse (tok/s) par fournisseur et modèle, notes et derniers commentaires.
+  aiSummary({ days = 30 } = {}) {
+    days = Math.min(KEEP_TOKEN_DAYS, Math.max(1, Number(days) || 30));
+    const end = this.now();
+    const since = dayKey(new Date(end.getFullYear(), end.getMonth(), end.getDate() - (days - 1)));
+    const rated = {};
+    for (const v of Object.values(this.data.ai.ratings)) {
+      const k = `${v.provider}|${v.model}`;
+      const x = (rated[k] ||= { up: 0, down: 0 });
+      x[v.rating]++;
+    }
+    const models = Object.entries(this.data.ai.models).map(([k, m]) => {
+      let calls = 0; let out = 0; let genMs = 0;
+      for (const [day, d] of Object.entries(m.days || {})) if (day >= since) { calls += d.calls; out += d.out; genMs += d.genMs; }
+      return {
+        provider: m.provider, model: m.model, calls, out,
+        tps: genMs ? Math.round((out / genMs) * 10000) / 10 : 0,
+        total: { calls: m.calls, out: m.out, tps: m.genMs ? Math.round((m.out / m.genMs) * 10000) / 10 : 0, chat: m.chat, complete: m.complete },
+        estimated: m.calls ? m.estimated / m.calls > 0.5 : false,
+        up: rated[k]?.up || 0, down: rated[k]?.down || 0,
+        last: m.last,
+      };
+    });
+    // un modèle noté mais plus appelé (stats remises à zéro entre-temps) apparaît quand même
+    for (const [k, x] of Object.entries(rated)) {
+      if (this.data.ai.models[k]) continue;
+      const [provider, ...rest] = k.split('|');
+      models.push({ provider, model: rest.join('|'), calls: 0, out: 0, tps: 0, total: { calls: 0, out: 0, tps: 0, chat: 0, complete: 0 }, estimated: false, up: x.up, down: x.down, last: null });
+    }
+    models.sort((a, b) => (b.calls - a.calls) || (b.total.calls - a.total.calls) || a.model.localeCompare(b.model));
+    const providers = {};
+    for (const m of models) {
+      const p = (providers[m.provider] ||= { provider: m.provider, calls: 0, out: 0, genMs: 0, up: 0, down: 0 });
+      p.calls += m.calls; p.out += m.out; p.up += m.up; p.down += m.down;
+      p.genMs += m.tps ? m.out / m.tps * 1000 : 0;
+    }
+    const byProvider = Object.values(providers).map((p) => ({ provider: p.provider, calls: p.calls, out: p.out, up: p.up, down: p.down, tps: p.genMs ? Math.round((p.out / p.genMs) * 10000) / 10 : 0 }))
+      .sort((a, b) => b.calls - a.calls);
+    const all = Object.values(this.data.ai.ratings);
+    const comments = all.filter((v) => v.comment).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 20)
+      .map(({ comment, provider, model, who, at }) => ({ comment, provider, model, who, at }));
+    return { days, models, providers: byProvider, ratings: { up: all.filter((v) => v.rating === 'up').length, down: all.filter((v) => v.rating === 'down').length }, comments };
+  }
+
   async reset() {
-    this.data = { days: {}, agents: {}, tok: emptyTok() };
+    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi() };
     await this.flush();
     return { ok: true };
   }

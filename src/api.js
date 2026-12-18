@@ -40,7 +40,7 @@ const pathParam = (req) => {
   return p;
 };
 
-export function apiRouter({ store, auth, config, tunnel, updates, renderer = null, codeAI = null, bases = null }) {
+export function apiRouter({ store, auth, config, tunnel, updates, renderer = null, codeAI = null, bases = null, stats = null }) {
   const r = express.Router();
 
   // Version installée et dernière version publiée (bandeau « mise à jour disponible »).
@@ -350,9 +350,11 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         const readPaths = [];
         let searches = 0;
         let reads = 0;
+        const total = { out: 0, genMs: 0, ms: 0, estimated: false };
         for (let round = 0; ; round++) {
           text = '';
           out = await codeAI.chat(msgs, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           if (round >= eff.reads + eff.searches) break;
           const ask = webOk && searches < eff.searches && left > 0 ? searchRequest(text, Math.min(eff.lines, left)) : null;
           if (ask) {
@@ -375,11 +377,22 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
-        send({ type: 'done', ms: out.ms, model: out.model, sources: used, web: usedWeb(text, web) });
+        const usage = { tokens: total.out, ms: total.ms, genMs: total.genMs, tps: total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: usedWeb(text, web) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }
       res.end();
+    }));
+
+    // Note d'une réponse de l'IA (👍 / 👎 + commentaire) : comptée dans Réglages › Stats.
+    r.post('/ai/rating', session, needAi, express.json({ limit: '20kb' }), ah(async (req, res) => {
+      const b = req.body || {};
+      if (b.rating != null && b.rating !== 'up' && b.rating !== 'down') throw badRequest('Note attendue : up, down ou null.', 'bad_rating');
+      if (typeof b.id !== 'string' || !/^[\w:.-]{1,120}$/.test(b.id)) throw badRequest('Réponse à noter manquante.', 'bad_rating');
+      const id = `${req.principal.user || 'owner'}:${b.id}`;
+      const entry = stats ? stats.aiRate({ id, rating: b.rating ?? null, comment: typeof b.comment === 'string' ? b.comment : '', provider: b.provider, model: b.model, who: req.principal.name }) : null;
+      res.json({ ok: true, rating: entry?.rating || null, comment: entry?.comment || '' });
     }));
 
     // Éditeur IA : réécrit le passage sélectionné d'une note (réponse en flux, comme le chat).
@@ -395,7 +408,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       try {
         let text = '';
         const out = await codeAI.chat(messages, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
-        send({ type: 'done', ms: out.ms, model: out.model, text: cleanEdit(text) });
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage: out.usage ? { tokens: out.usage.out, ms: out.usage.ms, genMs: out.usage.genMs, tps: out.usage.tps, estimated: out.usage.estimated } : undefined, text: cleanEdit(text) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }

@@ -233,3 +233,64 @@ export function tokensCard() {
   draw();
   return { el: card, load };
 }
+
+// ---------- IA : vitesse (tok/s) par fournisseur et modèle, notes 👍/👎 et commentaires (v0.13.2) ----------
+const PROVIDER_NAMES = { ollama: 'Ollama', openai: 'OpenAI', elephantpool: 'ElephantPool', openrouter: 'OpenRouter', opencode: 'OpenCode', custom: T('Autre') };
+export const providerName = (p) => PROVIDER_NAMES[p] || p || T('Inconnu');
+const fmt1 = (n) => new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 }).format(n || 0);
+
+export function aiStatsCard() {
+  let days = 30;
+  const tiles = h('div', { class: 'tok-tiles ai-stat-tiles' });
+  const provBox = h('div', { class: 'ai-stat-providers' });
+  const table = h('div', { class: 'ai-stat-models' });
+  const comments = h('div', { class: 'ai-stat-comments' });
+  const card = h('section', { class: 'card ai-stats-card', 'data-ai-stats': '' },
+    h('header', { class: 'card-head' },
+      h('div', {}, h('h3', { text: T('IA : vitesse et avis') }), h('small', { class: 'muted', text: T('Tokens par seconde de chaque fournisseur et modèle, et les 👍 / 👎 laissés sous les réponses.') }))),
+    tiles, h('h4', { text: T('Vitesse par fournisseur') }), provBox, h('h4', { text: T('Par modèle') }), table, h('h4', { text: T('Commentaires des 👎') }), comments);
+
+  const bar = (v, max) => h('span', { class: 'ai-stat-bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${max ? Math.max(3, Math.round((v / max) * 100)) : 0}%` } }));
+  const thumbs = (up, down) => h('span', { class: 'ai-stat-thumbs' },
+    h('span', { class: 'up', title: T('Bonnes réponses') }, ico('thumbs-up', 'ic-s'), fmtN(up)),
+    h('span', { class: 'down', title: T('Mauvaises réponses') }, ico('thumbs-down', 'ic-s'), fmtN(down)));
+
+  function draw(st) {
+    const models = st.models || [];
+    const calls = models.reduce((n, m) => n + m.calls, 0);
+    const out = models.reduce((n, m) => n + m.out, 0);
+    const best = models.filter((m) => m.calls && m.tps).sort((a, b) => b.tps - a.tps)[0];
+    const total = (st.ratings?.up || 0) + (st.ratings?.down || 0);
+    tiles.replaceChildren(...[
+      [T('Appels à l\'IA'), fmtN(calls), T('sur {n} jours', { n: st.days })],
+      [T('Tokens écrits'), compact(out), T('par l\'IA')],
+      [T('Le plus rapide'), best ? `${fmt1(best.tps)} tok/s` : '–', best ? best.model : T('pas encore d\'appel')],
+      [T('Avis'), total ? `${Math.round(((st.ratings.up || 0) / total) * 100)} %` : '–', T('{up} 👍 · {down} 👎', { up: fmtN(st.ratings?.up), down: fmtN(st.ratings?.down) })],
+    ].map(([label, val, sub]) => h('div', { class: 'tok-tile' }, h('small', { text: label }), h('b', { text: val }), h('small', { class: 'muted', text: sub }))));
+    const provs = (st.providers || []).filter((p) => p.calls || p.up || p.down);
+    const maxP = Math.max(0, ...provs.map((p) => p.tps));
+    provBox.replaceChildren(...(provs.length ? provs.map((p) => h('div', { class: 'ai-stat-row', 'data-ai-provider': p.provider },
+      h('b', { class: 'ai-stat-name', text: providerName(p.provider) }),
+      bar(p.tps, maxP),
+      h('span', { class: 'ai-stat-tps', text: p.tps ? `${fmt1(p.tps)} tok/s` : '–' }),
+      h('small', { class: 'muted', text: T('{n} appels', { n: fmtN(p.calls) }) }))) : [h('p', { class: 'empty', text: T('Aucun appel à l\'IA sur cette période.') })]));
+    const maxM = Math.max(0, ...models.map((m) => m.tps));
+    table.replaceChildren(...(models.length ? [h('div', { class: 'ai-stat-table', role: 'table', 'aria-label': T('Vitesse par modèle') },
+      h('div', { class: 'ai-stat-tr head', role: 'row' }, ...[T('Modèle'), T('Vitesse'), T('Appels'), T('Tokens'), T('Avis')].map((t) => h('span', { role: 'columnheader', text: t }))),
+      ...models.map((m) => h('div', { class: 'ai-stat-tr', role: 'row', 'data-ai-model': m.model },
+        h('span', { role: 'cell', class: 'ai-stat-model' }, h('b', { text: m.model }), h('small', { class: 'muted', text: providerName(m.provider) })),
+        h('span', { role: 'cell', class: 'ai-stat-speed' }, bar(m.tps, maxM), h('span', { class: 'ai-stat-tps', title: m.estimated ? T('tokens estimés (le fournisseur ne les donne pas)') : '', text: m.tps ? `${m.estimated ? '≈' : ''}${fmt1(m.tps)} tok/s` : '–' })),
+        h('span', { role: 'cell', text: fmtN(m.calls) }),
+        h('span', { role: 'cell', text: compact(m.out) }),
+        h('span', { role: 'cell' }, thumbs(m.up, m.down)))))] : [h('p', { class: 'empty', text: T('Les modèles apparaissent ici dès la première réponse de l\'IA.') })]));
+    const list = st.comments || [];
+    comments.replaceChildren(...(list.length ? list.map((c) => h('div', { class: 'ai-stat-comment', 'data-ai-comment': '' },
+      ico('thumbs-down', 'ic-s'),
+      h('div', {}, h('p', { text: c.comment }), h('small', { class: 'muted', text: [c.model, c.who, new Date(c.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ') })))) : [h('p', { class: 'empty', text: T('Pas encore de commentaire. Un 👎 sous une réponse permet d\'en laisser un.') })]));
+  }
+  async function load(d = days) {
+    days = d;
+    try { draw(await api('GET', `/api/v1/stats/ai?days=${days}`)); } catch (e) { tiles.replaceChildren(h('p', { class: 'empty', text: T(e.message) })); }
+  }
+  return { el: card, load };
+}

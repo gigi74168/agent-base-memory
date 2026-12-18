@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { APP_DIR } from './store.js';
 import { badRequest, conflict, HttpError } from './errors.js';
+import { estimateTokens } from './stats.js';
 
 export const PROVIDERS = {
   ollama: { name: 'Ollama', url: 'http://ollama:11434', key: false, kind: 'ollama' },
@@ -16,6 +17,22 @@ export const PROVIDERS = {
   opencode: { name: 'OpenCode', url: 'https://opencode.ai/inference/openai/v1', key: true, kind: 'openai', modelsUrl: 'https://opencode.ai/inference/v1/models' },
   custom: { name: 'Autre (compatible OpenAI)', url: '', key: false, kind: 'openai' },
 };
+
+// fournisseurs qui donnent les tokens à la fin d'une réponse en flux si on le demande
+const USAGE_IN_STREAM = new Set(['openai', 'openrouter']);
+
+// Tokens produits et vitesse (tok/s) d'un appel. Si le fournisseur ne donne rien, on estime
+// les tokens à partir du texte (estimated: true) et la vitesse à partir du premier morceau reçu.
+export function usageOf(use = {}, { text = '', ms = 0, end = Date.now(), start = null } = {}) {
+  let out = Math.max(0, Math.round(Number(use.out) || 0));
+  const estimated = !out;
+  if (!out) out = estimateTokens(text);
+  let genMs = use.genNs ? use.genNs / 1e6 : use.first ? end - use.first : ms;
+  if (!(genMs > 0)) genMs = ms;
+  genMs = Math.max(1, Math.round(genMs));
+  const tps = out ? Math.round((out / genMs) * 10000) / 10 : 0;
+  return { out, in: Math.max(0, Math.round(Number(use.in) || 0)), genMs, ms: Math.max(0, Math.round(ms)), tps, estimated };
+}
 
 const MAX_PREFIX = 6000;
 const MAX_SUFFIX = 2000;
@@ -69,6 +86,7 @@ export class CodeAI {
     this.file = path.join(root, APP_DIR, 'code-ai.json');
     this.log = log;
     this.fetch = fetchImpl;
+    this.onUsage = null; // (u) => … : chaque appel à l'IA (stats tok/s par fournisseur et modèle)
     this.managedByEnv = Boolean(env.CODE_AI_PROVIDER);
     this.envSettings = this.managedByEnv ? {
       enabled: true,
@@ -102,6 +120,10 @@ export class CodeAI {
   get settings() { return this.managedByEnv ? this.envSettings : this.data; }
 
   // Réglages du chatbot : même fournisseur, modèle à part si choisi (sinon celui de la prédiction).
+  noteUsage(u) {
+    try { this.onUsage?.(u); } catch (e) { this.log.warn?.(`stats IA: ${e.message}`); }
+  }
+
   chatSettings(s = this.settings) { return { ...s, model: s.chatModel || s.model }; }
 
   provider(s = this.settings) { return PROVIDERS[s.provider] || null; }
@@ -239,22 +261,28 @@ export class CodeAI {
     const base = this.baseUrl(s);
     const t0 = Date.now();
     let raw = '';
+    let use = {};
     if (this.provider(s).kind === 'ollama') {
       try {
         // « fill in the middle » : le modèle voit le code avant ET après le curseur (modèles de code : qwen2.5-coder, codellama, starcoder2…)
         const out = await this.call(`${base}/api/generate`, { s, signal, body: { model: s.model, prompt: input.prefix, suffix: input.suffix, stream: false, options: { temperature: 0.2, num_predict: s.maxTokens || 128 } } });
         raw = out.response ?? '';
+        use = { out: Number(out.eval_count) || 0, in: Number(out.prompt_eval_count) || 0, genNs: Number(out.eval_duration) || 0 };
       } catch (e) {
         // modèle de discussion sans « insert » : on lui pose la question autrement
         if (!/insert|suffix/i.test(`${e.detail || ''}`)) throw e;
         const out = await this.call(`${base}/api/chat`, { s, signal, body: { model: s.model, messages: this.chatBody(s, input).messages, stream: false, options: { temperature: 0.2, num_predict: s.maxTokens || 128 } } });
         raw = out.message?.content ?? '';
+        use = { out: Number(out.eval_count) || 0, in: Number(out.prompt_eval_count) || 0, genNs: Number(out.eval_duration) || 0 };
       }
     } else {
       const out = await this.call(`${base}/chat/completions`, { s, signal, body: this.chatBody(s, input) });
       raw = out.choices?.[0]?.message?.content ?? out.choices?.[0]?.text ?? '';
+      if (out.usage) use = { out: Number(out.usage.completion_tokens) || 0, in: Number(out.usage.prompt_tokens) || 0 };
     }
-    return { text: cleanCompletion(raw, input), ms: Date.now() - t0, model: s.model };
+    const ms = Date.now() - t0;
+    if (!settings) this.noteUsage({ kind: 'complete', provider: s.provider, model: s.model, ...usageOf(use, { text: raw, ms, end: Date.now() }) });
+    return { text: cleanCompletion(raw, input), ms, model: s.model };
   }
 
   // Discussion (chatbot et assistant de code) : renvoie le texte morceau par morceau (onDelta).
@@ -268,7 +296,7 @@ export class CodeAI {
     const url = ollama ? `${base}/api/chat` : `${base}/chat/completions`;
     const body = ollama
       ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max } }
-      : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max };
+      : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}) };
     const ctrl = new AbortController();
     let timer = null;
     // pas de nouvelles du fournisseur pendant CHAT_IDLE_MS : on abandonne
@@ -278,6 +306,8 @@ export class CodeAI {
     arm();
     const t0 = Date.now();
     let text = '';
+    // tokens et temps de génération, si le fournisseur les donne (sinon estimés)
+    const use = { out: 0, in: 0, genNs: 0, first: 0 };
     try {
       let res;
       try {
@@ -301,7 +331,8 @@ export class CodeAI {
       if (/application\/json/i.test(type) && !ollama) {
         const json = await res.json();
         text = json.choices?.[0]?.message?.content ?? '';
-        if (text) onDelta(text);
+        if (json.usage) { use.out = Number(json.usage.completion_tokens) || 0; use.in = Number(json.usage.prompt_tokens) || 0; }
+        if (text) { use.first = Date.now(); onDelta(text); }
       } else {
         const decoder = new TextDecoder();
         let buf = '';
@@ -321,7 +352,7 @@ export class CodeAI {
               if (start === -1) { out += rest; rest = ''; } else { out += rest.slice(0, start); rest = rest.slice(start + 7); thinking = true; }
             }
           }
-          if (out) { text += out; onDelta(out); }
+          if (out) { if (!use.first) use.first = Date.now(); text += out; onDelta(out); }
         };
         const line = (l) => {
           const t = l.trim();
@@ -330,6 +361,7 @@ export class CodeAI {
             let j; try { j = JSON.parse(t); } catch { return; }
             if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error).slice(0, 300) });
             push(j.message?.content || '');
+            if (j.done) { use.out = Number(j.eval_count) || 0; use.in = Number(j.prompt_eval_count) || 0; use.genNs = Number(j.eval_duration) || 0; }
             return;
           }
           if (!t.startsWith('data:')) return;
@@ -337,6 +369,7 @@ export class CodeAI {
           if (data === '[DONE]') return;
           let j; try { j = JSON.parse(data); } catch { return; }
           if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error.message || j.error).slice(0, 300) });
+          if (j.usage) { use.out = Number(j.usage.completion_tokens) || use.out; use.in = Number(j.usage.prompt_tokens) || use.in; }
           push(j.choices?.[0]?.delta?.content || j.choices?.[0]?.message?.content || '');
         };
         try {
@@ -355,7 +388,10 @@ export class CodeAI {
           throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
         }
       }
-      return { text, ms: Date.now() - t0, model: s.model };
+      const ms = Date.now() - t0;
+      const usage = usageOf(use, { text, ms, end: Date.now() });
+      this.noteUsage({ kind: 'chat', provider: s.provider, model: s.model, ...usage });
+      return { text, ms, model: s.model, provider: s.provider, usage };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
