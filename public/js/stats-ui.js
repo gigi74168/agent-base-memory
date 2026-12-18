@@ -294,3 +294,56 @@ export function aiStatsCard() {
   }
   return { el: card, load };
 }
+
+// ---------- temps de réponse (v0.14) : tout en millisecondes ----------
+const fmtMs = (n) => (n >= 10000 ? `${fmt1(n / 1000)} s` : n < 10 ? `${fmt1(n)} ms` : `${fmtN(n)} ms`);
+// couleur selon la vitesse : rapide (< 250 ms), correct (< 1 s), lent
+const speedCls = (ms) => (ms < 250 ? 'fast' : ms < 1000 ? 'ok' : 'slow');
+export function latencyCard() {
+  let days = 7;
+  const tiles = h('div', { class: 'tok-tiles lat-tiles' });
+  const agents = h('div', { class: 'lat-agents' });
+  const ai = h('div', { class: 'lat-ai' });
+  const recent = h('div', { class: 'lat-recent' });
+  const card = h('section', { class: 'card lat-card', 'data-latency': '' },
+    h('header', { class: 'card-head' },
+      h('div', {}, h('h3', { text: T('Temps de réponse') }), h('small', { class: 'muted', text: T('En millisecondes : le temps que met l\'appli à répondre à chaque requête API et MCP, et le temps de réponse de l\'IA.') }))),
+    tiles, h('h4', { text: T('Par agent') }), agents, h('h4', { text: T('IA : par modèle') }), ai, h('h4', { text: T('Dernières requêtes') }), recent);
+  const ms = (v) => h('span', { class: `lat-ms ${speedCls(v)}`, text: fmtMs(v) });
+  const table = (head, rows) => h('div', { class: 'lat-table', role: 'table' },
+    h('div', { class: 'lat-tr head', role: 'row' }, ...head.map((t) => h('span', { role: 'columnheader', text: t }))),
+    ...rows);
+  function draw(st) {
+    tiles.replaceChildren(...[
+      [T('Moyenne'), st.all.n ? fmtMs(st.all.avg) : '–', T('{n} requêtes', { n: fmtN(st.all.n) })],
+      [T('95 % en moins de'), st.all.n ? fmtMs(st.all.p95) : '–', T('sur {n} jours', { n: st.days })],
+      [T('API'), st.api.n ? fmtMs(st.api.avg) : '–', T('plus lente : {ms}', { ms: st.api.n ? fmtMs(st.api.max) : '–' })],
+      [T('MCP'), st.mcp.n ? fmtMs(st.mcp.avg) : '–', T('plus lente : {ms}', { ms: st.mcp.n ? fmtMs(st.mcp.max) : '–' })],
+    ].map(([label, val, sub]) => h('div', { class: 'tok-tile' }, h('small', { text: label }), h('b', { text: val }), h('small', { class: 'muted', text: sub }))));
+    agents.replaceChildren(...(st.agents.length ? st.agents.map((a) => h('details', { class: 'lat-agent', 'data-lat-agent': a.name },
+      h('summary', {},
+        h('b', { class: 'lat-name', text: a.web ? T('Toi, depuis l\'appli') : a.name }),
+        h('span', { class: 'lat-sum' }, ms(a.avg), h('small', { class: 'muted', text: T('95 % : {a} · max {b} · {n} req.', { a: fmtMs(a.p95), b: fmtMs(a.max), n: fmtN(a.n) }) }))),
+      table([T('Action'), T('Moyenne'), T('95 %'), T('Max'), T('Nombre')], a.actions.map((x) => h('div', { class: 'lat-tr', role: 'row' },
+        h('span', { role: 'cell', class: 'lat-act', text: x.action }), h('span', { role: 'cell' }, ms(x.avg)),
+        h('span', { role: 'cell', text: fmtMs(x.p95) }), h('span', { role: 'cell', text: fmtMs(x.max) }), h('span', { role: 'cell', text: fmtN(x.n) }))))))
+      : [h('p', { class: 'empty', text: T('Aucune requête mesurée sur cette période.') })]));
+    ai.replaceChildren(...(st.ai.length ? [table([T('Modèle'), T('1er morceau'), T('Réponse entière'), T('Plus lente'), T('Appels')], st.ai.map((m) => h('div', { class: 'lat-tr', role: 'row', 'data-lat-model': m.model },
+      h('span', { role: 'cell', class: 'lat-act' }, h('b', { text: m.model }), h('small', { class: 'muted', text: providerName(m.provider) })),
+      h('span', { role: 'cell' }, m.ttfbMs ? ms(m.ttfbMs) : '–'), h('span', { role: 'cell' }, ms(m.avgMs)),
+      h('span', { role: 'cell', text: fmtMs(m.maxMs) }), h('span', { role: 'cell', text: fmtN(m.calls) }))))]
+      : [h('p', { class: 'empty', text: T('Aucun appel à l\'IA sur cette période.') })]));
+    const when = (at) => new Date(at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    recent.replaceChildren(...(st.recent.length ? [table([T('Heure'), T('Agent'), T('Requête'), T('Temps')], st.recent.map((r) => h('div', { class: `lat-tr${r.error ? ' err' : ''}`, role: 'row', 'data-lat-recent': '' },
+      h('span', { role: 'cell', class: 'muted', text: when(r.at) }),
+      h('span', { role: 'cell', text: r.who === 'web' ? T('Toi') : r.who }),
+      h('span', { role: 'cell', class: 'lat-act' }, h('span', { class: `badge lat-via ${r.via}`, text: r.via.toUpperCase() }), ` ${r.action}${r.status && r.status >= 400 ? ` (${r.status})` : ''}`),
+      h('span', { role: 'cell' }, ms(r.ms), r.ttfb != null ? h('small', { class: 'muted', text: ` ${T('1er : {ms}', { ms: fmtMs(r.ttfb) })}` }) : null))))]
+      : [h('p', { class: 'empty', text: T('Les requêtes apparaissent ici dès qu\'un agent ou l\'appli appelle l\'API.') })]));
+  }
+  async function load(d = days) {
+    days = d;
+    try { draw(await api('GET', `/api/v1/stats/latency?days=${days}&recent=60`)); } catch (e) { tiles.replaceChildren(h('p', { class: 'empty', text: T(e.message) })); }
+  }
+  return { el: card, load };
+}

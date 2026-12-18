@@ -16,6 +16,31 @@ const hourKey = (d = new Date()) => `${dayKey(d)}T${pad(d.getHours())}`;
 const emptyTok = () => ({ total: 0, input: 0, output: 0, days: {}, hours: {}, agents: {} });
 // Appels à l'IA (v0.13.2) : par fournisseur et modèle, et les notes 👍/👎 laissées sous les réponses.
 const emptyAi = () => ({ models: {}, ratings: {} });
+// Temps de réponse (v0.14) : seuils des cases (ms) pour estimer le 95e centile sans tout garder.
+export const LAT_EDGES = [25, 50, 100, 250, 500, 1000, 2500, 5000, Infinity];
+const MAX_RECENT = 200;
+const emptyLat = () => ({ n: 0, sum: 0, max: 0, b: LAT_EDGES.map(() => 0) });
+function addLat(l, ms) {
+  l.n++; l.sum += ms; if (ms > l.max) l.max = ms;
+  const i = LAT_EDGES.findIndex((e) => ms < e);
+  l.b ||= LAT_EDGES.map(() => 0);
+  l.b[i === -1 ? LAT_EDGES.length - 1 : i]++;
+}
+function mergeLat(into, l) {
+  if (!l) return into;
+  into.n += l.n; into.sum += l.sum; if (l.max > into.max) into.max = l.max;
+  (l.b || []).forEach((v, i) => { into.b[i] += v; });
+  return into;
+}
+// 95e centile : la case où tombe la 95e requête sur 100 (sa borne haute, pas plus que le max vu).
+export function p95(l) {
+  if (!l?.n) return 0;
+  const want = Math.ceil(l.n * 0.95);
+  let seen = 0;
+  for (let i = 0; i < LAT_EDGES.length; i++) { seen += l.b[i] || 0; if (seen >= want) return Math.min(l.max, LAT_EDGES[i] === Infinity ? l.max : LAT_EDGES[i]); }
+  return l.max;
+}
+const latOut = (l) => ({ n: l.n, avg: l.n ? Math.round((l.sum / l.n) * 10) / 10 : 0, p95: p95(l), max: Math.round(l.max * 10) / 10 });
 const MAX_RATINGS = 2000;
 const MAX_COMMENT = 1000;
 const clip = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
@@ -33,21 +58,22 @@ export class StatsStore {
     this.file = path.join(root, APP_DIR, 'stats.json');
     this.log = log;
     this.now = now;
-    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi() };
+    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi(), recent: [] };
     this._timer = null;
   }
 
   async init() {
     const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
     if (raw) {
-      try { const d = JSON.parse(raw); if (d && typeof d.days === 'object') this.data = { days: d.days || {}, agents: d.agents || {}, tok: { ...emptyTok(), ...(d.tok || {}) }, ai: { ...emptyAi(), ...(d.ai || {}) } }; } catch { /* fichier abîmé : on repart de zéro */ }
+      try { const d = JSON.parse(raw); if (d && typeof d.days === 'object') this.data = { days: d.days || {}, agents: d.agents || {}, tok: { ...emptyTok(), ...(d.tok || {}) }, ai: { ...emptyAi(), ...(d.ai || {}) }, recent: Array.isArray(d.recent) ? d.recent.slice(-MAX_RECENT) : [] }; } catch { /* fichier abîmé : on repart de zéro */ }
     }
     this.prune();
     return this;
   }
 
   // who : nom de l'agent ; kind : token | session | share ; via : api | mcp ; action : « GET notes », « read_note »…
-  record({ who, kind = 'token', via = 'api', action = '', error = false }) {
+  // ms : temps de réponse de l'appli (de l'arrivée de la requête à la fin de la réponse) ; status : code HTTP.
+  record({ who, kind = 'token', via = 'api', action = '', error = false, ms = null, status = null }) {
     if (!who) return;
     const name = kind === 'session' ? WEB : String(who).slice(0, 80);
     const day = dayKey(this.now());
@@ -58,6 +84,15 @@ export class StatsStore {
     if (error) a.errors++;
     const act = String(action || '?').slice(0, 60);
     if (Object.keys(a.actions).length < 200 || a.actions[act]) a.actions[act] = (a.actions[act] || 0) + 1;
+    if (Number.isFinite(ms) && ms >= 0) {
+      const t = Math.round(ms * 10) / 10;
+      addLat((a.lat ||= emptyLat()), t);
+      a.at ||= {};
+      if (Object.keys(a.at).length < 200 || a.at[act]) addLat((a.at[act] ||= emptyLat()), t);
+      this.data.recent ||= [];
+      this.data.recent.push({ at: this.now().toISOString(), who: name, via: via === 'mcp' ? 'mcp' : 'api', action: act, ms: t, status: Number(status) || null, error: !!error });
+      if (this.data.recent.length > MAX_RECENT) this.data.recent.splice(0, this.data.recent.length - MAX_RECENT);
+    }
     const info = (this.data.agents[name] ||= { kind: kind === 'session' ? 'session' : kind, first: this.now().toISOString() });
     info.last = this.now().toISOString();
     info.via = via;
@@ -121,7 +156,8 @@ export class StatsStore {
   }
 
   // Un appel à l'IA : kind chat | complete ; out = tokens produits ; genMs = temps d'écriture.
-  aiCall({ kind = 'chat', provider = '', model = '', out = 0, genMs = 0, ms = 0, estimated = false } = {}) {
+  // ttfbMs : temps avant le premier morceau de réponse du fournisseur.
+  aiCall({ kind = 'chat', provider = '', model = '', out = 0, genMs = 0, ms = 0, ttfbMs = null, estimated = false } = {}) {
     model = clip(model, 120);
     provider = clip(provider, 40);
     if (!model) return;
@@ -136,6 +172,12 @@ export class StatsStore {
     const day = dayKey(this.now());
     const d = (m.days[day] ||= { calls: 0, out: 0, genMs: 0 });
     d.calls++; d.out += Math.max(0, Math.round(out) || 0); d.genMs += Math.max(0, Math.round(genMs) || 0);
+    d.ms = (d.ms || 0) + Math.max(0, Math.round(ms) || 0);
+    if (Number.isFinite(ttfbMs) && ttfbMs >= 0) { d.ttfb = (d.ttfb || 0) + Math.round(ttfbMs); d.ttfbN = (d.ttfbN || 0) + 1; }
+    addLat((m.lat ||= emptyLat()), Math.max(0, Math.round(ms) || 0));
+    this.data.recent ||= [];
+    this.data.recent.push({ at: this.now().toISOString(), who: provider || 'IA', via: 'ia', action: `${kind === 'complete' ? 'complétion' : 'chat'} · ${model}`, ms: Math.max(0, Math.round(ms) || 0), ttfb: Number.isFinite(ttfbMs) ? Math.round(ttfbMs) : null, status: 200, error: false });
+    if (this.data.recent.length > MAX_RECENT) this.data.recent.splice(0, this.data.recent.length - MAX_RECENT);
     m.last = this.now().toISOString();
     this.schedule();
   }
@@ -173,10 +215,11 @@ export class StatsStore {
       x[v.rating]++;
     }
     const models = Object.entries(this.data.ai.models).map(([k, m]) => {
-      let calls = 0; let out = 0; let genMs = 0;
-      for (const [day, d] of Object.entries(m.days || {})) if (day >= since) { calls += d.calls; out += d.out; genMs += d.genMs; }
+      let calls = 0; let out = 0; let genMs = 0; let ms = 0; let ttfb = 0; let ttfbN = 0;
+      for (const [day, d] of Object.entries(m.days || {})) if (day >= since) { calls += d.calls; out += d.out; genMs += d.genMs; ms += d.ms || 0; ttfb += d.ttfb || 0; ttfbN += d.ttfbN || 0; }
       return {
         provider: m.provider, model: m.model, calls, out,
+        avgMs: calls ? Math.round(ms / calls) : 0, ttfbMs: ttfbN ? Math.round(ttfb / ttfbN) : 0, maxMs: Math.round(m.lat?.max || 0),
         tps: genMs ? Math.round((out / genMs) * 10000) / 10 : 0,
         total: { calls: m.calls, out: m.out, tps: m.genMs ? Math.round((m.out / m.genMs) * 10000) / 10 : 0, chat: m.chat, complete: m.complete },
         estimated: m.calls ? m.estimated / m.calls > 0.5 : false,
@@ -188,7 +231,7 @@ export class StatsStore {
     for (const [k, x] of Object.entries(rated)) {
       if (this.data.ai.models[k]) continue;
       const [provider, ...rest] = k.split('|');
-      models.push({ provider, model: rest.join('|'), calls: 0, out: 0, tps: 0, total: { calls: 0, out: 0, tps: 0, chat: 0, complete: 0 }, estimated: false, up: x.up, down: x.down, last: null });
+      models.push({ provider, model: rest.join('|'), calls: 0, out: 0, tps: 0, avgMs: 0, ttfbMs: 0, maxMs: 0, total: { calls: 0, out: 0, tps: 0, chat: 0, complete: 0 }, estimated: false, up: x.up, down: x.down, last: null });
     }
     models.sort((a, b) => (b.calls - a.calls) || (b.total.calls - a.total.calls) || a.model.localeCompare(b.model));
     const providers = {};
@@ -206,7 +249,7 @@ export class StatsStore {
   }
 
   async reset() {
-    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi() };
+    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi(), recent: [] };
     await this.flush();
     return { ok: true };
   }
@@ -260,6 +303,41 @@ StatsStore.prototype.tokenSummary = function tokenSummary() {
   const agents = Object.entries(t.agents).map(([name, a]) => ({ name, web: name === WEB, total: a.total, year: Object.entries(a.days).filter(([k]) => k >= since).reduce((s, [, n]) => s + n, 0) }))
     .sort((x, y) => y.year - x.year || y.total - x.total);
   return { total: t.total, input: t.input, output: t.output, days, hours, agents };
+};
+
+// Temps de réponse (v0.14), en millisecondes : pour tout, par agent, par action, et les dernières requêtes
+// (API, MCP et appels à l'IA). avg = moyenne, p95 = 95 requêtes sur 100 vont plus vite, max = la plus lente.
+StatsStore.prototype.latencySummary = function latencySummary({ days = 7, recent = 60 } = {}) {
+  days = Math.min(KEEP_DAYS, Math.max(1, Number(days) || 7));
+  const end = this.now();
+  const since = dayKey(new Date(end.getFullYear(), end.getMonth(), end.getDate() - (days - 1)));
+  const all = emptyLat();
+  const api = emptyLat();
+  const mcp = emptyLat();
+  const agents = new Map();
+  const actions = new Map();
+  for (const [day, byAgent] of Object.entries(this.data.days)) {
+    if (day < since) continue;
+    for (const [name, v] of Object.entries(byAgent)) {
+      if (!v.lat) continue;
+      const a = agents.get(name) || { name, lat: emptyLat(), at: new Map() };
+      mergeLat(a.lat, v.lat); mergeLat(all, v.lat);
+      for (const [act, l] of Object.entries(v.at || {})) {
+        mergeLat(a.at.get(act) || a.at.set(act, emptyLat()).get(act), l);
+        mergeLat(actions.get(act) || actions.set(act, emptyLat()).get(act), l);
+        mergeLat(/^(GET|POST|PUT|PATCH|DELETE|HEAD) /.test(act) ? api : mcp, l);
+      }
+      agents.set(name, a);
+    }
+  }
+  const out = [...agents.values()].map((a) => ({
+    name: a.name, web: a.name === WEB, ...latOut(a.lat),
+    actions: [...a.at.entries()].map(([action, l]) => ({ action, ...latOut(l) })).sort((x, y) => y.avg - x.avg).slice(0, 12),
+  })).sort((x, y) => (x.web - y.web) || (y.n - x.n));
+  const acts = [...actions.entries()].map(([action, l]) => ({ action, ...latOut(l) })).sort((x, y) => y.avg - x.avg);
+  const ai = this.aiSummary({ days }).models.filter((m) => m.calls).map((m) => ({ provider: m.provider, model: m.model, calls: m.calls, avgMs: m.avgMs, ttfbMs: m.ttfbMs, maxMs: m.maxMs }));
+  const last = (this.data.recent || []).slice(-Math.min(MAX_RECENT, Math.max(1, Number(recent) || 60))).reverse();
+  return { days, all: latOut(all), api: latOut(api), mcp: latOut(mcp), agents: out, actions: acts.slice(0, 40), ai, recent: last };
 };
 
 // Nom lisible d'une requête de l'API : « GET notes », « POST files »…

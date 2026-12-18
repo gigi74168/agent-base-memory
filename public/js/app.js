@@ -13,7 +13,7 @@ import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
 import { otpField } from './otp.js';
 import { dropzone, fileChip } from './dropzone.js';
-import { sankeyCard, tokensCard, aiStatsCard } from './stats-ui.js';
+import { sankeyCard, tokensCard, aiStatsCard, latencyCard } from './stats-ui.js';
 import { loader, loaderNames } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
 import { profileSection } from './profile-ui.js';
@@ -2110,6 +2110,7 @@ function statsSection() {
   const sankey = sankeyCard({ statsFlows: () => flows });
   const tokens = tokensCard();
   const aiCard = aiStatsCard();
+  const latCard = latencyCard();
   const agentsBox = h('div', { class: 'stats-agents' }, h('p', { class: 'empty', text: T('Chargement…') }));
   const periods = [7, 30, 90].map((d) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-days': String(d), onclick: () => { days = d; LS.set('abm-stats-days', d); sync(); load(); } }, T('{n} jours', { n: d })));
   const sync = () => periods.forEach((b) => { const on = Number(b.dataset.days) === days; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
@@ -2139,6 +2140,7 @@ function statsSection() {
     if (sig !== flows.sig) { flows = st.flows || []; flows.sig = sig; sankey.draw(); }
     tokens.load();
     aiCard.load(days);
+    latCard.load(days);
     const row = (a, label, sub) => h('div', { class: `stats-agent${a.web ? ' web' : ''}` },
       h('div', { class: 'stats-agent-head' },
         h('span', { class: 'stats-avatar', text: a.web ? '' : (a.name.trim()[0] || '?').toUpperCase() }, a.web ? ico('user', 'ic-s') : null),
@@ -2160,7 +2162,7 @@ function statsSection() {
   const timer = setInterval(() => { if (!document.contains(agentsBox)) return clearInterval(timer); if (!document.hidden) load(); }, 15000);
   return [
     h('div', { class: 'field' }, h('label', { text: T('Période') }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': T('Période') }, periods)),
-    cols, aiCard.el, sankey.el, tokens.el,
+    cols, latCard.el, aiCard.el, sankey.el, tokens.el,
     h('h2', { text: T('Par agent') }),
     note(T('Chaque agent est reconnu par le nom de son jeton API ou de sa connexion MCP. Le contenu des requêtes n\'est jamais gardé.')),
     agentsBox, reset];

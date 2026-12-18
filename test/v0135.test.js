@@ -15,7 +15,7 @@ function gateway() {
     let body = ''; for await (const c of req) body += c;
     const b = JSON.parse(body || '{}');
     g.seen.push(b);
-    if (g.mode === 'refuse' && b.reasoning_effort) {
+    if (g.mode === 'refuse' && (b.reasoning_effort || b.chat_template_kwargs)) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: { message: 'Unrecognized request argument supplied: reasoning_effort' } }));
     }

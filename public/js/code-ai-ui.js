@@ -177,7 +177,7 @@ export function chatAiPanel({ onOpen } = {}) {
       }
       result.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
         h('span', { text: T('{model} a répondu en {ms} ms : « {text} »', { model, ms: Date.now() - t0, text: text.replace(/\s+/g, ' ').trim().slice(0, 60) || '…' }) }),
-        st?.chatThink !== false ? h('span', { class: `badge ${thought ? 'ok' : ''}`, 'data-think-result': thought ? 'yes' : 'no', style: { marginLeft: '6px' }, text: thought ? T('réflexion reçue') : T('pas de réflexion') }) : null,
+        st?.chatThink !== false ? h('span', { class: `badge ${thought ? 'ok' : ''}`, 'data-think-result': thought ? 'yes' : 'no', style: { marginLeft: '6px' }, text: thought ? (info?.tag === 'ok' ? T('réflexion reçue (balise Gemma 4)') : T('réflexion reçue')) : T('pas de réflexion') }) : null,
         st?.chatThink !== false && !thought ? thinkWhy(info) : null);
     } catch (ex) {
       result.replaceChildren(h('span', { class: 'badge err', text: T('erreur') }), ' ', h('span', { text: T(ex.message) + (ex.detail ? ` (${ex.detail})` : '') }));
@@ -192,9 +192,20 @@ export function chatAiPanel({ onOpen } = {}) {
     if (info.refused) why = T('Le fournisseur a refusé le mode réflexion (erreur {status}), la réponse est venue sans : {detail}', { status: info.refused.status, detail: info.refused.detail || '…' });
     else if (!info.asked) why = T('Mode réflexion pas demandé pour ce modèle.');
     else why = T('Mode réflexion demandé, mais le fournisseur n\'a rien renvoyé : il ignore l\'option pour ce modèle (ou le modèle ne réfléchit pas).');
+    // v0.14 : ce que la passerelle dit d'elle-même (paramètres ignorés, modèles qui savent réfléchir)
+    const extra = [];
+    if (info.ignored?.length) extra.push(T('Le fournisseur dit ignorer : {list}.', { list: info.ignored.join(', ') }));
+    if (info.caps?.reasoning === false) {
+      extra.push(info.caps.reasoningModels?.length
+        ? T('Chez ce fournisseur, ce modèle n\'est pas marqué « Reasoning ». Modèles qui réfléchissent en ce moment : {list}.', { list: info.caps.reasoningModels.join(', ') })
+        : T('Chez ce fournisseur, ce modèle n\'est pas marqué « Reasoning » : il ne réfléchit pas.'));
+    }
+    if (info.tag === 'leak') extra.push(T('La balise de réflexion de Gemma 4 a été essayée, mais le fournisseur efface ses balises : elle ne sera plus envoyée.'));
+    else if (info.tag === 'none') extra.push(T('La balise de réflexion de Gemma 4 a été essayée aussi, sans effet chez ce fournisseur.'));
     return h('div', { class: 'think-why', 'data-think-why': info.refused ? 'refused' : info.asked ? 'ignored' : 'off', style: { marginTop: '6px', fontSize: '12.5px', color: 'var(--muted)' } },
       h('div', { text: why }),
-      h('div', { style: { fontFamily: 'var(--mono, monospace)', fontSize: '11.5px', marginTop: '2px' }, text: T('Envoyé : {sent} · champs reçus : {got}', { sent, got }) }));
+      ...extra.map((t) => h('div', { 'data-think-extra': '', style: { marginTop: '2px' }, text: t })),
+      h('div', { style: { fontFamily: 'var(--mono, monospace)', fontSize: '11.5px', marginTop: '2px' }, text: T('Envoyé : {sent} · champs reçus : {got}', { sent: info.tag && info.tag !== 'off' && info.tag !== null ? `${sent}, <|think|>` : sent, got }) }));
   }
   const testBtn = () => h('button', { class: 'btn', type: 'button', 'data-test': 'chat-ai', onclick: (e) => test(e.currentTarget) }, ico('bolt'), T('Tester'));
   const openBtn = () => h('button', { class: 'btn ghost', type: 'button', onclick: () => onOpen?.() }, ico('sparkles', 'ic-s'), T('Ouvrir l\'assistant'));
