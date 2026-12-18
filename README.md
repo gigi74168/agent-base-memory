@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/gigi74168/agent-base-memory/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/gigi74168/agent-base-memory/actions/workflows/tests.yml/badge.svg"></a>
   <a href="https://github.com/gigi74168/agent-base-memory/actions/workflows/docker.yml"><img alt="Image Docker" src="https://github.com/gigi74168/agent-base-memory/actions/workflows/docker.yml/badge.svg"></a>
-  <a href="https://github.com/gigi74168/agent-base-memory/pkgs/container/agent-base-memory"><img alt="Image ghcr.io" src="https://img.shields.io/badge/ghcr.io-amd64%20%7C%20arm64-ff9500"></a>
+  <a href="https://github.com/gigi74168/agent-base-memory/pkgs/container/agent-base-memory"><img alt="Image ghcr.io" src="https://img.shields.io/badge/ghcr.io-amd64%20%7C%20arm64-c0522a"></a>
   <a href="LICENSE"><img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-a3c498"></a>
   <img alt="Langues" src="https://img.shields.io/badge/interface-FR%20%7C%20EN%20%7C%20ES%20%7C%20IT%20%7C%20RU-a78bfa">
 </p>
@@ -21,6 +21,7 @@
 <p align="center">
   <a href="#démarrer-en-2-minutes">Démarrer</a> ·
   <a href="#ce-que-ça-fait">Fonctionnalités</a> ·
+  <a href="#lassistant-ia">Assistant IA</a> ·
   <a href="#captures">Captures</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="#in-english">In English</a>
@@ -62,14 +63,14 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 
 ### Tes notes
 - **De vrais fichiers `.md`** dans un seul dossier de ta machine, avec de vrais sous-dossiers. Tu peux les ouvrir, les sauvegarder ou les modifier avec n'importe quel éditeur : l'appli voit les changements.
-- **Liens `[[Nom de la note]]`**, rétroliens, `#tags` et **carte des notes** interactive : les notes sans lien restent près des autres, un curseur règle l'écartement, et au doigt un premier toucher montre la note, un second l'ouvre.
+- **Liens `[[Nom de la note]]`**, rétroliens, `#tags` et **carte des notes** interactive : couleurs par dossier, par tag ou par nombre de liens, tags affichés ou non, liste des notes triée (liens, nom, dossier), curseur d'écartement. Sur téléphone, une barre en bas du graphe donne Filtres, Trier, Tags et Recentrer ; un premier toucher montre la note, un second l'ouvre.
 - **Éditeur visuel** : les titres, le gras et les cases à cocher s'affichent pendant que tu écris, sans perdre le Markdown. Ou le Markdown brut, au choix.
 - **Images** collées ou glissées, SVG, pages web et modèles 3D affichés directement dans une note (`![[robot.glb]]`).
 - **Explorateur de fichiers** en grand, comme sur un ordinateur : grandes icônes ou liste, tri, sélection multiple, glisser-déposer, clic droit.
 - **En direct** : ce que tu écris sur l'ordi apparaît tout de suite sur ton téléphone, et inversement. Pareil pour ce qu'écrivent tes agents.
 - **Partage par lien** d'une note, d'un fichier ou d'un dossier entier, en lecture seule ou en modification. La personne donne son nom et un code PIN à 4 chiffres que tu choisis ; le lien se bloque après 5 codes faux. Le lien est court (8 caractères) et tu choisis combien de temps il reste valable. Voir [docs/partage.md](docs/partage.md).
 - **Corbeille** : ce que tu supprimes (toi ou un agent) part à la corbeille, avec « Annuler » tout de suite après. Tu restaures ou vides depuis la page Corbeille ; elle se vide seule au bout de 30 jours.
-- **Statistiques** : Réglages › Stats montre combien de requêtes API et MCP arrivent chaque jour, de quel agent, et pour quoi faire.
+- **Statistiques** : Réglages › Stats montre combien de requêtes API et MCP arrivent chaque jour, de quel agent et pour quoi faire, **le temps de réponse en millisecondes** (moyenne, 95 %, la plus lente) par agent, par action et pour chaque requête récente, et pour l'IA le délai avant le premier mot, la réponse entière et les tokens par seconde de chaque modèle.
 - **Word** : un `.docx` s'ouvre et se modifie tel quel, et reste un `.docx`.
 
 ### Éditeurs intégrés
@@ -78,13 +79,13 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 - **Présentations** en Markdown : réglages par diapo (fond, police, couleurs), diapos libres en HTML/SVG, mode présentateur.
 - **PDF** : lecture, recherche, et modification (dessin, rectangle, rond, flèche, surligneur, zones de texte, pages à tourner, déplacer, ajouter ou supprimer). Le fichier reste un vrai PDF.
 - **Code** coloré avec **prédiction de code** (suggestions des mots du fichier et texte grisé d'une IA : Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode…), **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
-- **Assistant IA** : un écran de chat sur tes notes (discussions gardées et rangées en dossiers, l'IA peut lire un dossier précis), et un assistant de code qui lit le dossier et modifie plusieurs fichiers pour toi. On voit l'IA réfléchir étape par étape. Dans une note, sélectionne un passage et demande à l'IA de le réécrire. Elle peut chercher sur le web (moteur intégré, rien à installer) et créer des notes, diapos, documents et tableurs dans ta base.
+- **Assistant IA** : voir [plus bas](#lassistant-ia).
 
 Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 
 ### Pour tes agents IA
 - **Serveur MCP** : pour Claude, colle juste `https://ton-domaine/mcp`, une page de validation s'ouvre, tu cliques **Autoriser**. Les autres clients passent par un jeton.
-- **16 outils** : chercher, lire, écrire sans écraser le travail d'un autre agent, relier, ranger, envoyer des images directement dans une note ou une diapo, écrire documents et tableurs, et **voir le rendu en capture d'écran** pour vérifier une présentation.
+- **29 outils** : chercher, lire, écrire sans écraser le travail d'un autre agent, relier, ranger les notes, les fichiers et les dossiers, corbeille, historique des versions, tableaux de projet (kanban), envoyer des images directement dans une note ou une diapo, écrire documents et tableurs, gros fichiers en morceaux, infos sur la base, et **voir le rendu en capture d'écran**. La liste complète est dans [docs/mcp.md](docs/mcp.md#4-les-outils).
 - **API REST** documentée (OpenAPI), un jeton par agent, en lecture seule ou en écriture.
 - **Historique git** : chaque écriture est signée du nom de l'agent, tout se récupère.
 - Un [skill prêt à l'emploi](skills/agent-base-memory/SKILL.md) apprend aux agents à bien s'en servir.
@@ -92,10 +93,23 @@ Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 ### Partout et en sécurité
 - **Plusieurs comptes** : une base par personne, un espace « Partagé » commun, une limite d'espace en Go par compte. Voir [docs/comptes.md](docs/comptes.md).
 - **Mot de passe + code à 6 chiffres (2FA)**, « rester connecté » au choix, protection CSRF, limite d'essais, jetons révocables. Voir [docs/securite.md](docs/securite.md).
-- **Pensé pour le téléphone** : barre du bas, appui long pour les menus, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
+- **Pensé pour le téléphone** : barre du bas collée au bord de l'écran (même en appli installée sur iPhone), appui long pour les menus, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli, elle est en ligne en HTTPS sans ouvrir de port.
-- **5 langues** (français, anglais, espagnol, italien, russe) et **9 thèmes**, dont **Studio** clair et sombre (par défaut).
+- **5 langues** (français, anglais, espagnol, italien, russe) et **11 thèmes**, dont **Studio** (par défaut) et **Paul** (crème et terre cuite, boutons en capsule, petites animations), chacun en clair, en sombre ou qui suit l'appareil.
+- **Avatars personnalisés** pour chaque compte.
 - **Docker léger** multi-architecture : NAS, Raspberry Pi, serveur, PC.
+
+## L'assistant IA
+
+Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou un service compatible OpenAI (**OpenAI, ElephantPool, OpenRouter, OpenCode**…). La clé reste sur le serveur, jamais dans le navigateur.
+
+- **Chat sur tes notes** : réponses en direct mot à mot, discussions gardées et rangées en dossiers, choix d'un dossier précis à lire, message modifiable après envoi, 👍 / 👎 et copie sous chaque réponse.
+- **Mode réflexion** : pour les modèles qui savent réfléchir (Qwen 3, DeepSeek R1, Gemma 4…), on voit le raisonnement dans un bloc repliable. Le bouton **Tester** dit si le modèle réfléchit vraiment, et sinon pourquoi (paramètre ignoré par le fournisseur, modèle qui ne réfléchit pas chez lui, avec la liste de ceux qui le font).
+- **Recherche web intégrée** : Tavily si tu as une clé, sinon Wikipédia et DuckDuckGo, rien à installer. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
+- **Elle crée pour toi** : notes, présentations, documents, tableurs et pages HTML, avec un aperçu et un bouton « Modifier avec l'IA ».
+- **Assistant de code** : il lit le dossier, propose ses changements fichier par fichier, et la **prédiction de code** grise la suite pendant que tu tapes.
+- Dans une note, sélectionne un passage et demande à l'IA de le réécrire.
+- Par compte : l'IA est coupée par défaut pour les invités, tu l'actives pour qui tu veux.
 
 ## Captures
 
@@ -167,7 +181,7 @@ Sauvegarder la base = copier ce dossier. Les fichiers qui commencent par un poin
 
 ## In English
 
-**Agent Base Memory** is a self-hosted Markdown knowledge base shared between you and your AI agents. Your notes are plain `.md` files in one folder on your machine, with wikilinks, backlinks, tags and an interactive note graph. A built-in web app (English, French, Spanish, Italian, Russian) adds a visual Markdown editor, a file explorer, a spreadsheet, a document editor, Markdown slides, a PDF reader and editor, a 3D model viewer, a Word (.docx) reader and editor, and Excel/PowerPoint previews. Agents connect through an **MCP server** (OAuth sign-in for Claude, or tokens) or a **REST API**, and every change is signed in a git history. Edits show up live on your other devices, and you can share a note, a file or a folder by link, read-only or editable, protected by the visitor's name and a 4-digit PIN. Login uses a password plus a 6-digit 2FA code. It ships as one small multi-arch Docker image (amd64, arm64) and runs on a NAS, a Raspberry Pi or any Linux server:
+**Agent Base Memory** is a self-hosted Markdown knowledge base shared between you and your AI agents. Your notes are plain `.md` files in one folder on your machine, with wikilinks, backlinks, tags and an interactive note graph. A built-in AI assistant (Ollama or any OpenAI-compatible provider) chats over your notes, shows its reasoning, searches the web and writes notes, slides, documents and spreadsheets for you. A built-in web app (English, French, Spanish, Italian, Russian) adds a visual Markdown editor, a file explorer, a spreadsheet, a document editor, Markdown slides, a PDF reader and editor, a 3D model viewer, a Word (.docx) reader and editor, and Excel/PowerPoint previews. Agents connect through an **MCP server** with 29 tools (OAuth sign-in for Claude, or tokens) or a **REST API**, and every change is signed in a git history. Edits show up live on your other devices, and you can share a note, a file or a folder by link, read-only or editable, protected by the visitor's name and a 4-digit PIN. Login uses a password plus a 6-digit 2FA code. It ships as one small multi-arch Docker image (amd64, arm64) and runs on a NAS, a Raspberry Pi or any Linux server:
 
 ```bash
 docker run -d --name agent-base-memory -p 3000:3000 -v "$PWD/data:/data" ghcr.io/gigi74168/agent-base-memory:latest

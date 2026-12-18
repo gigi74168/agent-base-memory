@@ -2288,7 +2288,7 @@ const SETTINGS = [
   { id: 'partages', group: 'base', owner: true, icon: 'link', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes'), keys: () => 'lien partage' },
   { id: 'comptes', group: 'serveur', owner: true, icon: 'users', title: () => T('Comptes'), desc: () => T('Inviter des personnes, limite d\'espace, accès à l\'IA'), keys: () => 'utilisateurs invitation quota go' },
   { id: 'internet', group: 'serveur', owner: true, icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare'), keys: () => 'cloudflare tunnel domaine' },
-  { id: 'stats', group: 'serveur', owner: true, icon: 'grid', title: () => T('Stats'), desc: () => T('Agents, vitesse de l\'IA (tok/s) et avis 👍 👎'), keys: () => 'statistiques tokens tok/s vitesse avis commentaires' },
+  { id: 'stats', group: 'serveur', owner: true, icon: 'grid', title: () => T('Stats'), desc: () => T('Agents, temps de réponse (ms), vitesse de l\'IA et avis'), keys: () => 'statistiques tokens tok/s vitesse avis commentaires millisecondes ms latence temps de réponse' },
   { id: 'apropos', group: 'aide', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide'), keys: () => 'version mise à jour visite guidée' },
 ];
 async function showSettings(sub = '') {

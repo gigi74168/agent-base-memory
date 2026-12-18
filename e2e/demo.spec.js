@@ -174,8 +174,12 @@ test('vidéo de présentation', async ({ page, request }, info) => {
   await click(page.locator('.settings-nav .settings-link[data-section="agents"]'), { after: 600 });
   await moveTo(page.locator('.mcp-easy pre').first());
   await wait(1500);
+  // 10 bis. Les stats : temps de réponse en millisecondes par agent (v0.14)
+  await click(page.locator('.settings-nav .settings-link[data-section="stats"]'), { after: 900 });
+  const lat = page.locator('[data-latency]');
+  if (await lat.count()) { await moveTo(lat.first()); await wait(1500); }
 
-  // 11. Les thèmes
+  // 11. Les thèmes (dont Paul clair et sombre)
   for (let i = 0; i < 5; i++) await click(page.getByRole('button', { name: 'Changer de thème' }), { after: 850 });
   await wait(500);
 
