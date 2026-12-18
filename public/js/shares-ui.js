@@ -12,7 +12,7 @@ function copy(text, msg = T('Lien copié')) {
 }
 
 // Deux pastilles : lecture seule / lecture et modification
-function modePicker(value, onChange) {
+export function modePicker(value, onChange) {
   const opts = [{ v: 'read', label: T('Lecture seule'), icon: 'eye' }, { v: 'edit', label: T('Lecture et modification'), icon: 'pen' }];
   let cur = value;
   const chips = opts.map((o) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-mode': o.v, onclick: () => { cur = o.v; sync(); onChange?.(cur); } }, ico(o.icon, 'ic-s'), ' ', o.label));

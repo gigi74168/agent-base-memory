@@ -106,6 +106,7 @@ Les présentations (`.slides.md`) sont des notes : un agent les écrit avec `wri
 | `list_notes` | lecture | Liste les notes, filtre par dossier ou tag. |
 | `read_note` | lecture | Contenu Markdown, version, liens sortants et rétroliens. Accepte un chemin ou un nom. |
 | `get_backlinks` | lecture | Qui pointe vers cette note, avec la ligne du lien. |
+| `suggest_links` | lecture | Notes proches pas encore reliées à une note, avec les mots communs et le lien prêt à écrire (`[[Nom]]`). |
 | `get_graph` | lecture | Le graphe des notes, ou le voisinage d'une note (`center`, `depth` 1 à 5). |
 | `list_tags` | lecture | Tous les tags et leur nombre. |
 | `list_folders` | lecture | Tous les dossiers, vides compris (option `under`). |

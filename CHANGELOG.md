@@ -8,6 +8,23 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - **Recherche web agentique** : l'IA a un outil de recherche web qu'elle relance elle-même autant de fois qu'il faut (elle cherche, lit, cherche encore avec d'autres mots-clés, puis répond). Plafond par réponse pour ne pas tourner en rond : « Rapide » 4 tours et 8 recherches, « Normal » (API) 8 tours et 20 recherches, « Poussé » 20 tours et 50 recherches. Une recherche déjà faite n'est jamais refaite, et un modèle qui redemande deux fois la même chose perd l'outil pour cette réponse.
 - **Thème Studio : la recherche web en arbre** : un titre « Recherche sur le web » qui brille, une branche par recherche (ampoule, mots-clés qui brillent tant qu'elle tourne, nombre de résultats), ses **sources** avec les logos empilés qui s'écartent au survol et une liste qui se déplie en douceur, et en bas « Travail en cours » avec les étoiles et un chrono. Fini : « 3 recherches faites », replié. Les discussions gardent quelle source vient de quelle recherche (jusqu'à 60 recherches gardées par réponse).
 
+## [0.16.0] - 2026-12-18
+
+### Ajouté
+- **Partage d'un document précis entre deux comptes** du serveur : menu d'une note ou d'un fichier › **Partager avec un compte…**, on choisit la personne et **lecture seule** ou **lecture et modification**. Toi et les personnes invitées pouvez partager (pas depuis l'espace « Partagé », que tout le monde voit déjà).
+- La personne le retrouve avec le bouton **Avec moi** (à côté de Ma base / Partagé) et l'ouvre tel quel, sans copie : les modifications arrivent en direct des deux côtés, la deuxième personne qui écrit en même temps est prévenue au lieu d'écraser, et l'historique garde son nom (« lea (partage) »). Elle ne voit rien d'autre de ta base.
+- Le partage suit le document s'il est renommé ou déplacé ; supprimé, il apparaît « supprimé » ; il disparaît si l'un des deux comptes est supprimé.
+- **Réglages › Entre comptes** : ce que tu partages (changer le droit, ne plus partager) et ce qu'on te partage (ouvrir, enlever de ta liste).
+- **Agents IA** : 3 outils MCP, `list_shared_with_me`, `read_shared` et `write_shared` (32 outils en tout). Un agent ne voit que les documents partagés avec son compte et n'écrit que si le partage le permet (et si son jeton n'est pas en lecture seule).
+- API : `/api/v1/grants` (voir [docs/partage.md](docs/partage.md)).
+
+## [0.15.0] - 2026-12-18
+
+### Ajouté
+- **Résumé IA d'une note et liens proposés** (panneau de droite, bouton « Résumer et proposer des liens ») : l'IA du chatbot résume la note en 2 à 4 phrases, en direct, puis propose jusqu'à 5 notes proches qui ne sont pas encore reliées, chacune avec une phrase qui dit pourquoi. « Relier » ajoute le lien dans une section « Voir aussi » de la note, « Ajouter en haut de la note » met le résumé en citation sous le titre. Marche en lecture, dans l'éditeur visuel et en Markdown brut, sur ordinateur et téléphone.
+- Les notes proposées sont d'abord trouvées sans IA (mots les plus fréquents de la note, cherchés dans la base) ; l'IA choisit seulement parmi elles, elle ne peut pas inventer une note.
+- **Outil MCP `suggest_links`** (33 outils en tout avec ceux de la 0.16.0) et route `GET /api/v1/notes/{chemin}/related` : les notes proches pas encore reliées, avec les mots communs et le lien prêt à écrire (`[[Nom]]`). Route `POST /api/v1/ai/summary` pour l'appli.
+
 ## [0.14.0] - 2026-12-18
 
 ### Ajouté

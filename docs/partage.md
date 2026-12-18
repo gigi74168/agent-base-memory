@@ -65,3 +65,23 @@ Le lien ressemble à `https://memoire.ton-domaine.fr/s/Xy12…`.
 | `DELETE` | `/api/v1/shares/:id` | Supprimer un lien |
 
 Ces adresses demandent ta session dans l'appli (pas un jeton d'agent). Les adresses `/api/share/:id/…` servent la page du lien et ne marchent qu'avec le cookie obtenu par le nom et le code PIN.
+
+## Partage entre deux comptes du serveur (0.16)
+
+Pour une personne qui a déjà un compte sur ton serveur, pas besoin de lien ni de code : menu d'une note ou d'un fichier › **Partager avec un compte…** (voir [comptes.md](comptes.md)). Elle l'ouvre avec le bouton **Avec moi**, à l'adresse `/g/<id>`, connectée avec son propre compte.
+
+- Le partage porte sur **un seul document**, en lecture ou en modification. Le serveur vérifie à chaque demande que le document est bien partagé avec ce compte ; le reste de la base reste invisible.
+- Retirer le partage, changer le droit ou supprimer un des deux comptes coupe l'accès tout de suite (le direct se coupe aussi).
+- Les partages sont gardés dans `.agent-base-memory/grants.json`.
+
+| Méthode | Adresse | Rôle |
+|---|---|---|
+| `GET` | `/api/v1/grants/people` | Les autres comptes du serveur, à qui partager |
+| `GET` | `/api/v1/grants` | `{ out, in }` : ce que tu partages, ce qu'on te partage (`?path=` : les partages d'un document) |
+| `POST` | `/api/v1/grants` | Partager : `{ "path": "projets/Recette.md", "to": "lea", "mode": "edit" }` (repartager avec la même personne change seulement le droit) |
+| `PATCH` | `/api/v1/grants/:id` | Changer `mode` (seulement la personne qui partage) |
+| `DELETE` | `/api/v1/grants/:id` | Ne plus partager (ou, pour celle qui reçoit, l'enlever de sa liste) |
+| `GET` | `/api/v1/grants/:id/info`, `/items`, `/note`, `/text`, `/raw`, `/events` | Ouvrir le document partagé avec toi (mêmes réponses que `/api/share/:id/…`) |
+| `PUT` | `/api/v1/grants/:id/note`, `/text` | Le modifier, avec `expected_version` (si le partage le permet) |
+
+Ces adresses marchent avec la session de l'appli et avec un jeton d'agent du compte (`read` pour lire, `write` pour modifier).
