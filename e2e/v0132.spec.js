@@ -27,7 +27,7 @@ test.afterAll(async () => { await new Promise((r) => fake.close(r)); });
 
 test('chat : barre de réponse, aperçu des diapos et du tableur, modifier avec l’IA, stats IA', async ({ page, request }, ti) => {
   const dir = `doc-${ti.project.name}-${Date.now()}`;
-  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'llama3', chatEnabled: true, webOff: true } });
+  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'llama3', chatModel: 'llama3', chatEnabled: true } });
   await page.goto('/chat/new');
   await page.locator('.chat-input').fill(`Fais un cours et un budget dans ${dir}`);
   await page.locator('.chat-send').click();
@@ -99,7 +99,7 @@ test('chat : barre de réponse, aperçu des diapos et du tableur, modifier avec 
 });
 
 test('réglages : groupes et recherche', async ({ page }) => {
-  await page.goto('/settings/apparence');
+  await page.goto('/settings');
   const nav = page.locator('.settings-nav');
   await expect(nav.locator('[data-settings-group]')).toHaveCount(5);
   await expect(nav.locator('.settings-link')).toHaveCount(12);
