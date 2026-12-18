@@ -3,6 +3,7 @@
 import { T } from './i18n.js';
 import { api } from './api.js';
 import { h, ico, toast } from './ui.js';
+import { avatarEl } from './avatar.js';
 
 export function fmtSize(n) {
   if (n == null) return '';
@@ -129,11 +130,10 @@ export function membersPanel({ modal }) {
     return { el, draw };
   })();
 
-  const hueOf = (n) => [...n].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 11);
   function row(m) {
     return h('tr', { class: 'member-row', 'data-member': m.username },
       h('td', { class: 'dt-name' }, h('span', { class: 'dt-who' },
-        h('span', { class: 'dt-avatar', style: { '--h': hueOf(m.username) }, text: m.username.slice(0, 2).toUpperCase() }),
+        avatarEl({ name: m.username, avatar: m.avatar || null, size: 30, cls: 'dt-avatar' }),
         h('span', { class: 'meta' }, h('b', { text: m.username }),
           h('small', { text: m.active
             ? (m.lastLoginAt ? T('vu le {date}', { date: fmt(m.lastLoginAt) }) : T('compte actif'))

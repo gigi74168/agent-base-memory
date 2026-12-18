@@ -15,6 +15,8 @@ import { otpField } from './otp.js';
 import { dropzone, fileChip } from './dropzone.js';
 import { sankeyCard, tokensCard } from './stats-ui.js';
 import { loader, loaderNames } from './ai-thinking.js';
+import { avatarEl } from './avatar.js';
+import { profileSection } from './profile-ui.js';
 
 // ---------- petits outils ----------
 import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
@@ -129,7 +131,7 @@ async function boot() {
   await startApp();
 }
 function onboardingCtx(extra) {
-  return { THEMES, setTheme, themeGrid, startApp, startTour: () => startTour({ force: true }), ...extra };
+  return { THEMES, setTheme, themeGrid, startApp, startTour: () => startTour({ force: true, me: state.me }), ...extra };
 }
 function renderFatal() {
   $('#root').replaceChildren(h('div', { class: 'auth-screen' }, h('div', { class: 'auth-card' },
@@ -243,6 +245,11 @@ function inviteTwofa(token, setup) {
 
 // ---------- plusieurs comptes ----------
 const isOwner = () => state.me?.role !== 'member';
+// l'avatar du compte connecté ; refreshMyAvatar() le remet à jour partout après un changement
+const myAvatar = (size) => avatarEl({ name: state.me?.user || '', avatar: state.me?.avatar || null, size });
+export function refreshMyAvatar() {
+  document.querySelectorAll('[data-me-avatar]').forEach((b) => b.querySelector('.avatar')?.replaceWith(myAvatar(Number(b.dataset.meAvatar) || 26)));
+}
 // le partage par lien ne concerne que la base du propriétaire
 const canShare = () => isOwner() && state.me?.base !== 'shared';
 // Choix de la base : la sienne ou l'espace « Partagé » (cookie lu par le serveur, puis on recharge tout).
@@ -287,10 +294,11 @@ async function startApp() {
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
     iconBtn('compass', T('Vue graphe (Ctrl+G)'), () => go('/graph'), { 'data-nav': 'graph', 'data-tour': 'graph' }),
     iconBtn('plus', T('Nouveau… (Ctrl+N : note)'), (e) => newMenu(e.currentTarget)),
-    iconBtn('sparkles', T('Assistant IA (Ctrl+J)'), () => assistant(), { 'data-ai': '', 'data-nav': 'chat' }),
+    iconBtn('sparkles', T('Assistant IA (Ctrl+J)'), () => assistant(), { 'data-ai': '', 'data-nav': 'chat', 'data-tour': 'ai' }),
     h('div', { class: 'spacer' }),
     iconBtn('trash', T('Corbeille'), () => go('/trash'), { 'data-nav': 'trash' }),
     iconBtn('palette', T('Changer de thème'), () => cycleTheme()),
+    h('button', { class: 'icon-btn ribbon-avatar', type: 'button', title: T('Mon profil'), 'aria-label': T('Mon profil'), 'data-tour': 'profile', 'data-me-avatar': '', onclick: () => go('/settings/profil') }, myAvatar(26)),
     iconBtn('gears', T('Réglages'), () => go('/settings'), { 'data-nav': 'settings', 'data-tour': 'settings' }));
   // Téléphone : l'accueil est toujours à un toucher ; les réglages sont en haut à droite de l'accueil et dans le tiroir des fichiers.
   const nav = h('nav', { class: 'bottom-nav', 'aria-label': T('Navigation') },
@@ -608,6 +616,7 @@ function showHome() {
       ...['document', 'sheet', 'slides', 'board', 'code'].map((k) => h('button', { class: 'btn', onclick: () => newFileModal(k) }, ico(KINDS[k].icon, 'ic-s'), KINDS[k].label)),
       h('button', { class: 'btn ghost', onclick: () => importFiles() }, ico('upload', 'ic-s'), T('Importer'))));
   setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Accueil') })),
+    h('button', { class: 'icon-btn only-mobile home-avatar', type: 'button', title: T('Mon profil'), 'aria-label': T('Mon profil'), 'data-me-avatar': '28', onclick: () => go('/settings/profil') }, myAvatar(28)),
     iconBtn('gears', T('Réglages'), () => go('/settings'), { class: 'icon-btn only-mobile', 'data-nav': 'settings' })), h('div', { class: 'view' }, body));
 }
 
@@ -2186,6 +2195,7 @@ function themeGrid() {
 // Réglages rangés en rubriques : menu à gauche sur ordinateur, liste façon téléphone sur mobile.
 const SETTINGS = [
   { id: 'apparence', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème et langue') },
+  { id: 'profil', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar : une tête animée ou ta photo') },
   { id: 'editeur', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes') },
   { id: 'memoire', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base') },
   { id: 'internet', owner: true, icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare') },
@@ -2235,6 +2245,7 @@ function settingsSection(id) {
     sync();
     return h('div', { class: 'field' }, h('label', { text: label }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': label }, chips));
   };
+  if (id === 'profil') return profileSection({ me: state.me, onSaved: (avatar) => { state.me.avatar = avatar; refreshMyAvatar(); } });
   if (id === 'apparence') return [h('h2', { text: T('Thème') }), themeGrid(), h('h2', { text: T('Icône de réflexion de l\'IA') }), thinkIconPicker(), h('h2', { text: T('Langue') }), langPicker()];
   if (id === 'editeur') return [
     choice(T('Quand j\'ouvre une note'), 'abm-mode', 'read', [{ value: 'read', label: T('Lecture') }, { value: 'edit', label: T('Modification') }]),
@@ -2364,7 +2375,7 @@ function settingsSection(id) {
     h('h2', { text: T('Version') }), versionBox(),
     h('h2', { text: T('Aide') }),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-      h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
+      h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true, me: state.me }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
       h('a', { class: 'btn', href: 'https://github.com/gigi74168/agent-base-memory#readme', target: '_blank', rel: 'noopener' }, ico('books'), T('Documentation'))),
     h('h2', { text: T('À propos') }),
     note(T('Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.')),
