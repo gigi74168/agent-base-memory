@@ -128,6 +128,7 @@ export function chatAiPanel({ onOpen } = {}) {
   const modelList = h('datalist', { id: 'chat-models' });
   const result = h('p', { class: 'render-line code-ai-result', 'aria-live': 'polite' });
   const webOn = h('input', { type: 'checkbox', id: 'chat-web-on' });
+  const thinkOn = h('input', { type: 'checkbox', id: 'chat-think-on', 'data-chat-think': '' });
   const webIn = h('input', { class: 'input', id: 'chat-web-url', type: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: T('Vide : moteur intégré') });
   const webResult = h('p', { class: 'render-line web-result', 'aria-live': 'polite' });
   // clé Tavily (facultative) : gardée sur le serveur, jamais renvoyée au navigateur
@@ -163,15 +164,18 @@ export function chatAiPanel({ onOpen } = {}) {
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw Object.assign(new Error(j.message || `HTTP ${res.status}`), { detail: j.detail }); }
       let text = '';
       let model = '';
+      let thought = '';
       for (const line of (await res.text()).split('\n')) {
         if (!line.trim()) continue;
         const o = JSON.parse(line);
         if (o.type === 'delta') text += o.text;
+        if (o.type === 'think') thought += o.text;
         if (o.type === 'meta') model = o.model;
         if (o.type === 'error') throw Object.assign(new Error(o.message), { detail: o.detail });
       }
       result.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
-        h('span', { text: T('{model} a répondu en {ms} ms : « {text} »', { model, ms: Date.now() - t0, text: text.replace(/\s+/g, ' ').trim().slice(0, 60) || '…' }) }));
+        h('span', { text: T('{model} a répondu en {ms} ms : « {text} »', { model, ms: Date.now() - t0, text: text.replace(/\s+/g, ' ').trim().slice(0, 60) || '…' }) }),
+        st?.chatThink !== false ? h('span', { class: `badge ${thought ? 'ok' : ''}`, 'data-think-result': thought ? 'yes' : 'no', style: { marginLeft: '6px' }, text: thought ? T('réflexion reçue') : T('pas de réflexion') }) : null);
     } catch (ex) {
       result.replaceChildren(h('span', { class: 'badge err', text: T('erreur') }), ' ', h('span', { text: T(ex.message) + (ex.detail ? ` (${ex.detail})` : '') }));
     } finally { b.disabled = false; }
@@ -191,6 +195,7 @@ export function chatAiPanel({ onOpen } = {}) {
     modelIn.value = st.chatModel || '';
     webIn.value = st.webUrl || '';
     webOn.checked = !st.webOff;
+    thinkOn.checked = st.chatThink !== false;
     tavIn.value = '';
     tavIn.placeholder = st.hasWebKey ? T('Clé enregistrée (laisse vide pour la garder)') : T('Facultatif : tvly-…');
     const clearTav = h('button', { class: 'btn ghost small', type: 'button', hidden: !st.hasWebKey, onclick: async () => {
@@ -211,6 +216,8 @@ export function chatAiPanel({ onOpen } = {}) {
       line,
       h('label', { class: 'remember-row', for: 'chat-on' }, onSwitch, h('span', { text: T('Activer le chatbot et l\'assistant de code') })),
       h('div', { class: 'field' }, h('label', { for: 'chat-model', text: T('Modèle du chatbot') }), modelIn, modelList, loadModels),
+      h('label', { class: 'remember-row', for: 'chat-think-on' }, thinkOn, h('span', { text: T('Mode réflexion (think) pour les modèles qui savent réfléchir avant de répondre') })),
+      h('small', { class: 'hint', text: T('Gemma 4, Qwen 3, DeepSeek R1… : la réflexion s\'affiche en direct dans le chat. Plus lent, mais réponses plus justes. Sans effet sur les autres modèles.') }),
       h('label', { class: 'remember-row', for: 'chat-web-on' }, webOn, h('span', { text: T('Bouton « Web » dans le chat (recherche sur internet)') })),
       h('div', { class: 'field' }, h('label', { for: 'chat-web-url', text: T('SearXNG (facultatif)') }), webIn,
         h('small', { class: 'hint', text: T('Vide : moteur intégré à l\'appli (Tavily + Wikipédia, DuckDuckGo en secours), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.') })),
@@ -223,7 +230,7 @@ export function chatAiPanel({ onOpen } = {}) {
       e.preventDefault();
       save.disabled = true;
       try {
-        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), webUrl: webIn.value.trim(), webOff: !webOn.checked, ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
+        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), chatThink: thinkOn.checked, webUrl: webIn.value.trim(), webOff: !webOn.checked, ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
         draw();
         toast(st.chatEnabled && !st.chatReady ? T('Enregistré : choisis d\'abord un fournisseur et un modèle dans « Prédiction de code »') : T('Réglage enregistré'));
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }

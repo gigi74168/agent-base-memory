@@ -1484,4 +1484,9 @@ export default {
   "Tokens": "Tokens",
   "Les modèles apparaissent ici dès la première réponse de l'IA.": "Los modelos aparecen aquí tras la primera respuesta de la IA.",
   "Pas encore de commentaire. Un 👎 sous une réponse permet d'en laisser un.": "Aún no hay comentarios. Un 👎 bajo una respuesta permite dejar uno.",
+  "Réflexion du modèle": "Razonamiento del modelo",
+  "Mode réflexion (think) pour les modèles qui savent réfléchir avant de répondre": "Modo razonamiento (think) para los modelos que saben pensar antes de responder",
+  "Gemma 4, Qwen 3, DeepSeek R1… : la réflexion s'affiche en direct dans le chat. Plus lent, mais réponses plus justes. Sans effet sur les autres modèles.": "Gemma 4, Qwen 3, DeepSeek R1…: el razonamiento se ve en directo en el chat. Más lento, pero respuestas más acertadas. Sin efecto en los demás modelos.",
+  "réflexion reçue": "razonamiento recibido",
+  "pas de réflexion": "sin razonamiento",
 };

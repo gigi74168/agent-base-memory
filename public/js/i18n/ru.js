@@ -1484,4 +1484,9 @@ export default {
   "Tokens": "Токены",
   "Les modèles apparaissent ici dès la première réponse de l'IA.": "Модели появятся здесь после первого ответа ИИ.",
   "Pas encore de commentaire. Un 👎 sous une réponse permet d'en laisser un.": "Комментариев пока нет. 👎 под ответом позволяет оставить комментарий.",
+  "Réflexion du modèle": "Рассуждение модели",
+  "Mode réflexion (think) pour les modèles qui savent réfléchir avant de répondre": "Режим рассуждения (think) для моделей, которые умеют думать перед ответом",
+  "Gemma 4, Qwen 3, DeepSeek R1… : la réflexion s'affiche en direct dans le chat. Plus lent, mais réponses plus justes. Sans effet sur les autres modèles.": "Gemma 4, Qwen 3, DeepSeek R1…: рассуждение видно в чате в реальном времени. Медленнее, но ответы точнее. На другие модели не влияет.",
+  "réflexion reçue": "рассуждение получено",
+  "pas de réflexion": "без рассуждения",
 };

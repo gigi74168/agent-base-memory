@@ -2,6 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.13.4] - 2026-12-18
+
+### Ajouté
+- **Mode réflexion (think)** pour les modèles qui savent réfléchir avant de répondre (Gemma 4, Qwen 3, DeepSeek R1…), activé par défaut : Réglages › IA et chatbot › « Mode réflexion ». La réflexion du modèle s'affiche en direct dans le chat (étape « Réflexion du modèle ») et reste lisible sous la réponse.
+- Marche avec Ollama (`think`), ElephantPool et les passerelles compatibles OpenAI (`reasoning_effort`, `think`, `enable_thinking`), OpenRouter (`reasoning`). Un modèle ou fournisseur qui refuse est relancé sans, sans erreur.
+- Réglages › IA › Tester dit si la réflexion arrive (« réflexion reçue » / « pas de réflexion »).
+- La réflexion écrite dans le texte (`<think>…</think>`, `<|channel>thought…<channel|>` de Gemma 4) ne se mélange plus à la réponse, même coupée entre deux morceaux.
+
 ## [0.13.3] - 2026-12-18
 
 ### Corrigé
