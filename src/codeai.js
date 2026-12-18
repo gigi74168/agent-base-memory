@@ -311,7 +311,7 @@ export class CodeAI {
   // Discussion (chatbot et assistant de code) : renvoie le texte morceau par morceau (onDelta).
   // messages : [{ role: 'system'|'user'|'assistant', content }]
   // onThink(texte) : la réflexion du modèle, en direct (think: false pour un petit appel sans réflexion).
-  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true } = {}) {
+  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false } = {}) {
     const s = this.chatSettings();
     // modèles Ollama qui ont refusé « think » : on ne le redemande plus
     this.noThink ||= new Set();
@@ -322,8 +322,15 @@ export class CodeAI {
     const max = Math.min(8192, maxTokens || s.chatMaxTokens || 2048);
     const url = ollama ? `${base}/api/chat` : `${base}/chat/completions`;
     const thinkKey = `${base}|${s.model}`;
-    if (this.noThink.has(thinkKey)) askThink = false;
+    // « Tester » redemande la réflexion même si le modèle l'a refusée avant
+    if (retryThink) this.noThink.delete(thinkKey);
+    const cached = askThink && this.noThink.has(thinkKey);
+    if (cached) askThink = false;
     const thinkExtra = askThink ? (ollama ? { think: true } : THINK_PARAMS[s.provider] || {}) : {};
+    // ce qui s'est passé pour la réflexion, pour expliquer « pas de réflexion »
+    const thinkInfo = { on: think && this.settings.chatThink !== false, asked: Object.keys(thinkExtra).length > 0, cached, params: Object.keys(thinkExtra), refused: null, got: false, fields: [] };
+    const seen = new Set();
+    const note = (o) => { if (o && typeof o === 'object') for (const k of Object.keys(o)) if (seen.size < 12) seen.add(k); };
     const body = ollama
       ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max }, ...thinkExtra }
       : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
@@ -353,6 +360,9 @@ export class CodeAI {
         const raw = await res.text().catch(() => '');
         if (!ollama || /think/i.test(raw)) {
           this.noThink.add(thinkKey);
+          let why = raw;
+          try { const j = JSON.parse(raw); why = j?.error?.message || j?.error || j?.message || raw; } catch { /* texte */ }
+          thinkInfo.refused = { status: res.status, detail: String(why).replace(/\s+/g, ' ').slice(0, 160) };
           for (const k of Object.keys(thinkExtra)) delete body[k];
           try {
             res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
@@ -376,6 +386,7 @@ export class CodeAI {
       if (/application\/json/i.test(type) && !ollama) {
         const json = await res.json();
         const msg = json.choices?.[0]?.message || {};
+        note(msg);
         const why = msg.reasoning_content || msg.reasoning;
         if (typeof why === 'string' && why) { thought += why; onThink(why); }
         text = msg.content ?? '';
@@ -420,6 +431,7 @@ export class CodeAI {
           if (ollama) {
             let j; try { j = JSON.parse(t); } catch { return; }
             if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error).slice(0, 300) });
+            note(j.message);
             if (j.message?.thinking) think1(j.message.thinking);
             push(j.message?.content || '');
             if (j.done) { use.out = Number(j.eval_count) || 0; use.in = Number(j.prompt_eval_count) || 0; use.genNs = Number(j.eval_duration) || 0; }
@@ -432,6 +444,7 @@ export class CodeAI {
           if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error.message || j.error).slice(0, 300) });
           if (j.usage) { use.out = Number(j.usage.completion_tokens) || use.out; use.in = Number(j.usage.prompt_tokens) || use.in; }
           const d = j.choices?.[0]?.delta || j.choices?.[0]?.message || {};
+          note(d);
           const why = d.reasoning_content ?? d.reasoning;
           if (typeof why === 'string' && why) think1(why);
           push(d.content || '');
@@ -456,7 +469,9 @@ export class CodeAI {
       const ms = Date.now() - t0;
       const usage = usageOf(use, { text, ms, end: Date.now() });
       this.noteUsage({ kind: 'chat', provider: s.provider, model: s.model, ...usage });
-      return { text, thought, ms, model: s.model, provider: s.provider, usage };
+      thinkInfo.got = !!thought;
+      thinkInfo.fields = [...seen];
+      return { text, thought, ms, model: s.model, provider: s.provider, usage, thinkInfo };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);

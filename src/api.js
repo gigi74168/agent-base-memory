@@ -353,7 +353,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         const total = { out: 0, genMs: 0, ms: 0, estimated: false };
         for (let round = 0; ; round++) {
           text = '';
-          out = await codeAI.chat(msgs, { signal: ctrl.signal, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          out = await codeAI.chat(msgs, { signal: ctrl.signal, retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           if (round >= eff.reads + eff.searches) break;
           const ask = webOk && searches < eff.searches && left > 0 ? searchRequest(text, Math.min(eff.lines, left)) : null;
@@ -378,7 +378,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         }
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
         const usage = { tokens: total.out, ms: total.ms, genMs: total.genMs, tps: total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
-        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: usedWeb(text, web) });
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: usedWeb(text, web), think: out.thinkInfo });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }

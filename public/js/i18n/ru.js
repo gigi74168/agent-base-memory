@@ -1489,4 +1489,8 @@ export default {
   "Gemma 4, Qwen 3, DeepSeek R1… : la réflexion s'affiche en direct dans le chat. Plus lent, mais réponses plus justes. Sans effet sur les autres modèles.": "Gemma 4, Qwen 3, DeepSeek R1…: рассуждение видно в чате в реальном времени. Медленнее, но ответы точнее. На другие модели не влияет.",
   "réflexion reçue": "рассуждение получено",
   "pas de réflexion": "без рассуждения",
+  "Le fournisseur a refusé le mode réflexion (erreur {status}), la réponse est venue sans : {detail}": "Провайдер отклонил режим рассуждения (ошибка {status}), ответ пришёл без него: {detail}",
+  "Mode réflexion pas demandé pour ce modèle.": "Режим рассуждения для этой модели не запрашивался.",
+  "Mode réflexion demandé, mais le fournisseur n'a rien renvoyé : il ignore l'option pour ce modèle (ou le modèle ne réfléchit pas).": "Режим рассуждения запрошен, но провайдер ничего не вернул: он игнорирует эту опцию для модели (или модель не рассуждает).",
+  "Envoyé : {sent} · champs reçus : {got}": "Отправлено: {sent} · получены поля: {got}",
 };
