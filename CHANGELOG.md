@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.13.5] - 2026-12-18
+
+### Ajouté
+- Réglages › IA › **Tester** dit pourquoi il n'y a pas de réflexion : le fournisseur a refusé l'option (avec son message d'erreur), ou il l'a acceptée mais n'a rien renvoyé (il l'ignore pour ce modèle). Il affiche aussi les options envoyées et les champs reçus.
+- « Tester » redemande toujours la réflexion, même pour un modèle qui l'avait refusée avant (on ne garde plus le refus jusqu'au redémarrage pour le test).
+
 ## [0.13.4] - 2026-12-18
 
 ### Ajouté

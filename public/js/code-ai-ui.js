@@ -160,25 +160,41 @@ export function chatAiPanel({ onOpen } = {}) {
     result.replaceChildren(h('span', { text: T('Test en cours…') }));
     const t0 = Date.now();
     try {
-      const res = await fetch('/api/v1/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-ABM': '1' }, body: JSON.stringify({ mode: 'code', context: { path: 'test.txt', content: '' }, messages: [{ role: 'user', content: 'Reply with just: OK' }] }) });
+      const res = await fetch('/api/v1/ai/chat', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-ABM': '1' }, body: JSON.stringify({ mode: 'code', retryThink: true, context: { path: 'test.txt', content: '' }, messages: [{ role: 'user', content: 'Reply with just: OK' }] }) });
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw Object.assign(new Error(j.message || `HTTP ${res.status}`), { detail: j.detail }); }
       let text = '';
       let model = '';
       let thought = '';
+      let info = null;
       for (const line of (await res.text()).split('\n')) {
         if (!line.trim()) continue;
         const o = JSON.parse(line);
         if (o.type === 'delta') text += o.text;
         if (o.type === 'think') thought += o.text;
         if (o.type === 'meta') model = o.model;
+        if (o.type === 'done') info = o.think || null;
         if (o.type === 'error') throw Object.assign(new Error(o.message), { detail: o.detail });
       }
       result.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
         h('span', { text: T('{model} a répondu en {ms} ms : « {text} »', { model, ms: Date.now() - t0, text: text.replace(/\s+/g, ' ').trim().slice(0, 60) || '…' }) }),
-        st?.chatThink !== false ? h('span', { class: `badge ${thought ? 'ok' : ''}`, 'data-think-result': thought ? 'yes' : 'no', style: { marginLeft: '6px' }, text: thought ? T('réflexion reçue') : T('pas de réflexion') }) : null);
+        st?.chatThink !== false ? h('span', { class: `badge ${thought ? 'ok' : ''}`, 'data-think-result': thought ? 'yes' : 'no', style: { marginLeft: '6px' }, text: thought ? T('réflexion reçue') : T('pas de réflexion') }) : null,
+        st?.chatThink !== false && !thought ? thinkWhy(info) : null);
     } catch (ex) {
       result.replaceChildren(h('span', { class: 'badge err', text: T('erreur') }), ' ', h('span', { text: T(ex.message) + (ex.detail ? ` (${ex.detail})` : '') }));
     } finally { b.disabled = false; }
+  }
+  // pourquoi le modèle n'a pas renvoyé de réflexion
+  function thinkWhy(info) {
+    if (!info) return null;
+    const sent = info.params?.length ? info.params.join(', ') : '–';
+    const got = info.fields?.length ? info.fields.join(', ') : '–';
+    let why;
+    if (info.refused) why = T('Le fournisseur a refusé le mode réflexion (erreur {status}), la réponse est venue sans : {detail}', { status: info.refused.status, detail: info.refused.detail || '…' });
+    else if (!info.asked) why = T('Mode réflexion pas demandé pour ce modèle.');
+    else why = T('Mode réflexion demandé, mais le fournisseur n\'a rien renvoyé : il ignore l\'option pour ce modèle (ou le modèle ne réfléchit pas).');
+    return h('div', { class: 'think-why', 'data-think-why': info.refused ? 'refused' : info.asked ? 'ignored' : 'off', style: { marginTop: '6px', fontSize: '12.5px', color: 'var(--muted)' } },
+      h('div', { text: why }),
+      h('div', { style: { fontFamily: 'var(--mono, monospace)', fontSize: '11.5px', marginTop: '2px' }, text: T('Envoyé : {sent} · champs reçus : {got}', { sent, got }) }));
   }
   const testBtn = () => h('button', { class: 'btn', type: 'button', 'data-test': 'chat-ai', onclick: (e) => test(e.currentTarget) }, ico('bolt'), T('Tester'));
   const openBtn = () => h('button', { class: 'btn ghost', type: 'button', onclick: () => onOpen?.() }, ico('sparkles', 'ic-s'), T('Ouvrir l\'assistant'));
