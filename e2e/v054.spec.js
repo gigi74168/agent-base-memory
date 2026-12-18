@@ -47,13 +47,13 @@ test('graphe au doigt : un toucher montre la note, « Ouvrir » l’ouvre', asyn
 test('graphe : le curseur « Écartement » est gardé', async ({ page }) => {
   await page.goto('/graph');
   await expect(page.locator('#graph canvas').first()).toBeVisible();
-  if (await page.locator('.graph-tools').isHidden()) await page.getByRole('button', { name: 'Filtres' }).click();
+  if (await page.locator('.graph-tools').isHidden()) await page.getByRole('button', { name: 'Filtres' }).last().click(); // téléphone : celui de la barre du bas
   const range = page.getByLabel('Écartement des notes');
   await range.fill('1.5');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('abm-g-spread'))).toBe('1.5');
   await page.reload();
   await expect(page.locator('#graph canvas').first()).toBeVisible();
-  if (await page.locator('.graph-tools').isHidden()) await page.getByRole('button', { name: 'Filtres' }).click();
+  if (await page.locator('.graph-tools').isHidden()) await page.getByRole('button', { name: 'Filtres' }).last().click(); // téléphone : celui de la barre du bas
   await expect(page.getByLabel('Écartement des notes')).toHaveValue('1.5');
   await page.evaluate(() => localStorage.removeItem('abm-g-spread'));
 });
