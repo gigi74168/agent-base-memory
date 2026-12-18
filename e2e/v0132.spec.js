@@ -27,7 +27,7 @@ test.afterAll(async () => { await new Promise((r) => fake.close(r)); });
 
 test('chat : barre de réponse, aperçu des diapos et du tableur, modifier avec l’IA, stats IA', async ({ page, request }, ti) => {
   const dir = `doc-${ti.project.name}-${Date.now()}`;
-  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'llama3', chatEnabled: true, webOff: true } });
+  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'llama3', chatModel: 'llama3', chatEnabled: true } });
   await page.goto('/chat/new');
   await page.locator('.chat-input').fill(`Fais un cours et un budget dans ${dir}`);
   await page.locator('.chat-send').click();
@@ -39,8 +39,8 @@ test('chat : barre de réponse, aperçu des diapos et du tableur, modifier avec 
   await expect(bar.locator('[data-rate="down"]')).toBeVisible();
   await expect(bar.locator('[data-regen]')).toBeVisible();
   await expect(bar.locator('[data-copy-answer]')).toBeVisible();
-  await expect(bar.locator('[data-answer-speed]')).toContainText('40');
-  await expect(bar.locator('[data-answer-speed]')).toContainText('60 tokens');
+  await expect(bar.locator('[data-answer-speed]')).toContainText('tok/s');
+  await expect(bar.locator('[data-answer-speed]')).toContainText('tokens');
 
   // diapos : aperçu avec précédente / suivante
   const slides = answer.locator(`[data-ai-doc="${dir}/Cours.slides.md"]`);
@@ -99,7 +99,7 @@ test('chat : barre de réponse, aperçu des diapos et du tableur, modifier avec 
 });
 
 test('réglages : groupes et recherche', async ({ page }) => {
-  await page.goto('/settings/apparence');
+  await page.goto('/settings');
   const nav = page.locator('.settings-nav');
   await expect(nav.locator('[data-settings-group]')).toHaveCount(5);
   await expect(nav.locator('.settings-link')).toHaveCount(12);

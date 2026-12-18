@@ -28,6 +28,9 @@ export function usageOf(use = {}, { text = '', ms = 0, end = Date.now(), start =
   const estimated = !out;
   if (!out) out = estimateTokens(text);
   let genMs = use.genNs ? use.genNs / 1e6 : use.first ? end - use.first : ms;
+  // Réponse arrivée d'un bloc (passerelle qui met le flux en tampon, ou pas de flux du tout) :
+  // le temps entre le 1er et le dernier morceau ne veut rien dire, on prend la durée totale.
+  if (!use.genNs && use.first && ms > 0 && genMs < ms * 0.1) genMs = ms;
   if (!(genMs > 0)) genMs = ms;
   genMs = Math.max(1, Math.round(genMs));
   const tps = out ? Math.round((out / genMs) * 10000) / 10 : 0;

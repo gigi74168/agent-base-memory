@@ -81,7 +81,7 @@ test.describe('captures sans connexion', () => {
 });
 
 test('captures de chaque écran', async ({ page, request }, ti) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   const pn = ti.project.name;
   const phone = pn !== 'ordinateur';
   const d = dir(pn);

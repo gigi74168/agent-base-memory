@@ -12,7 +12,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.CI ? [['list'], ['./e2e/errors-reporter.mjs'], ['html', { open: 'never' }]] : 'list',
   globalSetup: './e2e/global-setup.js',
   use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure', locale: 'fr-FR', timezoneId: 'Europe/Paris' },
   webServer: {

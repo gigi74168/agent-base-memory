@@ -22,6 +22,10 @@ test('usageOf : tokens donnés par le fournisseur, ou estimés depuis le texte',
   const first = usageOf({ out: 30, first: 1000 }, { ms: 5000, end: 1600 });
   assert.equal(first.genMs, 600);
   assert.equal(first.tps, 50);
+  // tout le texte arrivé d'un bloc (599 tokens en 5 ms sur 21,4 s) : on prend la durée totale
+  const block = usageOf({ out: 599, first: 21395 }, { ms: 21400, end: 21400 });
+  assert.equal(block.genMs, 21400);
+  assert.equal(block.tps, 28);
   assert.equal(usageOf({}, { text: '', ms: 0 }).tps, 0);
 });
 

@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.13.3] - 2026-12-18
+
+### Corrigé
+- **Vitesse délirante sous les réponses** (« 119 800 tok/s ») quand le fournisseur ou sa passerelle envoie toute la réponse d'un bloc au lieu de mot par mot : la vitesse se calcule alors sur la durée totale (≈ 28 tok/s pour 599 tokens en 21,4 s).
+- **Mon profil** : le bouton Enregistrer de l'avatar restait actif après l'enregistrement.
+
 ## [0.13.2] - 2026-12-18
 
 ### Ajouté
