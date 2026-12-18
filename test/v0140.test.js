@@ -153,3 +153,31 @@ test('API : chaque requête est chronométrée et /stats/latency répond', async
     assert.ok(r.json.recent.some((x) => x.action === 'GET notes' && typeof x.ms === 'number'));
   } finally { await app.close(); }
 });
+
+test('v0.14 MCP : dossiers, fichiers, historique et infos', async () => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const s = await startServer();
+  try {
+    const { token } = (await s.req('POST', '/api/v1/tokens', { body: { name: 'claude', scope: 'write' } })).json;
+    const c = new Client({ name: 't', version: '1' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(`${s.base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+    const call = async (name, args = {}) => { const r = await c.callTool({ name, arguments: args }); assert.ok(!r.isError, r.content?.[0]?.text); return JSON.parse(r.content[0].text); };
+    assert.equal((await call('create_folder', { path: 'projets/homelab' })).created, true);
+    assert.deepEqual((await call('list_folders', { under: 'projets' })).folders, ['projets/homelab']);
+    await call('write_file', { path: 'projets/homelab/plan.csv', content: 'a,b\n1,2' });
+    await call('move_file', { from: 'projets/homelab/plan.csv', to: 'projets/budget.csv' });
+    const del = await call('delete_file', { path: 'projets/budget.csv' });
+    assert.ok(del.trashId);
+    await call('write_note', { path: 'projets/homelab/Note.md', content: '# Note' });
+    const r = await c.callTool({ name: 'delete_folder', arguments: { path: 'projets/homelab' } });
+    assert.ok(r.isError, 'dossier plein refusé sans all');
+    assert.equal((await call('delete_folder', { path: 'projets/homelab', all: true })).deleted, true);
+    const info = await call('get_base_info');
+    assert.equal(info.you.scope, 'write');
+    assert.equal(typeof info.used, 'number');
+    await call('write_note', { path: 'Hist.md', content: '# H' });
+    assert.ok(Array.isArray((await call('get_history', { path: 'Hist.md' })).versions));
+    await c.close();
+  } finally { await s.close(); }
+});

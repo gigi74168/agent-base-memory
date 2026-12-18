@@ -8,6 +8,7 @@ import { ChunkedUploads } from './uploads.js';
 import { normalizeBoard, parseBoard, boardText, addCard, moveCard, emptyBoard, PRIORITIES } from './board.js';
 
 
+const THEMES = ['studio', 'studio-clair', 'studio-sombre', 'paul', 'paul-clair', 'paul-sombre', 'obsidian', 'basique', 'oled', 'github', 'galet'];
 const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
 const fail = (err) => ({ isError: true, content: [{ type: 'text', text: err instanceof HttpError ? `${err.code}: ${err.message}${err.currentVersion ? ` (version actuelle : ${err.currentVersion})` : ''}` : `Erreur : ${err.message}` }] });
 
@@ -38,6 +39,8 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
         'Pages web : écris une page .html complète (avec ses scripts et styles dedans) via write_file ; l\'appli l\'affiche en direct, isolée. Mets tout dans un seul fichier : les fichiers voisins (css, images) ne sont pas chargés, les ressources https le sont.',
         'Modèles 3D (.glb, .gltf, .obj, .stl, .3mf, .ply) et autres fichiers binaires (docx, xlsx, pptx, pdf) : upload_file en base64. Pour les montrer dans une note : ![[nom-du-fichier.glb]] ou ![[page.html]].',
         'Gros fichier (plus de ~200 Ko, trop lourd pour un seul appel) : upload_chunk, en morceaux de ~100 Ko. Le morceau 1 renvoie un upload_id à repasser avec les suivants ; le fichier est enregistré à l\'arrivée du dernier.',
+        'Dossiers : list_folders pour voir l\'arborescence, create_folder pour en créer un, delete_folder pour en supprimer un (corbeille). Fichiers de tout type : move_file (renomme ou déplace, met à jour les [[liens]] si c\'est une note) et delete_file (corbeille).',
+        'get_history donne les versions passées d\'une note ou d\'un fichier ; get_base_info donne la taille de la base, la place restante et la version de l\'appli.',
         'Tableaux de projet (kanban, fichiers .board.json) : write_board crée ou remplace un tableau (colonnes et tickets), add_board_card ajoute un ticket, move_board_card le change de colonne. read_file pour le lire.',
         'Au début d\'une tâche, si la note agents/Règles.md existe, lis-la : ce sont les règles de rangement de l\'utilisateur.',
         'Si write_note répond version_conflict, relis la note et refais ta modification. Pour ajouter une entrée, préfère append_to_note.',
@@ -96,7 +99,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
 
   server.registerTool('list_files', {
     title: 'Lister les fichiers',
-    description: 'Liste les fichiers qui ne sont pas des notes : documents (.html), tableurs (.csv), code, texte, images, Word/Excel/PowerPoint, PDF. Champ kind : document (pages .html), sheet, code, text, image, model (3D), docx, xlsx, pptx, pdf, office, other. Les présentations sont des notes qui finissent par .slides.md.',
+    description: 'Liste les fichiers qui ne sont pas des notes : documents (.html), tableurs (.csv), code, texte, images, Word/Excel/PowerPoint, PDF. Champ kind : document (pages .html), sheet, code, text, board (tableau de projet), image, model (3D), docx, xlsx, pptx, pdf, office, other. Les présentations sont des notes qui finissent par .slides.md.',
     inputSchema: { kind: z.string().optional(), folder: z.string().optional() },
     annotations: ro,
   }, wrap(async ({ kind, folder }) => json({ files: await store.listFiles({ kind: kind || null, folder: folder ?? null }) })));
@@ -108,6 +111,35 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
     annotations: ro,
   }, wrap(async ({ path }) => json(await store.readText(path))));
 
+  server.registerTool('list_folders', {
+    title: 'Lister les dossiers',
+    description: 'Tous les dossiers de la base (chemins complets, triés), y compris les dossiers vides. Utile avant de ranger une note.',
+    inputSchema: { under: z.string().optional().describe('Seulement les sous-dossiers de ce dossier') },
+    annotations: ro,
+  }, wrap(async ({ under }) => {
+    const prefix = under ? `${String(under).replace(/^\/+|\/+$/g, '')}/` : '';
+    const folders = (await store.folders()).filter((f) => !prefix || f.startsWith(prefix));
+    return json({ count: folders.length, folders });
+  }));
+
+  server.registerTool('get_history', {
+    title: 'Historique d\'une note ou d\'un fichier',
+    description: 'Les dernières versions enregistrées d\'une note ou d\'un fichier texte (date, auteur, message), de la plus récente à la plus ancienne. Vide si l\'historique est coupé.',
+    inputSchema: { path: z.string().min(1), limit: z.number().int().min(1).max(100).optional() },
+    annotations: ro,
+  }, wrap(async ({ path, limit = 20 }) => json({ path, versions: await store.history(path, limit) })));
+
+  server.registerTool('get_base_info', {
+    title: 'Infos sur la base',
+    description: 'Nombre de notes, de fichiers et de liens, place utilisée et limite éventuelle (octets), version de l\'appli, et tes droits (lecture ou écriture).',
+    inputSchema: {},
+    annotations: ro,
+  }, wrap(async () => {
+    const st = await store.stats();
+    const folders = (await store.folders()).length;
+    return json({ app: 'agent-base-memory', version: VERSION, ...st, folders, free: st.quota ? Math.max(0, st.quota - st.used) : null, you: { name: author, scope: principal.scope || 'read' } });
+  }));
+
   server.registerTool('screenshot', {
     title: 'Voir le rendu (capture d\'écran)',
     description: 'Prend une capture d\'écran PNG du rendu d\'une note, d\'une présentation (une diapo avec slide, ou toutes à la suite), d\'un document .html, d\'un tableur, d\'un modèle 3D… pour vérifier à quoi ça ressemble après l\'avoir écrit. Nécessite le service facultatif « rendu » (navigateur sans écran) ; sinon, l\'erreur explique comment l\'activer.',
@@ -117,7 +149,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
       device: z.enum(['ordinateur', 'tablette', 'telephone']).optional().describe('Largeur d\'écran simulée (par défaut : ordinateur, 1280 px)'),
       width: z.number().int().min(320).max(2560).optional().describe('Largeur en pixels (remplace device)'),
       full_page: z.boolean().optional().describe('Toute la hauteur de la page (par défaut : oui). Non : seulement le premier écran'),
-      theme: z.enum(['studio', 'studio-clair', 'studio-sombre', 'obsidian', 'paul', 'basique', 'oled', 'github', 'galet']).optional(),
+      theme: z.enum(THEMES).optional().describe('Thème de l\'appli pour la capture (par défaut : studio)'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ path, slide, device, width, full_page, theme }) => {
@@ -163,6 +195,34 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
     inputSchema: { path: z.string().min(1), expected_version: z.string().optional() },
     annotations: { destructiveHint: true, openWorldHint: false },
   }, wrap(async ({ path, expected_version }) => json(await store.remove(path, { author, expectedVersion: expected_version }))));
+
+  server.registerTool('create_folder', {
+    title: 'Créer un dossier',
+    description: 'Crée un dossier (et ses parents). Sans effet s\'il existe déjà. Pas obligatoire avant write_note : les dossiers sont créés au besoin.',
+    inputSchema: { path: z.string().min(1).describe('ex : projets/homelab') },
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, wrap(async ({ path }) => json(await store.createFolder(path))));
+
+  server.registerTool('delete_folder', {
+    title: 'Supprimer un dossier',
+    description: 'Supprime un dossier. Vide : supprimé tout de suite. Plein : refusé, sauf avec all = true, et alors il part entier dans la corbeille (récupérable avec restore_from_trash).',
+    inputSchema: { path: z.string().min(1), all: z.boolean().optional().describe('true pour mettre un dossier plein à la corbeille avec tout son contenu') },
+    annotations: { destructiveHint: true, openWorldHint: false },
+  }, wrap(async ({ path, all = false }) => json(await store.removeFolder(path, { author, all }))));
+
+  server.registerTool('move_file', {
+    title: 'Déplacer / renommer un fichier',
+    description: 'Déplace ou renomme n\'importe quel fichier (document, tableur, code, PDF, image, modèle 3D, tableau). Pour une note ou une présentation, met aussi à jour les [[liens]]. Refusé si la destination existe.',
+    inputSchema: { from: z.string().min(1), to: z.string().min(1) },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, wrap(async ({ from, to }) => json(await store.moveFile(from, to, { author }))));
+
+  server.registerTool('delete_file', {
+    title: 'Supprimer un fichier',
+    description: 'Met n\'importe quel fichier à la corbeille (note, document, tableur, PDF, image…). Récupérable avec restore_from_trash pendant 30 jours.',
+    inputSchema: { path: z.string().min(1) },
+    annotations: { destructiveHint: true, openWorldHint: false },
+  }, wrap(async ({ path }) => json(await store.removeFile(path, { author }))));
 
   server.registerTool('list_trash', {
     title: 'Voir la corbeille',
