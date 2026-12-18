@@ -52,7 +52,16 @@ test('chat : effort Rapide / Poussé, fichier joint, menu + sans choix de modèl
   await composer.locator('[data-composer-plus]').click();
   await expect(page.locator('.pop-item', { hasText: 'Joindre un fichier' })).toBeVisible();
   await expect(page.locator('.pop-item', { hasText: 'Tableau de projet' })).toBeVisible();
+  await expect(page.locator('.pop-item', { hasText: 'Code ou page web' })).toBeVisible();
   await page.keyboard.press('Escape');
+  // interrupteur « Mes notes » (allumé par défaut, se coupe et se rallume)
+  const notesBtn = composer.locator('[data-chat-notes]');
+  await expect(notesBtn).toBeVisible();
+  await expect(notesBtn).toHaveAttribute('aria-pressed', 'true');
+  await notesBtn.click();
+  await expect(notesBtn).toHaveAttribute('aria-pressed', 'false');
+  await notesBtn.click();
+  await expect(notesBtn).toHaveAttribute('aria-pressed', 'true');
 
   // Rapide + un fichier texte joint
   await composer.locator('.effort-opt[data-effort="low"]').click();

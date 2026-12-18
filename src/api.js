@@ -246,8 +246,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const t0 = Date.now();
       // moteur intégré : on dit aussi quel moteur répond depuis ce serveur
       const [found, engines] = await Promise.all([
-        searchWeb(url, 'Wikipedia', { lang: langOf(req) }).catch((e) => { if (url) throw e; return []; }),
-        url ? null : diagnose({ lang: langOf(req) }),
+        searchWeb(url, 'Wikipedia', { lang: langOf(req), key: codeAI.settings.webKey || '' }).catch((e) => { if (url) throw e; return []; }),
+        url ? null : diagnose({ lang: langOf(req), key: codeAI.settings.webKey || '' }),
       ]);
       if (!url && !found.length) throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
       res.json({ ok: true, count: found.length, first: found[0]?.title || '', ms: Date.now() - t0, engines: engines || undefined });
@@ -280,7 +280,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
       const effort = effortOf(b.effort);
       const eff = EFFORT[effort];
-      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort });
+      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false });
       const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : ''].filter(Boolean).join('\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
       const ctrl = new AbortController();
@@ -309,7 +309,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           send({ type: 'web', query: queries.join(' · '), queries });
           let found = [];
           let failed = '';
-          try { found = await searchMany(codeAI.settings.webUrl, queries, { signal: ctrl.signal, lang, from: web.length + 1, seen: seenUrls, maxQueries: queries.length, max: Math.min(24, Math.max(8, queries.length * 3)) }); } catch (e) {
+          try { found = await searchMany(codeAI.settings.webUrl, queries, { signal: ctrl.signal, lang, key: codeAI.settings.webKey || '', from: web.length + 1, seen: seenUrls, maxQueries: queries.length, max: Math.min(24, Math.max(8, queries.length * 3)) }); } catch (e) {
             if (e.code === 'aborted') throw e;
             failed = e.message; // la réponse continue sans le web
           }

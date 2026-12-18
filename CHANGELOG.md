@@ -2,6 +2,17 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.12.3] - 2026-12-18
+
+### Corrigé
+- **Recherche web qui revenait toujours vide** : DuckDuckGo bloque vite les serveurs (surtout quand l'IA lance beaucoup de recherches d'un coup). Le moteur intégré passe d'abord par **Tavily**, une API de recherche faite pour les IA : elle marche sans compte, et une clé gratuite (1 000 recherches par mois, sans carte) donne plus de marge. Wikipédia reste là, DuckDuckGo devient un secours : une demande à la fois, et une pause s'il dit « trop de demandes ».
+- Quand les moteurs refusent, le chat le dit clairement au lieu d'afficher « 0 résultat ».
+- 4 recherches en même temps au plus (même en mode Poussé).
+
+### Ajouté
+- **Interrupteur « Mes notes »** dans le chat, à côté de Web : coupé, l'IA répond sans fouiller ta base (les notes jointes exprès restent lues).
+- **Clé Tavily** (facultative) dans Réglages › IA, gardée sur le serveur ; « Tester la recherche » montre aussi si Tavily répond. Variable `CODE_AI_WEB_KEY` pour la régler dans le conteneur.
+
 ## [0.12.2] - 2026-12-17
 
 ### Modifié
