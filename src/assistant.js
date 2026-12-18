@@ -126,21 +126,27 @@ export async function readReply(store, paths) {
 }
 
 // Outil de recherche web, ajouté au message système quand la recherche web est prête.
-export const MAX_SEARCH_ROUNDS = 2;
-export const searchTool = (lines = 3) => [
-  'You have a web search tool.',
-  `If you need facts you are not sure about (a person, a recent event, a place, a figure) and the question has no web search block, or its results do not answer, reply ONLY with one line per search: @search keywords (nothing else, at most ${lines} lines, short keywords, one subject per line, names exactly as the user wrote them), and you will get the results.`,
-  'Never search the whole question as one sentence. Never make up facts about real people.',
+// L'IA s'en sert comme d'un outil, autant de fois qu'elle veut (mode agentique) : elle cherche,
+// lit les résultats, cherche encore avec d'autres mots si besoin, puis répond. Seul garde-fou :
+// un plafond par réponse (tours et recherches), pour ne pas tourner en rond.
+export const MAX_SEARCH_ROUNDS = 8;
+export const searchTool = (lines = 3, total = 0) => [
+  'You have a web search tool, and you can use it as many times as you need' + (total ? ` (up to ${total} searches for this answer)` : '') + '.',
+  `If you need facts you are not sure about (a person, a recent event, a place, a price, a figure) and the question has no web search block, or its results do not answer, reply ONLY with one line per search: @search keywords (nothing else, at most ${lines} lines, short keywords, one subject per line, names exactly as the user wrote them), and you will get the results.`,
+  'After reading results, you may search again with other keywords (@search) if facts are still missing, outdated or contradictory; when you have enough, answer.',
+  'Never search the whole question as one sentence. Never repeat a search you already did. Never make up facts about real people.',
 ].join(' ');
 export const SEARCH_TOOL = searchTool(3);
 
 // Effort choisi dans la barre de saisie : « Rapide » répond vite (une recherche au plus),
 // « Poussé » cherche partout (base + web, plusieurs fois) et lit plus de fichiers avant de répondre.
 export const EFFORT = {
-  low: { reads: 1, searches: 1, maxQueries: 3, planMax: 2, lines: 3, notes: 4, prompt: 'Effort: quick. Give a short, direct answer (a few sentences or a short list). Use what is already shown; ask to read a file or to search again only if you cannot answer at all without it.' },
-  medium: { reads: MAX_READ_ROUNDS, searches: MAX_SEARCH_ROUNDS, maxQueries: 6, planMax: 3, lines: 3, notes: MAX_NOTES, prompt: '' },
-  // « Poussé » : jusqu'à 25 recherches en tout, que l'IA choisit elle-même (6 d'un coup au plus)
-  high: { reads: 5, searches: 10, maxQueries: 25, planMax: 6, lines: 6, notes: 10, alwaysWeb: true, prompt: 'Effort: thorough. Look everywhere before answering: use the notes shown, ask to read (@read) every listed file that may help. You may search the web many times (up to 25 searches in total): you choose each search yourself, so for a complex question search each part separately (each option, each figure, each person or party), then search again with other keywords (@search) whenever facts are missing, outdated or contradictory. Cross-check what you find, then give a complete, well-organised answer with figures, that says where each fact comes from.' },
+  // « Rapide » (le choix par défaut) : l'IA peut aussi relancer ses recherches, mais moins (4 tours, 8 recherches)
+  low: { reads: 1, searches: 4, maxQueries: 8, planMax: 2, lines: 3, notes: 4, prompt: 'Effort: quick. Give a short, direct answer (a few sentences or a short list). Use what is already shown; ask to read a file or to search the web only when you need it, then answer.' },
+  // « Normal » : l'IA relance ses recherches autant qu'il faut (8 tours, 20 recherches au plus)
+  medium: { reads: MAX_READ_ROUNDS, searches: MAX_SEARCH_ROUNDS, maxQueries: 20, planMax: 3, lines: 3, notes: MAX_NOTES, prompt: '' },
+  // « Poussé » : jusqu'à 50 recherches en tout, que l'IA choisit elle-même (6 d'un coup au plus)
+  high: { reads: 5, searches: 20, maxQueries: 50, planMax: 6, lines: 6, notes: 10, alwaysWeb: true, prompt: 'Effort: thorough. Look everywhere before answering: use the notes shown, ask to read (@read) every listed file that may help. You may search the web as many times as you need (up to 50 searches in total): you choose each search yourself, so for a complex question search each part separately (each option, each figure, each person or party), then search again with other keywords (@search) whenever facts are missing, outdated or contradictory. Cross-check what you find, then give a complete, well-organised answer with figures, that says where each fact comes from.' },
 };
 export const effortOf = (v) => (v === 'low' || v === 'high' ? v : 'medium');
 // Ce que l'utilisateur veut créer (menu « + » de la barre de saisie).

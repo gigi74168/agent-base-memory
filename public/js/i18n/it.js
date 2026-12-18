@@ -1530,6 +1530,8 @@ export default {
   "Temps": "Durata",
   "1er : {ms}": "1°: {ms}",
   "Les requêtes apparaissent ici dès qu'un agent ou l'appli appelle l'API.": "Le richieste compaiono qui appena un agente o l'app chiama l'API.",
+  "Travail en cours": "Al lavoro",
+  "échec": "errore",
   "Voir aussi": "Vedi anche",
   "Résumé": "Riassunto",
   "Résumé IA": "Riassunto IA",

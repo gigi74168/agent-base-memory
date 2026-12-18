@@ -2,6 +2,16 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.17.0] - 2026-12-18
+
+### Ajouté
+- **Recherche web agentique** : l'IA a un outil de recherche web qu'elle relance elle-même autant de fois qu'il faut (elle cherche, lit, cherche encore avec d'autres mots-clés, puis répond). Plafond par réponse pour ne pas tourner en rond : « Rapide » 4 tours et 8 recherches, « Normal » (API) 8 tours et 20 recherches, « Poussé » 20 tours et 50 recherches. Une recherche déjà faite n'est jamais refaite, et un modèle qui redemande deux fois la même chose perd l'outil pour cette réponse.
+- **Thème Studio : la recherche web en arbre** : un titre « Recherche sur le web » qui brille, une branche par recherche (ampoule, mots-clés qui brillent tant qu'elle tourne, nombre de résultats), ses **sources** avec les logos empilés qui s'écartent au survol et une liste qui se déplie en douceur, et en bas « Travail en cours » avec les étoiles et un chrono. Fini : « 3 recherches faites », replié. Les discussions gardent quelle source vient de quelle recherche (jusqu'à 60 recherches gardées par réponse).
+
+### Corrigé
+- **Graphe sur téléphone** : la barre du bas (Filtres, Trier, Tags, Recentrer) sortait à droite de l'écran, le bouton Recentrer était coupé. L'animation d'arrivée écrasait le centrage ; la barre est maintenant centrée autrement et reste entière.
+- **Tests navigateur** de nouveau au vert : le test du thème attend la terre cuite du « Style Paul » (`#c0522a`), et les tests du graphe sur iPhone/Android touchent le bouton Filtres de la barre du bas. Nouveau test : la barre du bas tient dans l'écran et est centrée.
+
 ## [0.16.0] - 2026-12-18
 
 ### Ajouté

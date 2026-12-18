@@ -126,7 +126,8 @@ test('la vue graphe dessine les notes et ouvre les filtres', async ({ page }, te
   const box = await canvas.boundingBox();
   expect(box.width).toBeGreaterThan(200);
   if (isMobile(testInfo)) {
-    await page.getByRole('button', { name: 'Filtres' }).tap();
+    // v0.14 : sur téléphone, le bouton Filtres de la barre du bas du graphe
+    await page.locator('[data-g-dock=tools]').tap();
   }
   await page.locator('.graph-tools input[type=search]').fill('agents');
   await expect(page.locator('#graph-legend')).toContainText('2 notes');
@@ -135,12 +136,13 @@ test('la vue graphe dessine les notes et ouvre les filtres', async ({ page }, te
 
 test('changer de thème et créer un jeton pour un agent', async ({ page }) => {
   await page.goto('/settings/apparence');
-  await page.locator('.theme-card[data-theme-id="paul"]').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'paul');
+  await page.locator('.theme-card[data-theme-id="paul-clair"]').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'paul-clair');
+  // v0.14 : « Style Paul », terre cuite
   const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
-  expect(accent.toLowerCase()).toBe('#ff9500');
+  expect(accent.toLowerCase()).toBe('#c0522a');
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'paul');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'paul-clair');
   await page.goto('/settings/agents');
   await page.getByLabel('Nom du jeton').fill(`agent-${uid()}`);
   await page.getByRole('button', { name: 'Créer' }).click();

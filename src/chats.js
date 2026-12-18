@@ -73,9 +73,9 @@ function cleanMessages(v) {
       }
       // recherches web faites pour cette réponse et leurs sources (v0.12)
       if (m.search && typeof m.search === 'object' && Array.isArray(m.search.queries)) {
-        const queries = m.search.queries.slice(0, 25).map((q) => ({ q: str(q?.q, 200), n: Math.max(0, Math.min(Number(q?.n) || 0, 999)) })).filter((q) => q.q);
-        const sources = (Array.isArray(m.search.sources) ? m.search.sources : []).slice(0, 60)
-          .map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600) })).filter((w) => /^https?:\/\//i.test(w.url));
+        const queries = m.search.queries.slice(0, 60).map((q) => ({ q: str(q?.q, 200), n: Math.max(0, Math.min(Number(q?.n) || 0, 999)) })).filter((q) => q.q);
+        const sources = (Array.isArray(m.search.sources) ? m.search.sources : []).slice(0, 120)
+          .map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600), ...(w?.q ? { q: str(w.q, 200) } : {}) })).filter((w) => /^https?:\/\//i.test(w.url));
         if (queries.length) out.search = { queries, sources };
       }
       // fichiers joints à un message (v0.12) : du texte seulement

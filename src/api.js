@@ -305,8 +305,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             return;
           }
         };
-        // nombre de recherches encore permises pour cette réponse (25 en « Poussé »)
+        // nombre de recherches encore permises pour cette réponse (50 en « Poussé »)
         let left = eff.maxQueries;
+        const asked = new Set(); // recherches déjà faites pour cette réponse
         const runSearch = async (queries) => {
           send({ type: 'web', query: queries.join(' · '), queries });
           let found = [];
@@ -321,7 +322,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         };
         if (webOk) {
           // l'IA a un outil de recherche : on le lui dit dans le message système
-          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${searchTool(eff.lines)}` };
+          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${searchTool(eff.lines, eff.maxQueries)}` };
         }
         if ((b.web || eff.alwaysWeb) && webOk) {
           const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
@@ -342,6 +343,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           // 2) une recherche par sujet, en même temps
           queries = queries.slice(0, eff.planMax);
           left -= queries.length;
+          for (const x of queries) asked.add(x.toLowerCase());
           const { found, failed } = await runSearch(queries);
           addToLastUser(conv.messages, webContext(found, queries.join(' · '), { failed }));
         }
@@ -351,6 +353,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         let text = '';
         const readPaths = [];
         let searches = 0;
+        let repeats = 0;
         let reads = 0;
         const total = { out: 0, genMs: 0, ms: 0, estimated: false };
         for (let round = 0; ; round++) {
@@ -361,13 +364,24 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const ask = webOk && searches < eff.searches && left > 0 ? searchRequest(text, Math.min(eff.lines, left)) : null;
           if (ask) {
             searches++;
-            left -= ask.length;
             send({ type: 'search', queries: ask });
-            const { found, failed } = await runSearch(ask);
-            const next = left > 0 && searches < eff.searches && eff.maxQueries > 6
-              ? `\nSi des faits manquent encore, tu peux relancer des recherches (@search, ${left} au plus) ; sinon réponds maintenant à ma question précédente.`
+            // mode agentique : une recherche déjà faite n'est pas refaite ; un modèle qui tourne
+            // en rond (2 fois de suite la même chose) n'a plus droit à l'outil pour cette réponse
+            const fresh = ask.filter((q) => !asked.has(q.toLowerCase()));
+            if (!fresh.length) {
+              if (++repeats >= 2) searches = eff.searches;
+              msgs.push({ role: 'assistant', content: text }, { role: 'user', content: 'Tu as déjà fait cette recherche : ses résultats sont plus haut. Réponds maintenant à ma question précédente, sans @search.' });
+              continue;
+            }
+            repeats = 0;
+            for (const q of fresh) asked.add(q.toLowerCase());
+            left -= fresh.length;
+            const { found, failed } = await runSearch(fresh);
+            // mode agentique : tant qu'il reste des recherches, l'IA peut en relancer
+            const next = left > 0 && searches < eff.searches
+              ? `\nSi des faits manquent encore, tu peux relancer des recherches avec d'autres mots-clés (@search, ${left} au plus) ; sinon réponds maintenant à ma question précédente.`
               : '\nRéponds maintenant à ma question précédente.';
-            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, ask.join(' · '), { failed })}${next}` });
+            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, fresh.join(' · '), { failed })}${next}` });
             continue;
           }
           const want = reads < eff.reads ? readRequest(text) : null;
