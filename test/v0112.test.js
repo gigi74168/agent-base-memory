@@ -94,7 +94,7 @@ test('chat : l’IA cherche chaque nom à part, puis relance une recherche elle-
   } finally { await s.close(); await shut(srv); }
 });
 
-test('chat : sans le bouton Web, l’IA peut quand même chercher ; jamais plus de 2 fois', async () => {
+test('chat : sans le bouton Web, l’IA peut quand même chercher ; une même recherche n’est jamais refaite (v0.15)', async () => {
   const s = await startServer();
   const { srv, seen } = fake({ research: 'always' });
   const url = await listen(srv);
@@ -102,8 +102,9 @@ test('chat : sans le bouton Web, l’IA peut quand même chercher ; jamais plus 
     await s.req('PUT', '/api/v1/code-ai', { body: { provider: 'ollama', url, model: 'm', chatEnabled: true, webUrl: url } });
     const r = await s.req('POST', '/api/v1/ai/chat', { body: { messages: [{ role: 'user', content: 'Qui est Loïc Hervé ?' }] } });
     const out = lines(r.text);
-    assert.equal(out.filter((o) => o.type === 'search').length, 2);
-    assert.equal(seen.filter((x) => x.search).length, 2);
+    // le modèle redemande sans fin la même chose : cherchée une fois, puis l'outil lui est retiré
+    assert.equal(out.filter((o) => o.type === 'search').length, 3);
+    assert.equal(seen.filter((x) => x.search).length, 1);
     assert.equal(out.at(-1).type, 'done');
     // recherche coupée dans les réglages : pas d'outil
     await s.req('PUT', '/api/v1/code-ai', { body: { webOff: true } });

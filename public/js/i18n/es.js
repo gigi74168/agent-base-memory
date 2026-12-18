@@ -1530,4 +1530,6 @@ export default {
   "Temps": "Duración",
   "1er : {ms}": "1.º: {ms}",
   "Les requêtes apparaissent ici dès qu'un agent ou l'appli appelle l'API.": "Las peticiones aparecen aquí en cuanto un agente o la app llama a la API.",
+  "Travail en cours": "Trabajando",
+  "échec": "fallo",
 };

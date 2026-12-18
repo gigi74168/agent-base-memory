@@ -510,3 +510,60 @@
   :root[data-theme^="paul"] .card, :root[data-theme^="paul"] .chat-msg, :root[data-theme^="paul"] .ai-msg, :root[data-theme^="paul"] .modal { animation: none; }
   :root[data-theme^="paul"] label > input[type="checkbox"]::after { transition: none; }
 }
+
+/* Studio : recherche web en arbre (v0.15). Pas de carte : un titre, une ligne verticale fine,
+   une branche par recherche (ampoule, mots-clés qui brillent pendant la recherche, nombre de
+   résultats), ses sources (logos empilés qui s'écartent au survol, liste qui se déplie en douceur)
+   et « Travail en cours » avec les étoiles et le chrono tant que l'IA cherche. */
+.ai-web.ai-web-tree { --tree: color-mix(in srgb, var(--text) 16%, transparent); border: 0; background: none; border-radius: 0; overflow: visible; max-width: min(100%, 580px); font-size: 14px; color: var(--text-3); }
+.ai-web.ai-web-tree .ai-web-head { padding: 4px 0; height: 28px; gap: 8px; border-radius: 6px; color: var(--text-2); }
+.ai-web.ai-web-tree .ai-web-head:hover { background: none; color: var(--text); }
+.ai-web.ai-web-tree .ai-web-label { flex: 0 1 auto; font-weight: 500; }
+.ai-web.ai-web-tree .ai-web-globe { color: var(--text-3); }
+.ai-web.ai-web-tree .ai-web-chev { margin-left: 2px; }
+.ai-web.ai-web-tree.running .ai-web-chev, .ai-web.ai-web-tree:not(.collapsed) .ai-web-icons { display: none; }
+.ai-web.ai-web-tree .ai-web-body { position: relative; padding: 0; gap: 0; }
+.ai-web.ai-web-tree .ai-web-queries { position: relative; padding-left: 24px; gap: 0; }
+.ai-web.ai-web-tree .ai-web-queries::before { content: ""; position: absolute; left: 7.5px; top: 0; bottom: 14px; width: 1px; background: var(--tree); }
+.ai-web.ai-web-tree .ai-web-node { position: relative; display: block; animation: aiWebIn .45s ease-out both; }
+.ai-web.ai-web-tree .ai-web-node::before { content: ""; position: absolute; left: -16.5px; top: 13.5px; width: 12px; height: 1px; background: var(--tree); }
+@keyframes aiWebIn { from { opacity: 0; filter: blur(6px); transform: translateY(3px); } }
+.ai-web.ai-web-tree .ai-web-row { display: flex; align-items: center; gap: 8px; height: 28px; white-space: nowrap; }
+.ic.ai-web-bulb { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ai-web.ai-web-tree .ai-web-q { flex: 0 1 auto; color: var(--text-3); }
+.ai-web.ai-web-tree .ai-web-q.shimmer, .ai-web-work-label.shimmer { background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: aiShimmer 2s linear infinite; }
+.ai-web.ai-web-tree .ai-web-n { margin-left: auto; padding-left: 12px; font-size: 13px; color: var(--text-3); opacity: .85; }
+.ai-web.ai-web-tree .err .ai-web-n { color: var(--danger, #c0392b); }
+.ai-web-sub { position: relative; padding-left: 16px; }
+.ai-web-sub::before { content: ""; position: absolute; left: 7.5px; top: -4px; height: 18px; width: 1px; background: var(--tree); }
+.ai-web-src { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 0; border: 0; background: none; color: var(--text-3); font: inherit; cursor: pointer; border-radius: 6px; }
+.ai-web-src::before { content: ""; position: absolute; left: -8.5px; top: 13px; width: 7px; height: 1px; background: var(--tree); }
+.ai-web-src:hover { color: var(--text); }
+.ai-web-src .ai-web-stack > * { margin-left: -3px; border-radius: 4px; box-shadow: 0 0 0 1.5px var(--bg); transition: margin .3s var(--ease); }
+.ai-web-src .ai-web-stack > *:first-child { margin-left: 0; }
+.ai-web-src:hover .ai-web-stack > * { margin-left: 1px; }
+.ai-web-src:hover .ai-web-stack > *:first-child { margin-left: 0; }
+.ai-web-src-chev { opacity: .7; transition: transform .25s var(--ease); }
+.ai-web-sub.open .ai-web-src-chev { transform: rotate(180deg); }
+.ai-web-sub.open .ai-web-src .ai-web-stack { display: none; }
+.ai-web-src-list { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .4s cubic-bezier(.3, .9, .3, 1); }
+.ai-web-sub.open .ai-web-src-list { grid-template-rows: 1fr; }
+.ai-web-src-list > div { overflow: hidden; }
+.ai-web.ai-web-tree .ai-web-sources { max-height: none; overflow: visible; gap: 0; padding-bottom: 2px; }
+.ai-web.ai-web-tree .ai-web-sources a { height: 28px; padding: 0 6px; margin-left: -6px; gap: 9px; border-radius: 7px; color: var(--text-3); opacity: 0; transform: translateY(-4px); transition: background .15s, color .15s, opacity .3s, transform .3s; transition-delay: 0s, 0s, calc(var(--i, 0) * 50ms), calc(var(--i, 0) * 50ms); }
+.ai-web.ai-web-tree .ai-web-sub.open .ai-web-sources a { opacity: 1; transform: none; }
+.ai-web.ai-web-tree .ai-web-sources a:hover { background: var(--hover); color: var(--text); }
+.ai-web.ai-web-tree .ai-web-sources .fav { border-radius: 50%; box-shadow: 0 0 0 1.5px var(--border); }
+.ai-web.ai-web-tree .ai-web-src-title { flex: 0 1 auto; font-weight: 400; }
+.ai-web.ai-web-tree .ai-web-sources small { max-width: 45%; }
+.ai-web.ai-web-tree .ai-web-sources a { width: calc(100% + 6px); box-sizing: border-box; }
+.ai-web.ai-web-tree .ai-web-sources small { margin-left: auto; padding-left: 12px; font-size: 12.5px; }
+.ai-web-work { display: flex; align-items: center; gap: 9px; height: 30px; margin-top: 2px; color: var(--text-3); }
+.ai-web-work .ai-loader { color: var(--text-3); }
+.ai-web-work-label { font-weight: 500; }
+.ai-web-time { font: 12px ui-monospace, "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; opacity: .8; }
+@media (prefers-reduced-motion: reduce) {
+  .ai-web.ai-web-tree .ai-web-node, .ai-web.ai-web-tree .ai-web-q.shimmer, .ai-web-work-label.shimmer { animation: none !important; }
+  .ai-web.ai-web-tree .ai-web-q.shimmer, .ai-web-work-label.shimmer { color: var(--text-2); background: none; }
+  .ai-web-src-list, .ai-web.ai-web-tree .ai-web-sources a, .ai-web-src-chev { transition: none; }
+}

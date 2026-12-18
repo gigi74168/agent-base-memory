@@ -20,13 +20,13 @@ test('budget de recherches : 3 par défaut, 25 en Poussé, choisies par l’IA',
   assert.match(planMessages('x', 6)[0].content, /1 to 6 short/);
   assert.match(planMessages('x', 6)[0].content, /one query per part/);
   assert.doesNotMatch(planMessages('x')[0].content, /one query per part/);
-  assert.equal(EFFORT.high.maxQueries, 25);
-  assert.ok(EFFORT.low.maxQueries <= 3 && EFFORT.medium.maxQueries <= 6);
+  assert.equal(EFFORT.high.maxQueries, 50); // v0.15 : recherche agentique, plafond relevé
+  assert.ok(EFFORT.low.maxQueries <= 8 && EFFORT.medium.maxQueries <= 20);
   assert.match(searchTool(6).join ? searchTool(6).join('\n') : String(searchTool(6)), /6 lines/);
   assert.match(makeHint('code'), /html/);
 });
 
-test('chat Poussé : plusieurs vagues de recherches, jamais plus de 25 au total', async () => {
+test('chat Poussé : plusieurs vagues de recherches, jamais plus de 50 au total', async () => {
   const s = await startServer();
   let n = 0;
   const searches = [];
@@ -56,10 +56,10 @@ test('chat Poussé : plusieurs vagues de recherches, jamais plus de 25 au total'
     assert.equal(out.at(-1).type, 'done');
     assert.equal(searches.filter((q) => q.startsWith('plan')).length, 6);
     assert.ok(searches.length > 12, `seulement ${searches.length} recherches`);
-    assert.ok(searches.length <= 25, `${searches.length} recherches`);
+    assert.ok(searches.length <= 50, `${searches.length} recherches`);
     // en mode normal : 3 au plus au départ
     searches.length = 0;
     await s.req('POST', '/api/v1/ai/chat', { body: { messages: [{ role: 'user', content: 'Qui est X ?' }], web: true, effort: 'low' } });
-    assert.ok(searches.length <= 6, `${searches.length} recherches en mode rapide`);
+    assert.ok(searches.length <= 8, `${searches.length} recherches en mode rapide`);
   } finally { await s.close(); await shut(srv); }
 });

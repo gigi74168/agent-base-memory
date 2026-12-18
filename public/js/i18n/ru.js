@@ -1530,4 +1530,6 @@ export default {
   "Temps": "Длительность",
   "1er : {ms}": "1-й: {ms}",
   "Les requêtes apparaissent ici dès qu'un agent ou l'appli appelle l'API.": "Запросы появятся здесь, как только агент или приложение обратится к API.",
+  "Travail en cours": "Работаю",
+  "échec": "ошибка",
 };
