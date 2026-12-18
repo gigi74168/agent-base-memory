@@ -127,7 +127,7 @@ test('ElephantPool : demande la réflexion, relance sans si la passerelle refuse
     let body = ''; for await (const c of req) body += c;
     const b = JSON.parse(body || '{}');
     seen.push(b);
-    if (refuse && b.reasoning_effort) {
+    if (refuse && (b.reasoning_effort || b.chat_template_kwargs)) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: { message: 'Unrecognized request argument supplied: reasoning_effort' } }));
     }
@@ -155,10 +155,12 @@ test('ElephantPool : demande la réflexion, relance sans si la passerelle refuse
     const n = seen.length;
     out = await ai.chat([{ role: 'user', content: 'hey' }]);
     assert.equal(out.text, 'OK');
-    assert.equal(seen.length, n + 2);
+    // v0.14 : 1er essai complet, 2e avec le seul chat_template_kwargs, puis sans
+    assert.equal(seen.length, n + 3);
     assert.equal(seen.at(-1).reasoning_effort, undefined);
     assert.equal(seen.at(-1).think, undefined);
+    assert.equal(seen.at(-1).chat_template_kwargs, undefined);
     await ai.chat([{ role: 'user', content: 'hey' }]);
-    assert.equal(seen.length, n + 3);
+    assert.equal(seen.length, n + 4);
   } finally { await shut(srv); }
 });

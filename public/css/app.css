@@ -187,6 +187,26 @@ a { color: var(--link); }
 .graph-pick .meta b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .graph-pick .meta small { color: var(--text-3); }
 body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
+.graph-tools-head { display: flex; align-items: center; gap: 8px; margin: -2px 0 2px; }
+.graph-tools-head b { flex: 1; font-size: 13.5px; }
+.graph-tools-close { width: 32px; height: 32px; }
+.sheet-grab { display: none; }
+.graph-field { display: grid; gap: 6px; }
+.graph-field small { color: var(--text-3); font-size: 12px; }
+.graph-seg { width: 100%; }
+.graph-seg .seg-opt { flex: 1; }
+.graph-list { position: absolute; top: 64px; left: 14px; z-index: 3; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; width: min(300px, calc(100% - 28px)); max-height: calc(100% - 90px); padding: 12px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); animation: rise var(--dur) var(--ease) both; }
+.graph-list-body { overflow: auto; display: grid; align-content: start; margin: 0 -6px; }
+.graph-list-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 32px; align-items: center; gap: 8px; padding: 2px 6px; border-radius: var(--radius-s); animation: rise var(--dur) var(--ease) both; animation-delay: calc(var(--i, 0) * 18ms); }
+.graph-list-row:hover { background: var(--hover); }
+.graph-list-row .icon-btn { width: 32px; height: 32px; }
+.graph-dot { width: 9px; height: 9px; border-radius: 50%; }
+.graph-list-name { display: grid; min-width: 0; text-align: left; border: 0; background: none; color: var(--text); font: inherit; padding: 6px 0; cursor: pointer; }
+.graph-list-name b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-list-name small { color: var(--text-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-list-n { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); min-width: 22px; text-align: right; }
+.graph-list.hidden, .graph-tools.hidden { display: none; }
+.graph-dock { display: none; }
 
 /* recherche, accueil */
 .search-box { position: relative; }
@@ -321,11 +341,20 @@ body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
   .toolbar .icon-btn { width: 40px; height: 40px; flex: none; }
   .tree-item { min-height: 44px; font-size: 16px; }
   .icon-btn { width: 42px; height: 42px; }
+  /* v0.14 : dock collé au bas. Sous iOS 26 (Safari et appli d'écran d'accueil), la zone sous les éléments fixés
+     montre le fond de la page : on la peint de la couleur du dock (moitié basse) pour qu'aucun vide ne se voie,
+     et le dock déborde d'une « jupe » de sa couleur. La hauteur réelle vient de --app-h (mesurée en JS). */
+  html, body { background: linear-gradient(var(--bg) 50%, var(--dock-bg, var(--bg-2)) 50%); }
+  .app { height: var(--app-h, auto); bottom: auto; background: var(--bg); }
+  .app.vh-unknown { bottom: 0; height: auto; }
   .bottom-nav {
+    --dock-bg: var(--bg-2);
+    position: relative; z-index: 20;
     display: grid; grid-template-columns: repeat(5, 1fr); grid-row: 2;
-    background: color-mix(in srgb, var(--bg-2) 92%, transparent); backdrop-filter: blur(14px);
-    border-top: 1px solid var(--border); padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    background: var(--dock-bg); backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border); padding: 4px 4px max(6px, env(safe-area-inset-bottom));
   }
+  .bottom-nav::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 160px; background: var(--dock-bg); pointer-events: none; }
   .bottom-nav button { display: grid; justify-items: center; gap: 2px; padding: 6px 0; min-height: 52px; border: 0; background: none; color: var(--text-3); font-size: 11px; font-weight: 600; border-radius: var(--radius-s); transition: color var(--dur) var(--ease), transform .12s var(--ease); }
   .bottom-nav button:active { transform: scale(.92); }
   .bottom-nav button.on { color: var(--accent); }
@@ -333,7 +362,22 @@ body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
   .bottom-nav .new .bubble { color: var(--accent-text); }
   .bottom-nav .new .bubble { width: 44px; height: 32px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); box-shadow: 0 4px 14px var(--accent-soft); }
   .graph-view { inset: 52px 0 0 0; }
-  .graph-tools { top: auto; bottom: 12px; right: 12px; left: 12px; width: auto; }
+  /* v0.14 : téléphone : barre de boutons en bas du graphe + panneaux en feuille au-dessus */
+  .graph-dock { display: flex; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 4; gap: 4px; padding: 4px; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow); animation: rise var(--dur) var(--ease) both; max-width: calc(100% - 24px); }
+  .graph-dock-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), transform .12s var(--ease); }
+  .graph-dock-btn:active { transform: scale(.94); }
+  .graph-dock-btn.on { background: var(--accent); color: var(--accent-text); }
+  .graph-tools, .graph-list { top: auto; bottom: 72px; right: 10px; left: 10px; width: auto; max-height: min(62%, 460px); overflow: auto; border-radius: var(--radius-l, 20px); padding: 10px 14px 14px; animation: sheet-up var(--dur-l, .3s) var(--ease) both; }
+  .graph-list { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
+  .sheet-grab { display: block; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 999px; background: var(--border); }
+  .graph-tools-head { padding-top: 8px; position: relative; }
+  .graph-tools label { min-height: 40px; font-size: 15px; }
+  .graph-tools input[type=checkbox] { width: 20px; height: 20px; }
+  .graph-list-row { grid-template-columns: 10px minmax(0, 1fr) auto 40px; min-height: 48px; }
+  .graph-list-row .icon-btn { width: 40px; height: 40px; }
+  .graph-legend { bottom: 76px; }
+  body:has(.graph-pick:not(.hidden)) .graph-dock,
+  body:has(.graph-pick:not(.hidden)) .graph-list { display: none; }
   /* sur téléphone, la légende se limite au nombre de notes pour ne pas cacher les nœuds */
   .graph-legend > div:not(:first-child) { display: none; }
   body:has(.graph-pick:not(.hidden)) .graph-legend { display: none; }
@@ -1457,6 +1501,26 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 .ai-stat-comment p { margin: 0 0 2px; font-size: 13.5px; }
 @media (max-width: 640px) { .ai-stat-row { grid-template-columns: 90px minmax(0, 1fr) 76px; } .ai-stat-row small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ai-stat-bar i { animation: none; } }
+/* Temps de réponse (v0.14) */
+.lat-table { display: grid; font-size: 13px; overflow-x: auto; }
+.lat-tr { display: grid; grid-template-columns: minmax(150px, 2fr) repeat(4, minmax(64px, 1fr)); align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); min-width: 460px; font-variant-numeric: tabular-nums; }
+.lat-recent .lat-tr { grid-template-columns: 72px minmax(90px, 1fr) minmax(160px, 2.4fr) minmax(90px, 1fr); }
+.lat-tr.head { color: var(--text-3); font-size: 12px; padding-top: 0; }
+.lat-tr.err .lat-act { color: var(--danger); }
+.lat-act { display: grid; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lat-recent .lat-act { display: block; }
+.lat-ms { font-weight: 600; white-space: nowrap; }
+.lat-ms.fast { color: var(--ok); }
+.lat-ms.ok { color: var(--warn); }
+.lat-ms.slow { color: var(--danger); }
+.lat-via { font-size: 10.5px; padding: 1px 6px; }
+.lat-via.ia { background: color-mix(in srgb, var(--ai, var(--accent)) 16%, transparent); color: var(--ai, var(--accent)); }
+.lat-agent { border-bottom: 1px solid var(--border); padding: 4px 0; }
+.lat-agent > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; cursor: pointer; list-style: none; min-height: 44px; }
+.lat-agent > summary::-webkit-details-marker { display: none; }
+.lat-sum { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.lat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lat-recent { max-height: 420px; overflow: auto; }
 
 /* ---------- v0.13.2 : réglages groupés + recherche ---------- */
 .settings-find { width: 100%; margin: 0 0 8px; min-height: 38px; }
@@ -1480,3 +1544,6 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 .ai-model-thought-saved { margin: 6px 0 2px 28px; }
 .ai-model-thought-saved summary { cursor: pointer; font-size: 12.5px; color: var(--text-2); }
 .ai-model-thought-saved .ai-model-thought { max-height: 320px; }
+
+@keyframes sheet-up { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .graph-tools, .graph-list, .graph-dock, .graph-list-row { animation: none !important; } }

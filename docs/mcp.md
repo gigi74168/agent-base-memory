@@ -108,13 +108,25 @@ Les présentations (`.slides.md`) sont des notes : un agent les écrit avec `wri
 | `get_backlinks` | lecture | Qui pointe vers cette note, avec la ligne du lien. |
 | `get_graph` | lecture | Le graphe des notes, ou le voisinage d'une note (`center`, `depth` 1 à 5). |
 | `list_tags` | lecture | Tous les tags et leur nombre. |
+| `list_folders` | lecture | Tous les dossiers, vides compris (option `under`). |
+| `get_history` | lecture | Versions passées d'une note ou d'un fichier (date, auteur, message). |
+| `get_base_info` | lecture | Nombre de notes, fichiers, liens et dossiers, place utilisée et restante, version de l'appli, droits du jeton. |
 | `list_files` | lecture | Fichiers qui ne sont pas des notes : documents, pages web, tableurs, code, Word/Excel/PowerPoint, PDF, modèles 3D, images. |
 | `read_file` | lecture | Contenu et version d'un document `.html`, d'un tableur `.csv`, d'un fichier de code ou d'un `.txt`. |
 | `screenshot` | lecture | Image PNG du rendu d'une note, d'une présentation (`slide` pour une seule diapo), d'un document, d'une page web, d'un tableur ou d'un modèle 3D, sur ordinateur, tablette ou téléphone. L'agent voit ainsi ce qu'il vient d'écrire. Demande le service facultatif « rendu » : voir [captures.md](captures.md). |
 | `write_note` | écriture | Crée ou remplace une note. Passe `expected_version` pour ne pas écraser le travail d'un autre agent. |
 | `append_to_note` | écriture | Ajoute à la fin (option `heading` pour ajouter sous un titre). Parfait pour un journal partagé. |
 | `move_note` | écriture | Déplace ou renomme, et met à jour les `[[liens]]`. |
-| `delete_note` | écriture | Supprime (récupérable dans l'historique git). |
+| `delete_note` | écriture | Met la note à la corbeille (30 jours pour la récupérer). |
+| `move_file` | écriture | Déplace ou renomme n'importe quel fichier (et met à jour les `[[liens]]` si c'est une note). |
+| `delete_file` | écriture | Met n'importe quel fichier à la corbeille. |
+| `create_folder` | écriture | Crée un dossier (et ses parents). |
+| `delete_folder` | écriture | Supprime un dossier vide, ou plein avec `all: true` (tout part à la corbeille). |
+| `list_trash` | écriture | Ce qui est dans la corbeille, avec l'id à restaurer. |
+| `restore_from_trash` | écriture | Remet un élément de la corbeille à sa place. |
+| `write_board` | écriture | Crée ou remplace un tableau de projet (kanban `.board.json`) : colonnes et tickets. |
+| `add_board_card` | écriture | Ajoute un ticket dans une colonne. |
+| `move_board_card` | écriture | Change un ticket de colonne. |
 | `upload_image` | écriture | Envoie une image en base64 (png, jpg, gif, webp, avif, svg). Avec `insert_into`, la place directement dans une note, une présentation (`slide` = numéro de la diapo) ou un document `.html`, avec une légende facultative (`caption`). Sinon, renvoie le Markdown et le HTML à coller. |
 | `write_file` | écriture | Crée ou remplace un document, un tableur (formules acceptées), un fichier de code ou un `.txt`, avec `expected_version` pour ne rien écraser. |
 | `upload_file` | écriture | Dépose un fichier en base64 (docx, xlsx, pptx, pdf, modèles 3D `.glb` `.obj` `.stl`…). Ne remplace jamais : ajoute « (2) » au nom. |

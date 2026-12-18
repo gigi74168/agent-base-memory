@@ -2,6 +2,19 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.14.0] - 2026-12-18
+
+### Ajouté
+- **Temps de réponse en millisecondes** (Réglages › Stats) : moyenne, 95 % et la plus lente, pour l'API, le MCP, chaque agent et chacune de ses actions, et la liste des dernières requêtes. Pour l'IA : délai avant le premier mot et réponse entière, par modèle. Route `GET /api/v1/stats/latency`.
+- **Thème Paul refait avec le design system « Style Paul »** : crème et terre cuite, en clair, en sombre, ou qui suit l'appareil (« Paul (auto) », « Paul clair », « Paul sombre »). Boutons, champs et onglets en capsule, interrupteurs, pas d'ombres portées, effet d'appui, et l'assistant IA aussi (bulle en encre, zone de saisie en capsule). Petites animations : cartes qui montent, bulles qui apparaissent, interrupteurs à ressort (coupées si l'appareil demande moins d'animations).
+- **Graphe sur téléphone** : une barre en bas avec Filtres, Trier, Tags et Recentrer. Liste des notes triée (les plus liées, A → Z, par dossier) pour centrer le graphe sur une note, et couleurs par dossier, par tag ou par nombre de liens (aussi sur ordinateur).
+- **Outils MCP** : `list_folders`, `create_folder`, `delete_folder`, `move_file`, `delete_file`, `get_history` et `get_base_info` (29 outils en tout). Docs, skill et instructions du serveur à jour.
+
+### Corrigé
+- **Barre du bas sur iPhone (appli installée)** : elle restait à une centaine de pixels du bord après le clavier ou un retour dans l'appli. La hauteur est recalculée et le dessous prend la couleur de la barre.
+- **Mode réflexion avec ElephantPool + Gemma 4** : l'appli essaie aussi une demande plus légère, la balise de réflexion de Gemma 4, lit les options que le fournisseur dit ignorer, et oublie les anciens refus dès qu'on change de fournisseur, de modèle ou de clé. « Tester » dit quand le modèle n'est pas marqué « Reasoning » chez ElephantPool, avec les modèles qui réfléchissent en ce moment.
+- README à jour (assistant IA, stats, thèmes, outils MCP) ; la démo du README montre les stats et les thèmes Paul (`npm run demo` pour la refaire).
+
 ## [0.13.5] - 2026-12-18
 
 ### Ajouté

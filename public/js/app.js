@@ -13,7 +13,8 @@ import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
 import { otpField } from './otp.js';
 import { dropzone, fileChip } from './dropzone.js';
-import { sankeyCard, tokensCard, aiStatsCard } from './stats-ui.js';
+import { sankeyCard, tokensCard, aiStatsCard, latencyCard } from './stats-ui.js';
+import { keepViewport } from './viewport.js';
 import { loader, loaderNames } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
 import { profileSection } from './profile-ui.js';
@@ -32,7 +33,9 @@ export const THEMES = [
   { id: 'studio-clair', name: 'Studio clair', c: ['#fafafa', '#ffffff', '#18181b', '#18181b'] },
   { id: 'studio-sombre', name: 'Studio sombre', c: ['#171717', '#121212', '#fafafa', '#fafafa'] },
   { id: 'obsidian', name: 'Obsidian', c: ['#0d0b11', '#121016', '#a78bfa', '#e8e4f0'] },
-  { id: 'paul', name: 'Paul', c: ['#0d0d0d', '#141414', '#ff9500', '#f5f5f7'] },
+  { id: 'paul', name: 'Paul (auto)', c: ['linear-gradient(135deg, #f2ede3 50%, #17140f 50%)', 'linear-gradient(135deg, #fdfaf6 50%, #26211a 50%)', '#c0522a', '#a39d93'] },
+  { id: 'paul-clair', name: 'Paul clair', c: ['#f2ede3', '#fdfaf6', '#c0522a', '#1a1a1a'] },
+  { id: 'paul-sombre', name: 'Paul sombre', c: ['#17140f', '#26211a', '#e8734a', '#f2ede3'] },
   { id: 'basique', name: 'Basique', c: ['#f4f5f7', '#ffffff', '#3b6ef5', '#1d1f24'] },
   { id: 'oled', name: 'OLED', c: ['#000000', '#000000', '#e5e5e5', '#d4d4d4'] },
   { id: 'github', name: 'GitHub', c: ['#010409', '#0d1117', '#2f81f7', '#e6edf3'] },
@@ -47,7 +50,8 @@ function setTheme(id) {
 }
 // « Studio (auto) » suit le clair/sombre de l'appareil : on remet à jour quand il change.
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
-  if (document.documentElement.dataset.theme === 'studio') setTheme('studio');
+  const cur = document.documentElement.dataset.theme;
+  if (cur === 'studio' || cur === 'paul') setTheme(cur);
 });
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -311,6 +315,8 @@ async function startApp() {
   const app = h('div', { class: `app${LS.get('abm-left-closed', false) ? ' left-closed' : ''}`, id: 'app' }, ribbon, left, main, right, nav, scrim);
   $('#root').replaceChildren(app);
   els = { app, main, right: $('#right-body'), tree: $('#tree'), nav };
+  state.stopViewport?.();
+  state.stopViewport = keepViewport(app);
   installSwipe(app);
   installContextMenus();
   installTreeDrop(els.tree.closest('.side-body'));
@@ -1883,9 +1889,19 @@ function folderColor(folder) {
   const light = cssVar('--bg').startsWith('#f') || cssVar('--bg') === '#ffffff';
   return `hsl(${FOLDER_HUES[hsh % FOLDER_HUES.length]} 70% ${light ? 45 : 66}%)`;
 }
+// mélange de deux couleurs #rrggbb (t = 0 : la 1re, 1 : la 2e) ; sinon la 2e
+function mixHex(a, b, t) {
+  const p = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : null);
+  const x = p(a); const y = p(b);
+  if (!x || !y) return b || a || '#888888';
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(', ')})`;
+}
 function nodeColor(n) {
   if (n.type === 'missing') return cssVar('--text-3');
   if (n.type === 'tag') return cssVar('--warn') || '#e5a50a';
+  // v0.14 : couleur au choix (dossier, premier tag, nombre de liens)
+  if (graphOpts.color === 'tag') return n.tags?.length ? folderColor(n.tags[0]) : cssVar('--text-3');
+  if (graphOpts.color === 'links') return mixHex(cssVar('--text-3'), cssVar('--accent'), Math.min(1, Math.sqrt(n.degree || 0) / 4));
   return folderColor(n.folder);
 }
 // Forces du graphe : les notes sans lien sont tirées vers le centre (comme une gravité) au lieu
@@ -1958,6 +1974,7 @@ function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } 
   el.__graph = g; // lu par les tests e2e (positions des nœuds)
   if (touch) el.append(pick);
   g.__spread = (v) => { graphForces(g, v); g.d3ReheatSimulation(); };
+  g.__redraw = () => { g.nodeCanvasObject(g.nodeCanvasObject()); };
   g.__setData = (data) => {
     neighbors.clear();
     for (const l of data.links) {
@@ -1988,7 +2005,7 @@ async function buildMiniGraph(el, path) {
   state.miniGraph = g;
 }
 
-const graphOpts = { unresolved: LS.get('abm-g-unresolved', true), tags: LS.get('abm-g-tags', false), orphans: LS.get('abm-g-orphans', true), filter: '' };
+const graphOpts = { unresolved: LS.get('abm-g-unresolved', true), tags: LS.get('abm-g-tags', false), orphans: LS.get('abm-g-orphans', true), filter: '', color: LS.get('abm-g-color', 'folder'), sort: LS.get('abm-g-sort', 'links') };
 async function showGraph() {
   state.route = 'graph'; setNav('graph'); document.title = T('Graphe · Mémoire');
   renderRightPanel();
@@ -1998,12 +2015,66 @@ async function showGraph() {
   const filter = h('input', { class: 'input', type: 'search', placeholder: T('Filtrer (titre, dossier, tag)…'), value: graphOpts.filter, oninput: debounce((e) => { graphOpts.filter = e.target.value; loadGraphData(); }, 200) });
   const spreadIn = h('input', { type: 'range', min: '0.5', max: '2', step: '0.1', value: String(LS.get('abm-g-spread', 1)), 'aria-label': T('Écartement des notes'),
     oninput: debounce((e) => { const v = Number(e.target.value); LS.set('abm-g-spread', v); state.graph?.__spread(v); }, 120) });
-  const tools = h('div', { class: `graph-tools${LS.get('abm-g-tools', !isMobile()) ? '' : ' hidden'}` }, filter, check('unresolved', T('Notes pas encore créées')), check('tags', T('Afficher les tags')), check('orphans', T('Notes sans lien')),
+  // v0.14 : choix en pastilles (couleur des notes, tri de la liste)
+  const seg = (key, opts, after) => {
+    const box = h('div', { class: 'seg graph-seg', role: 'radiogroup' });
+    const draw = () => box.replaceChildren(...opts.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: `seg-opt${graphOpts[key] === v ? ' on' : ''}`, 'aria-checked': String(graphOpts[key] === v), 'data-g-opt': `${key}:${v}`,
+      onclick: () => { graphOpts[key] = v; LS.set(`abm-g-${key}`, v); draw(); after(); } }, label)));
+    draw();
+    return box;
+  };
+  const colorSeg = seg('color', [['folder', T('Dossier')], ['tag', T('Tag')], ['links', T('Liens')]], () => state.graph?.__redraw?.());
+  const sortSeg = seg('sort', [['links', T('Les plus liées')], ['name', T('A → Z')], ['folder', T('Dossier')]], () => drawGraphList());
+  const closeBtn = h('button', { class: 'icon-btn graph-tools-close', type: 'button', 'aria-label': T('Fermer'), onclick: () => setTools(false) }, ico('cross'));
+  const tools = h('div', { class: `graph-tools${LS.get('abm-g-tools', !isMobile()) ? '' : ' hidden'}`, 'data-graph-tools': '' },
+    h('div', { class: 'graph-tools-head' }, h('span', { class: 'sheet-grab', 'aria-hidden': 'true' }), h('b', { text: T('Filtres et affichage') }), closeBtn),
+    filter,
+    h('div', { class: 'graph-field' }, h('small', { text: T('Couleur des notes') }), colorSeg),
+    check('tags', T('Afficher les tags')), check('unresolved', T('Notes pas encore créées')), check('orphans', T('Notes sans lien')),
     h('label', { class: 'graph-range' }, h('span', { text: T('Écartement') }), spreadIn),
-    h('button', { class: 'btn', onclick: () => state.graph?.zoomToFit(500, isMobile() ? 24 : 40) }, T('Recentrer')));
-  const toggleTools = iconBtn('filter', T('Filtres'), () => { tools.classList.toggle('hidden'); LS.set('abm-g-tools', !tools.classList.contains('hidden')); });
-  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: center ? T('Graphe autour de {name}', { name: stripMd(center.split('/').pop()) }) : T('Graphe') })), toggleTools,
-    center ? iconBtn('arrow-left', T('Tout le graphe'), () => go('/graph')) : null), el, tools, h('div', { class: 'graph-legend', id: 'graph-legend' }));
+    h('button', { class: 'btn', onclick: () => state.graph?.zoomToFit(500, isMobile() ? 24 : 40) }, ico('compass', 'ic-s'), T('Recentrer')));
+  // la liste des notes du graphe, triée (les plus liées, A → Z, par dossier)
+  const listBox = h('div', { class: 'graph-list-body' });
+  const list = h('div', { class: `graph-list${LS.get('abm-g-list', false) ? '' : ' hidden'}`, 'data-graph-list': '' },
+    h('div', { class: 'graph-tools-head' }, h('span', { class: 'sheet-grab', 'aria-hidden': 'true' }), h('b', { text: T('Trier les notes') }),
+      h('button', { class: 'icon-btn graph-tools-close', type: 'button', 'aria-label': T('Fermer'), onclick: () => setList(false) }, ico('cross'))),
+    sortSeg, listBox);
+  const setTools = (on) => { tools.classList.toggle('hidden', !on); LS.set('abm-g-tools', on); if (on && isMobile()) setList(false); syncDock(); };
+  const setList = (on) => { list.classList.toggle('hidden', !on); LS.set('abm-g-list', on); if (on) { drawGraphList(); if (isMobile()) setTools(false); } syncDock(); };
+  const toggleTools = iconBtn('filter', T('Filtres'), () => setTools(tools.classList.contains('hidden')));
+  const toggleList = iconBtn('dot-list', T('Trier les notes'), () => setList(list.classList.contains('hidden')));
+  // téléphone : une barre de boutons en bas du graphe, toujours visible (filtres, tri, tags, recentrer)
+  const dockBtn = (icon, label, on, attrs = {}) => h('button', { type: 'button', class: 'graph-dock-btn', onclick: on, ...attrs }, ico(icon, 'ic-s'), h('span', { text: label }));
+  const tagBtn = dockBtn('tag', T('Tags'), () => { graphOpts.tags = !graphOpts.tags; LS.set('abm-g-tags', graphOpts.tags); const box = tools.querySelectorAll('input[type=checkbox]')[0]; if (box) box.checked = graphOpts.tags; syncDock(); loadGraphData(); }, { 'data-g-dock': 'tags' });
+  const gdock = h('div', { class: 'graph-dock', 'data-graph-dock': '' },
+    dockBtn('filter', T('Filtres'), () => setTools(tools.classList.contains('hidden')), { 'data-g-dock': 'tools' }),
+    dockBtn('dot-list', T('Trier'), () => setList(list.classList.contains('hidden')), { 'data-g-dock': 'list' }),
+    tagBtn,
+    dockBtn('compass', T('Recentrer'), () => state.graph?.zoomToFit(500, 24), { 'data-g-dock': 'fit' }));
+  function syncDock() {
+    gdock.querySelector('[data-g-dock=tools]')?.classList.toggle('on', !tools.classList.contains('hidden'));
+    gdock.querySelector('[data-g-dock=list]')?.classList.toggle('on', !list.classList.contains('hidden'));
+    tagBtn.classList.toggle('on', !!graphOpts.tags);
+    tagBtn.setAttribute('aria-pressed', String(!!graphOpts.tags));
+  }
+  syncDock();
+  function drawGraphList() {
+    if (list.classList.contains('hidden')) return;
+    const notes = (state.graph?.graphData().nodes || []).filter((n) => n.type === 'note');
+    const by = graphOpts.sort;
+    notes.sort(by === 'name' ? (a, b) => a.title.localeCompare(b.title, LOCALE)
+      : by === 'folder' ? (a, b) => (a.folder || '').localeCompare(b.folder || '', LOCALE) || a.title.localeCompare(b.title, LOCALE)
+        : (a, b) => (b.degree || 0) - (a.degree || 0) || a.title.localeCompare(b.title, LOCALE));
+    listBox.replaceChildren(...(notes.length ? notes.slice(0, 300).map((n, i) => h('div', { class: 'graph-list-row', 'data-graph-row': n.id, style: { '--i': String(Math.min(i, 14)) } },
+      h('i', { class: 'graph-dot', style: { background: nodeColor(n) } }),
+      h('button', { type: 'button', class: 'graph-list-name', onclick: () => go(noteUrl(n.id)) }, h('b', { text: n.title }), h('small', { text: [n.folder || T('racine'), ...(n.tags || []).slice(0, 2).map((t) => `#${t}`)].join(' · ') })),
+      h('span', { class: 'graph-list-n', title: T('Liens'), text: String(n.degree || 0) }),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': T('Voir dans le graphe'), onclick: () => { const g = state.graph; if (!g || n.x == null) return; if (isMobile()) setList(false); g.centerAt(n.x, n.y, 500); g.zoom(3, 500); } }, ico('search', 'ic-s'))))
+      : [h('p', { class: 'empty', text: T('Aucune note à afficher.') })]));
+  }
+  state.graphList = drawGraphList;
+  setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: center ? T('Graphe autour de {name}', { name: stripMd(center.split('/').pop()) }) : T('Graphe') })), toggleList, toggleTools,
+    center ? iconBtn('arrow-left', T('Tout le graphe'), () => go('/graph')) : null), el, tools, list, gdock, h('div', { class: 'graph-legend', id: 'graph-legend' }));
   state.graph = makeGraph(el, { spread: LS.get('abm-g-spread', 1), onClick: (n) => { if (n.type === 'note') go(noteUrl(n.id)); else if (n.type === 'tag') go(`/search?tag=${encodeURIComponent(n.id.slice(4))}`); else if (n.type === 'missing') createNote(n.title).catch((e) => toast(T(e.message), { err: true })); } });
   state.graphCenter = center;
   await loadGraphData(true);
@@ -2030,6 +2101,7 @@ async function loadGraphData(first = false) {
   nodes = nodes.map((n) => { const o = old.get(n.id); return o ? Object.assign(o, n) : { ...n }; });
   g.__setData({ nodes, links: links.map((l) => ({ ...l })) });
   if (first) g.onEngineStop(() => { if (!g.__fitted) { g.__fitted = true; g.zoomToFit(500, isMobile() ? 24 : 50); } });
+  state.graphList?.();
   const tops = [...new Set(nodes.filter((n) => n.type === 'note').map((n) => (n.folder || '').split('/')[0]))].slice(0, 8);
   const legend = $('#graph-legend');
   if (legend) legend.replaceChildren(h('div', { text: `${nodes.filter((n) => n.type === 'note').length} notes · ${links.length} liens` }),
@@ -2110,6 +2182,7 @@ function statsSection() {
   const sankey = sankeyCard({ statsFlows: () => flows });
   const tokens = tokensCard();
   const aiCard = aiStatsCard();
+  const latCard = latencyCard();
   const agentsBox = h('div', { class: 'stats-agents' }, h('p', { class: 'empty', text: T('Chargement…') }));
   const periods = [7, 30, 90].map((d) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-days': String(d), onclick: () => { days = d; LS.set('abm-stats-days', d); sync(); load(); } }, T('{n} jours', { n: d })));
   const sync = () => periods.forEach((b) => { const on = Number(b.dataset.days) === days; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
@@ -2139,6 +2212,7 @@ function statsSection() {
     if (sig !== flows.sig) { flows = st.flows || []; flows.sig = sig; sankey.draw(); }
     tokens.load();
     aiCard.load(days);
+    latCard.load(days);
     const row = (a, label, sub) => h('div', { class: `stats-agent${a.web ? ' web' : ''}` },
       h('div', { class: 'stats-agent-head' },
         h('span', { class: 'stats-avatar', text: a.web ? '' : (a.name.trim()[0] || '?').toUpperCase() }, a.web ? ico('user', 'ic-s') : null),
@@ -2160,7 +2234,7 @@ function statsSection() {
   const timer = setInterval(() => { if (!document.contains(agentsBox)) return clearInterval(timer); if (!document.hidden) load(); }, 15000);
   return [
     h('div', { class: 'field' }, h('label', { text: T('Période') }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': T('Période') }, periods)),
-    cols, aiCard.el, sankey.el, tokens.el,
+    cols, latCard.el, aiCard.el, sankey.el, tokens.el,
     h('h2', { text: T('Par agent') }),
     note(T('Chaque agent est reconnu par le nom de son jeton API ou de sa connexion MCP. Le contenu des requêtes n\'est jamais gardé.')),
     agentsBox, reset];
@@ -2214,7 +2288,7 @@ const SETTINGS = [
   { id: 'partages', group: 'base', owner: true, icon: 'link', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes'), keys: () => 'lien partage' },
   { id: 'comptes', group: 'serveur', owner: true, icon: 'users', title: () => T('Comptes'), desc: () => T('Inviter des personnes, limite d\'espace, accès à l\'IA'), keys: () => 'utilisateurs invitation quota go' },
   { id: 'internet', group: 'serveur', owner: true, icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare'), keys: () => 'cloudflare tunnel domaine' },
-  { id: 'stats', group: 'serveur', owner: true, icon: 'grid', title: () => T('Stats'), desc: () => T('Agents, vitesse de l\'IA (tok/s) et avis 👍 👎'), keys: () => 'statistiques tokens tok/s vitesse avis commentaires' },
+  { id: 'stats', group: 'serveur', owner: true, icon: 'grid', title: () => T('Stats'), desc: () => T('Agents, temps de réponse (ms), vitesse de l\'IA et avis'), keys: () => 'statistiques tokens tok/s vitesse avis commentaires millisecondes ms latence temps de réponse' },
   { id: 'apropos', group: 'aide', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide'), keys: () => 'version mise à jour visite guidée' },
 ];
 async function showSettings(sub = '') {

@@ -56,31 +56,129 @@
   --selection: rgba(167, 139, 250, .3);
 }
 
-/* Paul : orange, SN Pro, arrondis façon Apple */
-[data-theme="paul"] {
+/* Paul (v0.14) : le design system « Style Paul ». Crème et terre cuite, capsules, pas d'ombres portées.
+   « paul » suit le clair/sombre de l'appareil ; « paul-clair » et « paul-sombre » le forcent. */
+[data-theme="paul"], [data-theme="paul-clair"] {
+  color-scheme: light;
+  --radius-s: 10px;
+  --radius: 14px;
+  --radius-l: 22px;
+  --bg: #f2ede3;
+  --bg-2: #ede7db;
+  --bg-3: #e6dfd1;
+  --surface: #fdfaf6;
+  --hover: rgba(26, 26, 26, .05);
+  --border: rgba(0, 0, 0, .1);
+  --text: #1a1a1a;
+  --text-2: #666666;
+  --text-3: #8f8a81;
+  --accent: #c0522a;
+  --accent-2: #a63f19;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(192, 82, 42, .12);
+  --link: #a63f19;
+  --danger: #b3261e;
+  --ok: #3f5f45;
+  --warn: #9a6200;
+  --code-bg: #ede7db;
+  --graph-node: #8f8a81;
+  --graph-link: rgba(192, 82, 42, .22);
+  --graph-missing: #d6cfc2;
+  --selection: rgba(192, 82, 42, .2);
+  --shadow: none;
+  --shadow-s: none;
+  --ring: rgba(192, 82, 42, .28);
+  --ink: #1a1a1a;
+  --on-ink: #f2ede3;
+  --border-strong: #767676;
+  --press: inset 0 -3px 0 rgba(0, 0, 0, .06);
+  --press-strong: inset 0 -3px 0 rgba(0, 0, 0, .18);
+  --raise: 0 1px 2px rgba(0, 0, 0, .08);
+  --glass: rgba(242, 237, 227, .86);
+  --ai: #c0522a;
+  --ai-2: #e8734a;
+}
+[data-theme="paul-sombre"] {
   color-scheme: dark;
   --radius-s: 10px;
   --radius: 14px;
   --radius-l: 22px;
-  --bg: #141414;
-  --bg-2: #1b1b1d;
-  --bg-3: #252528;
-  --surface: #1f1f22;
-  --hover: rgba(255, 149, 0, .09);
-  --border: #2e2e32;
-  --text: #f5f5f7;
-  --text-2: #a1a1a6;
-  --text-3: #6e6e73;
-  --accent: #ff9500;
-  --accent-2: #ff7a00;
-  --accent-text: #1f1200;
-  --accent-soft: rgba(255, 149, 0, .16);
-  --link: #ffb340;
-  --code-bg: #232326;
-  --graph-node: #9a9aa0;
-  --graph-link: rgba(255, 149, 0, .25);
-  --graph-missing: #48484c;
-  --selection: rgba(255, 149, 0, .3);
+  --bg: #17140f;
+  --bg-2: #201c15;
+  --bg-3: #2b261e;
+  --surface: #26211a;
+  --hover: rgba(255, 255, 255, .06);
+  --border: rgba(255, 255, 255, .1);
+  --text: #f2ede3;
+  --text-2: #a39d93;
+  --text-3: #7d786f;
+  --accent: #e8734a;
+  --accent-2: #f08a64;
+  --accent-text: #17140f;
+  --accent-soft: rgba(232, 115, 74, .16);
+  --link: #e8734a;
+  --danger: #f2877c;
+  --ok: #8fbf98;
+  --warn: #e3b45b;
+  --code-bg: #201c15;
+  --graph-node: #a39d93;
+  --graph-link: rgba(232, 115, 74, .25);
+  --graph-missing: #3d372d;
+  --selection: rgba(232, 115, 74, .28);
+  --shadow: none;
+  --shadow-s: none;
+  --ring: rgba(232, 115, 74, .32);
+  --ink: #f2ede3;
+  --on-ink: #17140f;
+  --border-strong: #7d786f;
+  --press: inset 0 -3px 0 rgba(0, 0, 0, .35);
+  --press-strong: inset 0 -3px 0 rgba(0, 0, 0, .25);
+  --raise: 0 1px 2px rgba(0, 0, 0, .4);
+  --glass: rgba(23, 20, 15, .86);
+  --ai: #e8734a;
+  --ai-2: #f2a27f;
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="paul"] {
+    color-scheme: dark;
+    --radius-s: 10px;
+    --radius: 14px;
+    --radius-l: 22px;
+    --bg: #17140f;
+    --bg-2: #201c15;
+    --bg-3: #2b261e;
+    --surface: #26211a;
+    --hover: rgba(255, 255, 255, .06);
+    --border: rgba(255, 255, 255, .1);
+    --text: #f2ede3;
+    --text-2: #a39d93;
+    --text-3: #7d786f;
+    --accent: #e8734a;
+    --accent-2: #f08a64;
+    --accent-text: #17140f;
+    --accent-soft: rgba(232, 115, 74, .16);
+    --link: #e8734a;
+    --danger: #f2877c;
+    --ok: #8fbf98;
+    --warn: #e3b45b;
+    --code-bg: #201c15;
+    --graph-node: #a39d93;
+    --graph-link: rgba(232, 115, 74, .25);
+    --graph-missing: #3d372d;
+    --selection: rgba(232, 115, 74, .28);
+    --shadow: none;
+    --shadow-s: none;
+    --ring: rgba(232, 115, 74, .32);
+    --ink: #f2ede3;
+    --on-ink: #17140f;
+    --border-strong: #7d786f;
+    --press: inset 0 -3px 0 rgba(0, 0, 0, .35);
+    --press-strong: inset 0 -3px 0 rgba(0, 0, 0, .25);
+    --raise: 0 1px 2px rgba(0, 0, 0, .4);
+    --glass: rgba(23, 20, 15, .86);
+    --ai: #e8734a;
+    --ai-2: #f2a27f;
+  }
 }
 
 /* Basique : clair et neutre */
@@ -327,3 +425,88 @@
 :root[data-theme^="studio"] .theme-card.on { border-color: var(--text); box-shadow: 0 0 0 3px var(--ring); }
 :root[data-theme^="studio"] .md code { background: var(--bg-3); border-radius: 6px; }
 :root[data-theme^="studio"] .md pre { border: 1px solid var(--border); }
+
+/* Paul (v0.14) : composants du design system « Style Paul ».
+   Contrôles en capsules, blocs à rayons fixes (squircle quand le navigateur sait), aucune ombre portée,
+   ombre intérieure en bas pour l'effet « appuyable », une seule action en accent par écran. */
+:root[data-theme^="paul"] { --pd-ease: cubic-bezier(.32, .72, 0, 1); --pd-spring: cubic-bezier(.34, 1.56, .64, 1); }
+:root[data-theme^="paul"] body { -webkit-font-smoothing: antialiased; }
+:root[data-theme^="paul"] h1, :root[data-theme^="paul"] h2, :root[data-theme^="paul"] h3 { font-weight: 700; letter-spacing: -.02em; }
+:root[data-theme^="paul"] .btn { min-height: 44px; padding: 0 18px; border-radius: 999px; border-color: var(--border); background: var(--surface); box-shadow: var(--press); transition: transform .16s var(--pd-ease), background-color var(--dur) var(--ease), box-shadow .16s var(--pd-ease), border-color var(--dur) var(--ease); }
+:root[data-theme^="paul"] .btn:hover { border-color: var(--border-strong); }
+:root[data-theme^="paul"] .btn:active { transform: translateY(1px) scale(.98); box-shadow: none; }
+:root[data-theme^="paul"] .btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; box-shadow: var(--press-strong); }
+:root[data-theme^="paul"] .btn.primary:hover { background: var(--accent-2); box-shadow: var(--press-strong); }
+:root[data-theme^="paul"] .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+:root[data-theme^="paul"] .btn.ghost:hover { background: var(--hover); }
+:root[data-theme^="paul"] .btn.small { min-height: 36px; }
+:root[data-theme^="paul"] .icon-btn { border-radius: 999px; }
+:root[data-theme^="paul"] .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
+:root[data-theme^="paul"] .icon-btn:active { transform: scale(.9); }
+:root[data-theme^="paul"] .input:not(.chat-input) { min-height: 44px; border-radius: 999px; background: var(--surface); padding: 0 18px; }
+:root[data-theme^="paul"] textarea.input:not(.chat-input) { border-radius: var(--radius); padding: 10px 16px; }
+:root[data-theme^="paul"] .input:not(.chat-input):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+:root[data-theme^="paul"] :focus-visible { outline-color: var(--accent); }
+:root[data-theme^="paul"] .chip { background: var(--accent-soft); color: var(--link); box-shadow: none; }
+:root[data-theme^="paul"] .lang-chip { min-height: 44px; background: var(--surface); box-shadow: var(--press); }
+:root[data-theme^="paul"] .lang-chip:active { transform: translateY(1px); box-shadow: none; }
+:root[data-theme^="paul"] .badge { background: var(--accent-soft); color: var(--link); }
+:root[data-theme^="paul"] .seg { border-radius: 999px; padding: 3px; background: var(--bg-2); }
+:root[data-theme^="paul"] .seg-opt { height: 32px; padding: 0 14px; border-radius: 999px; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+:root[data-theme^="paul"] .seg-opt.on { background: var(--surface); color: var(--text); box-shadow: var(--raise); }
+:root[data-theme^="paul"] .card, :root[data-theme^="paul"] .tok-tile, :root[data-theme^="paul"] .modal, :root[data-theme^="paul"] .auth-card, :root[data-theme^="paul"] .theme-card { corner-shape: squircle; }
+:root[data-theme^="paul"] .card { border-radius: var(--radius-l); border-color: var(--border); box-shadow: none; animation: pd-rise .42s var(--pd-ease) both; }
+:root[data-theme^="paul"] .tok-tile { border-radius: var(--radius); background: var(--surface); }
+:root[data-theme^="paul"] .modal, :root[data-theme^="paul"] .auth-card { border-radius: 26px; box-shadow: none; border: 1px solid var(--border); }
+:root[data-theme^="paul"] .modal { animation: pop .34s var(--pd-spring) both; }
+:root[data-theme^="paul"] .toast { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+:root[data-theme^="paul"] .theme-card { border-width: 1px; }
+:root[data-theme^="paul"] .theme-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+:root[data-theme^="paul"] .topbar { background: var(--glass); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+:root[data-theme^="paul"] .tree-item, :root[data-theme^="paul"] .settings-link, :root[data-theme^="paul"] .chat-item { border-radius: 999px; transition: background-color var(--dur) var(--ease), transform .16s var(--pd-ease); }
+:root[data-theme^="paul"] .tree-item:active, :root[data-theme^="paul"] .settings-link:active, :root[data-theme^="paul"] .chat-item:active { transform: scale(.98); }
+:root[data-theme^="paul"] .tree-item.active, :root[data-theme^="paul"] .settings-link.on, :root[data-theme^="paul"] .chat-item.on { background: var(--accent-soft); color: var(--text); box-shadow: none; }
+:root[data-theme^="paul"] .settings-link .settings-ico { border-radius: 10px; background: var(--bg-2); color: var(--text-2); }
+:root[data-theme^="paul"] .settings-link.on .settings-ico { background: var(--accent); color: var(--accent-text); }
+:root[data-theme^="paul"] .md code { background: var(--bg-2); border-radius: 6px; }
+:root[data-theme^="paul"] .md pre { border: 1px solid var(--border); border-radius: var(--radius); }
+
+/* Interrupteurs : les cases à cocher des réglages deviennent des interrupteurs 51×31 (bouton de 27). */
+:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input) {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 51px; height: 31px; margin: 0;
+  border-radius: 999px; background: color-mix(in srgb, var(--text) 18%, var(--bg-2)); cursor: pointer;
+  transition: background-color .25s var(--pd-ease); vertical-align: middle;
+}
+:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input)::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+  background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, .18); transition: transform .3s var(--pd-spring);
+}
+:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input):checked { background: var(--ok); }
+:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input):checked::after { transform: translateX(20px); }
+:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input):disabled { opacity: .45; }
+
+/* Barre du bas (mobile) et barre du graphe. */
+:root[data-theme^="paul"] .bottom-nav { --dock-bg: var(--bg); }
+:root[data-theme^="paul"] .graph-dock { background: var(--surface); border-color: var(--border); box-shadow: none; }
+:root[data-theme^="paul"] .graph-dock .on { background: var(--accent); color: var(--accent-text); }
+
+/* L'assistant IA et le chat : bulle de l'utilisateur en encre, zone de saisie en capsule, bouton envoyer en accent. */
+:root[data-theme^="paul"] .chat-msg.user, :root[data-theme^="paul"] .ai-msg.user { background: var(--ink); color: var(--on-ink); box-shadow: none; border-radius: 22px 22px 6px 22px; animation: pd-bubble .36s var(--pd-spring) both; transform-origin: 100% 100%; }
+:root[data-theme^="paul"] .chat-msg.assistant, :root[data-theme^="paul"] .ai-msg.assistant { animation: pd-rise .4s var(--pd-ease) both; }
+:root[data-theme^="paul"] .composer, :root[data-theme^="paul"] .chat-compose { border-radius: 26px; background: var(--surface); box-shadow: var(--press); border-color: var(--border); }
+:root[data-theme^="paul"] .composer:focus-within, :root[data-theme^="paul"] .chat-compose:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+:root[data-theme^="paul"] .composer .chat-send, :root[data-theme^="paul"] .chat-send, :root[data-theme^="paul"] .ai-send { background: var(--accent); color: var(--accent-text); box-shadow: var(--press-strong); border-radius: 999px; }
+:root[data-theme^="paul"] .composer .chat-send:active, :root[data-theme^="paul"] .chat-send:active, :root[data-theme^="paul"] .ai-send:active { transform: scale(.9); box-shadow: none; }
+:root[data-theme^="paul"] .composer .chat-stop { background: var(--ink); color: var(--on-ink); }
+:root[data-theme^="paul"] .composer-btn { height: 36px; min-width: 36px; }
+:root[data-theme^="paul"] .composer-btn:active { transform: scale(.94); }
+:root[data-theme^="paul"] .ai-input { border-radius: 22px; }
+:root[data-theme^="paul"] .ai-think, :root[data-theme^="paul"] .ai-web { --ai-c: var(--accent); }
+
+/* Animations du design system : montée douce, bulle qui « pousse », pression. */
+@keyframes pd-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes pd-bubble { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme^="paul"] .card, :root[data-theme^="paul"] .chat-msg, :root[data-theme^="paul"] .ai-msg, :root[data-theme^="paul"] .modal { animation: none; }
+  :root[data-theme^="paul"] label > input[type="checkbox"]::after { transition: none; }
+}

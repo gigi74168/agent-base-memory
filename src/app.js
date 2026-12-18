@@ -182,15 +182,18 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   // compte chaque requête de l'API (qui, quoi, erreur ou pas) pour l'onglet Stats des réglages
   app.use('/api/v1', (req, res, next) => {
+    const t0 = process.hrtime.bigint();
     res.on('finish', () => {
       const p = req.principal;
       if (!p || (req.method === 'GET' && /^\/api\/v1\/stats\b/.test(req.originalUrl))) return;
-      stats.record({ who: p.name, kind: p.kind, via: 'api', action: apiAction(req), error: res.statusCode >= 400 });
+      const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+      stats.record({ who: p.name, kind: p.kind, via: 'api', action: apiAction(req), error: res.statusCode >= 400, ms, status: res.statusCode });
     });
     next();
   });
   app.get('/api/v1/stats', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.summary({ days: req.query.days })));
   app.get('/api/v1/stats/ai', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.aiSummary({ days: req.query.days })));
+  app.get('/api/v1/stats/latency', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.latencySummary({ days: req.query.days, recent: req.query.recent })));
   app.get('/api/v1/stats/tokens', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.tokenSummary()));
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
   app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases, stats }));
@@ -206,15 +209,20 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     if (req.method !== 'POST') return;
     const { name: who, kind } = req.principal;
     const actions = mcpActions(req.body);
-    for (const action of actions) stats.record({ who, kind, via: 'mcp', action });
     if (!actions.length) return;
+    const t0 = process.hrtime.bigint();
     let output = 0;
     const take = (c) => { if (c != null && typeof c !== 'function') output += estimateTokens(Buffer.isBuffer(c) ? c.toString('utf8') : String(c)); };
     const write = res.write.bind(res);
     const end = res.end.bind(res);
     res.write = (c, ...a) => { take(c); return write(c, ...a); };
     res.end = (c, ...a) => { take(c); return end(c, ...a); };
-    res.on('finish', () => stats.tokens({ who, kind, input: estimateTokens(JSON.stringify(req.body ?? '')), output }));
+    res.on('finish', () => {
+      // temps de réponse du MCP : partagé entre les actions d'un lot
+      const ms = Number(process.hrtime.bigint() - t0) / 1e6 / actions.length;
+      for (const action of actions) stats.record({ who, kind, via: 'mcp', action, ms, status: res.statusCode, error: res.statusCode >= 400 });
+      stats.tokens({ who, kind, input: estimateTokens(JSON.stringify(req.body ?? '')), output });
+    });
   };
   const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });
   app.all('/mcp', mcpJson, (req, res, next) => {

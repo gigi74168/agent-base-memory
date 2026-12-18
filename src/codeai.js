@@ -35,6 +35,17 @@ const THINK_PARAMS = {
   custom: { reasoning_effort: 'medium', think: true, chat_template_kwargs: { enable_thinking: true } },
 };
 
+// Si le fournisseur refuse (400/422) tous ces paramètres, on essaie d'abord avec le seul
+// chat_template_kwargs (llama.cpp, vLLM), puis sans rien.
+const THINK_LIGHT = { chat_template_kwargs: { enable_thinking: true } };
+// Gemma 4 : la réflexion s'allume avec la balise <|think|> au début du message système (doc de Google).
+// Utile quand la passerelle ignore les paramètres. Essayée par « Tester », puis gardée si elle marche.
+export const GEMMA4 = /gemma[-_ .]?4/i;
+export const GEMMA_THINK = '<|think|>';
+// Passerelles qui listent leurs modèles avec leurs capacités (« reasoning ») sans clé.
+const CAPS_URL = { elephantpool: (base) => `${base}/public/models` };
+const CAPS_TTL = 10 * 60_000;
+
 // fournisseurs qui donnent les tokens à la fin d'une réponse en flux si on le demande
 const USAGE_IN_STREAM = new Set(['openai', 'openrouter']);
 
@@ -214,6 +225,9 @@ export class CodeAI {
       next.webUrl = u;
     }
     if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
+    // fournisseur, adresse ou modèle changés : on oublie les refus de réflexion et les capacités
+    // retenus (avant la v0.14, un refus restait en mémoire jusqu'au redémarrage : « ça ne rafraîchit pas »)
+    if (['provider', 'url', 'model', 'chatModel', 'chatThink', 'key'].some((k) => next[k] !== this.data[k])) { this.noThink?.clear(); this.thinkLight?.clear(); this.caps = null; }
     this.data = next;
     await this.save();
     return this.status();
@@ -308,6 +322,25 @@ export class CodeAI {
     return { text: cleanCompletion(raw, input), ms, model: s.model };
   }
 
+  // Capacités des modèles chez les passerelles qui les publient (ElephantPool : /public/models).
+  // Renvoie { reasoning: true|false|null, reasoningModels: [ids servis avec « reasoning »] } ou null.
+  async reasoningCaps(s = this.chatSettings()) {
+    const make = CAPS_URL[s.provider];
+    if (!make) return null;
+    const base = this.baseUrl(s);
+    if (!this.caps || this.caps.base !== base || Date.now() - this.caps.at > CAPS_TTL) {
+      try {
+        const out = await this.call(make(base), { method: 'GET', s });
+        const list = (out.data || out.models || []).filter((m) => m && m.id);
+        this.caps = { base, at: Date.now(), list: list.map((m) => ({ id: String(m.id), live: Number(m.hosts_live ?? 1) > 0, caps: Array.isArray(m.capabilities) ? m.capabilities.map(String) : [] })) };
+      } catch (e) { this.caps = { base, at: Date.now(), list: [], error: e.message }; }
+    }
+    const list = this.caps.list;
+    if (!list.length) return null;
+    const me = list.find((m) => m.id === s.model);
+    return { reasoning: me ? me.caps.includes('reasoning') : null, reasoningModels: list.filter((m) => m.live && m.caps.includes('reasoning')).map((m) => m.id).slice(0, 12) };
+  }
+
   // Discussion (chatbot et assistant de code) : renvoie le texte morceau par morceau (onDelta).
   // messages : [{ role: 'system'|'user'|'assistant', content }]
   // onThink(texte) : la réflexion du modèle, en direct (think: false pour un petit appel sans réflexion).
@@ -326,9 +359,22 @@ export class CodeAI {
     if (retryThink) this.noThink.delete(thinkKey);
     const cached = askThink && this.noThink.has(thinkKey);
     if (cached) askThink = false;
-    const thinkExtra = askThink ? (ollama ? { think: true } : THINK_PARAMS[s.provider] || {}) : {};
+    // passerelle qui n'accepte que chat_template_kwargs (retenu au 2e essai) : on n'envoie plus que lui
+    this.thinkLight ||= new Set();
+    if (retryThink) this.thinkLight.delete(thinkKey);
+    const thinkExtra = askThink ? (ollama ? { think: true } : this.thinkLight.has(thinkKey) ? { ...THINK_LIGHT } : THINK_PARAMS[s.provider] || {}) : {};
+    // Gemma 4 hors Ollama : balise <|think|> dans le message système, si « Tester » l'essaie ou si elle a déjà marché
+    this.data.thinkTag ||= {};
+    const tagState = this.data.thinkTag[thinkKey] || null;
+    const useTag = think && this.settings.chatThink !== false && !ollama && GEMMA4.test(s.model || '') && (retryThink || tagState === 'ok');
+    if (useTag) {
+      const i = messages.findIndex((m) => m.role === 'system');
+      messages = i === -1 ? [{ role: 'system', content: GEMMA_THINK }, ...messages]
+        : messages.map((m, j) => (j === i && typeof m.content === 'string' && !m.content.startsWith(GEMMA_THINK) ? { ...m, content: `${GEMMA_THINK}\n${m.content}` } : m));
+    }
     // ce qui s'est passé pour la réflexion, pour expliquer « pas de réflexion »
-    const thinkInfo = { on: think && this.settings.chatThink !== false, asked: Object.keys(thinkExtra).length > 0, cached, params: Object.keys(thinkExtra), refused: null, got: false, fields: [] };
+    const thinkInfo = { on: think && this.settings.chatThink !== false, asked: Object.keys(thinkExtra).length > 0, cached, params: Object.keys(thinkExtra), refused: null, got: false, fields: [], tag: useTag ? 'tried' : tagState, ignored: [], caps: null };
+    if (retryThink) thinkInfo.caps = await this.reasoningCaps(s).catch(() => null);
     const seen = new Set();
     const note = (o) => { if (o && typeof o === 'object') for (const k of Object.keys(o)) if (seen.size < 12) seen.add(k); };
     const body = ollama
@@ -364,12 +410,21 @@ export class CodeAI {
           try { const j = JSON.parse(raw); why = j?.error?.message || j?.error || j?.message || raw; } catch { /* texte */ }
           thinkInfo.refused = { status: res.status, detail: String(why).replace(/\s+/g, ' ').slice(0, 160) };
           for (const k of Object.keys(thinkExtra)) delete body[k];
-          try {
-            res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
-          } catch (e) {
-            if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
-            throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+          const send = async (b) => {
+            try {
+              return await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(b), signal: ctrl.signal });
+            } catch (e) {
+              if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
+              throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+            }
+          };
+          // 2e essai avec le seul chat_template_kwargs (llama.cpp, vLLM), sinon sans rien
+          res = null;
+          if (!ollama && Object.keys(thinkExtra).length > 1 && thinkExtra.chat_template_kwargs) {
+            const r2 = await send({ ...body, ...THINK_LIGHT });
+            if (r2.ok) { res = r2; this.noThink.delete(thinkKey); this.thinkLight.add(thinkKey); thinkInfo.params = Object.keys(THINK_LIGHT); thinkInfo.light = true; } else await r2.text().catch(() => '');
           }
+          if (!res) res = await send(body);
         } else { const st = res.status; res = { ok: false, status: st, text: async () => raw, headers: res.headers }; }
       }
       if (!res.ok) {
@@ -382,6 +437,9 @@ export class CodeAI {
         throw new HttpError(502, code, human, { expose: true, detail: String(msg).slice(0, 300), upstreamStatus: res.status });
       }
       const type = res.headers.get('content-type') || '';
+      // ElephantPool nomme les paramètres qu'il ignore dans cet en-tête
+      const ign = res.headers.get?.('x-elephantpool-ignored') || res.headers.get?.('x-ignored-params') || '';
+      if (ign) thinkInfo.ignored = ign.split(/[,\s]+/).filter(Boolean).slice(0, 12);
       // réponse d'un coup (fournisseur qui ignore stream: true)
       if (/application\/json/i.test(type) && !ollama) {
         const json = await res.json();
@@ -468,9 +526,19 @@ export class CodeAI {
       }
       const ms = Date.now() - t0;
       const usage = usageOf(use, { text, ms, end: Date.now() });
+      // temps avant le premier morceau (réflexion ou texte) : ce que met le fournisseur à « démarrer »
+      usage.ttfbMs = use.first ? Math.max(0, use.first - t0) : ms;
       this.noteUsage({ kind: 'chat', provider: s.provider, model: s.model, ...usage });
       thinkInfo.got = !!thought;
       thinkInfo.fields = [...seen];
+      // balise Gemma 4 : réflexion reçue = elle marche ; « thought » collé au texte = la passerelle efface les balises
+      if (useTag) {
+        const leak = !thought && /^\s*(<\|think\|>|thought\b)/i.test(text);
+        const state = thought ? 'ok' : leak ? 'leak' : 'none';
+        thinkInfo.tag = state;
+        if (state !== tagState && !this.managedByEnv) { this.data.thinkTag[thinkKey] = state; this.save().catch(() => {}); }
+        if (leak) { text = text.replace(/^\s*(<\|think\|>\s*)?thought\s*/i, ''); }
+      }
       return { text, thought, ms, model: s.model, provider: s.provider, usage, thinkInfo };
     } finally {
       clearTimeout(timer);
