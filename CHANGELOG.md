@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.14.1] - 2026-12-18
+
+### Corrigé
+- **Graphe sur téléphone** : la barre du bas (Filtres, Trier, Tags, Recentrer) sortait à droite de l'écran, le bouton Recentrer était coupé. L'animation d'arrivée écrasait le centrage ; la barre est maintenant centrée autrement et reste entière.
+- **Tests navigateur** de nouveau au vert : le test du thème attend la terre cuite du « Style Paul » (`#c0522a`), et les tests du graphe sur iPhone/Android touchent le bouton Filtres de la barre du bas. Nouveau test : la barre du bas tient dans l'écran et est centrée.
+
 ## [0.14.0] - 2026-12-18
 
 ### Ajouté
