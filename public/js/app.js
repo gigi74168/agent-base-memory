@@ -33,7 +33,9 @@ export const THEMES = [
   { id: 'studio-clair', name: 'Studio clair', c: ['#fafafa', '#ffffff', '#18181b', '#18181b'] },
   { id: 'studio-sombre', name: 'Studio sombre', c: ['#171717', '#121212', '#fafafa', '#fafafa'] },
   { id: 'obsidian', name: 'Obsidian', c: ['#0d0b11', '#121016', '#a78bfa', '#e8e4f0'] },
-  { id: 'paul', name: 'Paul', c: ['#0d0d0d', '#141414', '#ff9500', '#f5f5f7'] },
+  { id: 'paul', name: 'Paul (auto)', c: ['linear-gradient(135deg, #f2ede3 50%, #17140f 50%)', 'linear-gradient(135deg, #fdfaf6 50%, #26211a 50%)', '#c0522a', '#a39d93'] },
+  { id: 'paul-clair', name: 'Paul clair', c: ['#f2ede3', '#fdfaf6', '#c0522a', '#1a1a1a'] },
+  { id: 'paul-sombre', name: 'Paul sombre', c: ['#17140f', '#26211a', '#e8734a', '#f2ede3'] },
   { id: 'basique', name: 'Basique', c: ['#f4f5f7', '#ffffff', '#3b6ef5', '#1d1f24'] },
   { id: 'oled', name: 'OLED', c: ['#000000', '#000000', '#e5e5e5', '#d4d4d4'] },
   { id: 'github', name: 'GitHub', c: ['#010409', '#0d1117', '#2f81f7', '#e6edf3'] },
@@ -48,7 +50,8 @@ function setTheme(id) {
 }
 // « Studio (auto) » suit le clair/sombre de l'appareil : on remet à jour quand il change.
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
-  if (document.documentElement.dataset.theme === 'studio') setTheme('studio');
+  const cur = document.documentElement.dataset.theme;
+  if (cur === 'studio' || cur === 'paul') setTheme(cur);
 });
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
