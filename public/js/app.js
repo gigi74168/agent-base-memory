@@ -13,7 +13,7 @@ import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
 import { otpField } from './otp.js';
 import { dropzone, fileChip } from './dropzone.js';
-import { sankeyCard, tokensCard } from './stats-ui.js';
+import { sankeyCard, tokensCard, aiStatsCard } from './stats-ui.js';
 import { loader, loaderNames } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
 import { profileSection } from './profile-ui.js';
@@ -2109,6 +2109,7 @@ function statsSection() {
   let flows = [];
   const sankey = sankeyCard({ statsFlows: () => flows });
   const tokens = tokensCard();
+  const aiCard = aiStatsCard();
   const agentsBox = h('div', { class: 'stats-agents' }, h('p', { class: 'empty', text: T('Chargement…') }));
   const periods = [7, 30, 90].map((d) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-days': String(d), onclick: () => { days = d; LS.set('abm-stats-days', d); sync(); load(); } }, T('{n} jours', { n: d })));
   const sync = () => periods.forEach((b) => { const on = Number(b.dataset.days) === days; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
@@ -2137,6 +2138,7 @@ function statsSection() {
     const sig = JSON.stringify(st.flows || []);
     if (sig !== flows.sig) { flows = st.flows || []; flows.sig = sig; sankey.draw(); }
     tokens.load();
+    aiCard.load(days);
     const row = (a, label, sub) => h('div', { class: `stats-agent${a.web ? ' web' : ''}` },
       h('div', { class: 'stats-agent-head' },
         h('span', { class: 'stats-avatar', text: a.web ? '' : (a.name.trim()[0] || '?').toUpperCase() }, a.web ? ico('user', 'ic-s') : null),
@@ -2158,7 +2160,7 @@ function statsSection() {
   const timer = setInterval(() => { if (!document.contains(agentsBox)) return clearInterval(timer); if (!document.hidden) load(); }, 15000);
   return [
     h('div', { class: 'field' }, h('label', { text: T('Période') }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': T('Période') }, periods)),
-    cols, sankey.el, tokens.el,
+    cols, aiCard.el, sankey.el, tokens.el,
     h('h2', { text: T('Par agent') }),
     note(T('Chaque agent est reconnu par le nom de son jeton API ou de sa connexion MCP. Le contenu des requêtes n\'est jamais gardé.')),
     agentsBox, reset];
@@ -2192,20 +2194,28 @@ function themeGrid() {
   }));
   return themes;
 }
-// Réglages rangés en rubriques : menu à gauche sur ordinateur, liste façon téléphone sur mobile.
+// Réglages rangés en rubriques, elles-mêmes groupées (v0.13.2) : menu à gauche sur ordinateur,
+// liste façon téléphone sur mobile, avec une recherche.
+const SETTINGS_GROUPS = [
+  ['moi', () => T('Toi')],
+  ['ia', () => T('Intelligence artificielle')],
+  ['base', () => T('Ta base')],
+  ['serveur', () => T('Serveur')],
+  ['aide', () => T('Aide')],
+];
 const SETTINGS = [
-  { id: 'apparence', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème et langue') },
-  { id: 'profil', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar : une tête animée ou ta photo') },
-  { id: 'editeur', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes') },
-  { id: 'memoire', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base') },
-  { id: 'internet', owner: true, icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare') },
-  { id: 'agents', icon: 'sparkles', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran') },
-  { id: 'stats', owner: true, icon: 'bolt', title: () => T('Stats'), desc: () => T('Requêtes API et MCP de chaque agent') },
-  { id: 'partages', owner: true, icon: 'users', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes') },
-  { id: 'securite', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés') },
-  { id: 'plus', icon: 'gears', title: () => T('Paramètres supplémentaires'), desc: () => T('Prédiction de code IA, chatbot IA') },
-  { id: 'comptes', owner: true, icon: 'users', title: () => T('Comptes'), desc: () => T('Inviter des personnes, limite d\'espace, accès à l\'IA') },
-  { id: 'apropos', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide') },
+  { id: 'apparence', group: 'moi', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème et langue'), keys: () => 'thème couleur sombre clair langue icône' },
+  { id: 'profil', group: 'moi', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar : une tête animée ou ta photo'), keys: () => 'avatar photo tête' },
+  { id: 'editeur', group: 'moi', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes'), keys: () => 'markdown visuel lecture modification aperçu' },
+  { id: 'securite', group: 'moi', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés'), keys: () => 'mot de passe appareils déconnecter code' },
+  { id: 'plus', group: 'ia', icon: 'sparkles', title: () => T('IA et chatbot'), desc: () => T('Fournisseur d\'IA, chatbot et prédiction de code'), keys: () => 'ollama openai openrouter elephantpool opencode modèle clé recherche web tavily prédiction chatbot' },
+  { id: 'agents', group: 'ia', icon: 'bolt', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran'), keys: () => 'mcp jeton api claude chatgpt captures' },
+  { id: 'memoire', group: 'base', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base'), keys: () => 'dossiers notes espace' },
+  { id: 'partages', group: 'base', owner: true, icon: 'link', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes'), keys: () => 'lien partage' },
+  { id: 'comptes', group: 'serveur', owner: true, icon: 'users', title: () => T('Comptes'), desc: () => T('Inviter des personnes, limite d\'espace, accès à l\'IA'), keys: () => 'utilisateurs invitation quota go' },
+  { id: 'internet', group: 'serveur', owner: true, icon: 'globe', title: () => T('Accès depuis Internet'), desc: () => T('Tunnel Cloudflare'), keys: () => 'cloudflare tunnel domaine' },
+  { id: 'stats', group: 'serveur', owner: true, icon: 'grid', title: () => T('Stats'), desc: () => T('Agents, vitesse de l\'IA (tok/s) et avis 👍 👎'), keys: () => 'statistiques tokens tok/s vitesse avis commentaires' },
+  { id: 'apropos', group: 'aide', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide'), keys: () => 'version mise à jour visite guidée' },
 ];
 async function showSettings(sub = '') {
   state.route = 'settings'; setNav('settings');
@@ -2217,13 +2227,40 @@ async function showSettings(sub = '') {
   const listOnly = !found && isMobile();
   const sec = found || LIST[0];
   document.title = `${listOnly ? T('Réglages') : sec.title()} · ${T('Mémoire')}`;
-  const nav = h('nav', { class: `settings-nav${listOnly ? ' as-list' : ''}`, 'aria-label': T('Rubriques des réglages') },
-    LIST.map((x) => h('a', {
-      href: `/settings/${x.id}`, class: `settings-link${!listOnly && x.id === sec.id ? ' on' : ''}`, 'data-section': x.id,
-      'aria-current': !listOnly && x.id === sec.id ? 'page' : null,
-      onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(`/settings/${x.id}`); },
-    }, h('span', { class: 'settings-ico' }, ico(x.icon)), h('span', { class: 'settings-txt' }, h('b', { text: x.title() }), h('small', { text: x.desc() })),
-    ico('chevron-right', 'ic-s settings-chev'))));
+  const link = (x) => h('a', {
+    href: `/settings/${x.id}`, class: `settings-link${!listOnly && x.id === sec.id ? ' on' : ''}`, 'data-section': x.id,
+    'aria-current': !listOnly && x.id === sec.id ? 'page' : null,
+    onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(`/settings/${x.id}`); },
+  }, h('span', { class: 'settings-ico' }, ico(x.icon)), h('span', { class: 'settings-txt' }, h('b', { text: x.title() }), h('small', { text: x.desc() })),
+  ico('chevron-right', 'ic-s settings-chev'));
+  const groups = SETTINGS_GROUPS.map(([g, label]) => ({ g, label, items: LIST.filter((x) => x.group === g) })).filter((x) => x.items.length);
+  const groupEls = groups.map(({ g, label, items }) => h('div', { class: 'settings-group', 'data-settings-group': g, role: 'group', 'aria-label': label() },
+    h('div', { class: 'settings-group-title', text: label() }), ...items.map(link)));
+  // recherche dans les réglages : filtre les rubriques par nom, description et mots-clés
+  const noMatch = h('p', { class: 'settings-nomatch muted', hidden: true, text: T('Aucun réglage ne correspond.') });
+  const find = h('input', { class: 'input settings-find', type: 'search', placeholder: T('Chercher un réglage…'), 'aria-label': T('Chercher un réglage'), autocomplete: 'off', 'data-settings-find': '' });
+  const norm = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  find.addEventListener('input', () => {
+    const q = norm(find.value.trim());
+    let any = false;
+    groups.forEach(({ items }, k) => {
+      let shown = 0;
+      items.forEach((x) => {
+        const hit = !q || norm(`${x.title()} ${x.desc()} ${x.keys?.() || ''}`).includes(q);
+        groupEls[k].querySelector(`[data-section="${x.id}"]`).hidden = !hit;
+        if (hit) shown++;
+      });
+      groupEls[k].hidden = !shown;
+      if (shown) any = true;
+    });
+    noMatch.hidden = any;
+  });
+  find.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const first = groupEls.flatMap((g) => [...g.querySelectorAll('.settings-link')]).find((a) => !a.hidden);
+    if (first) { e.preventDefault(); go(`/settings/${first.dataset.section}`); }
+  });
+  const nav = h('nav', { class: `settings-nav${listOnly ? ' as-list' : ''}`, 'aria-label': T('Rubriques des réglages') }, find, ...groupEls, noMatch);
   const crumbs = h('div', { class: 'crumbs' });
   if (listOnly) crumbs.append(h('b', { text: T('Réglages') }));
   else crumbs.append(h('a', { href: '/settings', class: 'crumb-dir', onclick: (e) => { e.preventDefault(); go('/settings'); } }, T('Réglages')), ico('chevron-right', 'ic-s'), h('b', { text: sec.title() }));

@@ -83,6 +83,22 @@ function cleanMessages(v) {
         if (attach.length) out.attach = attach;
       }
       if (m.effort === 'low' || m.effort === 'high') out.effort = m.effort;
+      // v0.13.2 : vitesse de la réponse, note 👍/👎 (+ commentaire), document à modifier
+      if (m.role === 'assistant' && m.usage && typeof m.usage === 'object') {
+        const n = (v, max) => Math.max(0, Math.min(Number(v) || 0, max));
+        out.usage = { tokens: Math.round(n(m.usage.tokens, 1e7)), ms: Math.round(n(m.usage.ms, 36e5)), genMs: Math.round(n(m.usage.genMs, 36e5)), tps: Math.round(n(m.usage.tps, 1e5) * 10) / 10 };
+        if (m.usage.estimated) out.usage.estimated = true;
+      }
+      if (m.role === 'assistant' && typeof m.model === 'string' && m.model) out.model = str(m.model, 120);
+      if (m.role === 'assistant' && typeof m.provider === 'string' && m.provider) out.provider = str(m.provider, 40);
+      if (m.role === 'assistant' && (m.rating === 'up' || m.rating === 'down')) {
+        out.rating = m.rating;
+        if (m.rating === 'down' && typeof m.comment === 'string' && m.comment.trim()) out.comment = str(m.comment, 1000);
+      }
+      if (m.role === 'user' && m.doc && typeof m.doc === 'object' && typeof m.doc.path === 'string') {
+        const p = str(m.doc.path, 400);
+        if (p && !p.split('/').includes('..')) out.doc = { path: p, text: typeof m.doc.text === 'string' ? m.doc.text.slice(0, MAX_MSG) : '' };
+      }
       if (typeof m.make === 'string' && /^[a-z]{2,10}$/.test(m.make)) out.make = m.make;
       return out;
     });

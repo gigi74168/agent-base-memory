@@ -51,6 +51,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   const updates = new UpdateChecker({ enabled: config.updateCheck, ...(config.updateUrl ? { url: config.updateUrl } : {}), log }).start();
   const stats = await new StatsStore(config.dataDir, { log }).init();
   const codeAI = await new CodeAI(config.dataDir, { log, env: config.codeAiEnv || {} }).init();
+  codeAI.onUsage = (u) => stats.aiCall(u); // tok/s par fournisseur et modèle (Réglages › Stats)
   // commit régulier des changements faits directement dans le dossier de l'hôte
   const timer = setInterval(() => bases.each((b) => b.git.commitAll('Changements faits hors de l\'appli', 'hote')), 60000);
   timer.unref();
@@ -189,9 +190,10 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     next();
   });
   app.get('/api/v1/stats', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.summary({ days: req.query.days })));
+  app.get('/api/v1/stats/ai', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.aiSummary({ days: req.query.days })));
   app.get('/api/v1/stats/tokens', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.tokenSummary()));
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
-  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases }));
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases, stats }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));
