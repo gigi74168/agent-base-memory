@@ -14,7 +14,7 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Chercher | `search_notes` (query, tag, folder, limit) |
 | Parcourir | `list_notes`, `list_tags`, `list_files`, `list_folders` |
 | Lire | `read_note` (chemin ou nom), `read_file` (.html, .csv, code) |
-| Liens | `get_backlinks`, `get_graph` (center, depth) |
+| Liens | `get_backlinks`, `get_graph` (center, depth), `suggest_links` (notes proches pas encore reliées) |
 | Écrire une note | `write_note` (path, content, expected_version, mode) |
 | Ajouter à la fin | `append_to_note` (path, content, heading) |
 | Ranger | `move_note` (met à jour les liens), `delete_note` (va dans la corbeille), `move_file` et `delete_file` pour tous les autres fichiers |

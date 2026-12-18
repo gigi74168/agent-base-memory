@@ -18,7 +18,7 @@ export async function streamEdit({ text, instruction, before, after, title, sign
   return final;
 }
 
-async function streamLines(url, body, { signal, on = {} }) {
+export async function streamLines(url, body, { signal, on = {} }) {
   const res = await fetch(url, {
     method: 'POST', credentials: 'same-origin', signal,
     headers: { 'Content-Type': 'application/json', 'X-ABM': '1' },

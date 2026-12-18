@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { HttpError } from './errors.js';
+import { relatedNotes, linkText } from './assistant.js';
 import { ChunkedUploads } from './uploads.js';
 import { normalizeBoard, parseBoard, boardText, addCard, moveCard, emptyBoard, PRIORITIES } from './board.js';
 
@@ -29,7 +30,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
         'Base de connaissances partagée en Markdown (notes .md, liens [[Nom de note]], #tags, frontmatter YAML).',
         'Avant d\'écrire : cherche (search_notes) si une note existe déjà, et complète-la plutôt que d\'en créer une en double.',
         'Pour modifier une note : lis-la (read_note), puis write_note avec expected_version pour ne pas écraser le travail d\'un autre agent.',
-        'Relie les sujets avec des [[liens]] : ils forment la carte des notes. Range tes notes dans des dossiers parlants.',
+        'Relie les sujets avec des [[liens]] : ils forment la carte des notes. suggest_links propose des notes proches pas encore reliées. Range tes notes dans des dossiers parlants.',
         'Les images : upload_image avec insert_into les place directement dans une note, une présentation (paramètre slide) ou un document .html.',
         'Autres fichiers : documents .html, tableurs .csv, code (list_files, read_file, write_file). Présentations : notes .slides.md, une diapo par bloc séparé par ---.',
         'Mise en forme d\'une diapo : commence son bloc par <!-- diapo: fond=#1e293b; couleur=#f8fafc; police=serif; taille=120%; align=centre; texte=clair; image=photo.jpg --> (fond accepte aussi un dégradé linear-gradient(...) ; police : sans, serif, mono, arrondie, manuscrite ; ajoute cachee pour la masquer pendant la présentation). Les notes de l\'orateur vont après une ligne « Note: ». Titre seul = diapo de titre ; ||| sépare deux colonnes. Le Markdown des diapos accepte le SVG et le HTML en ligne (<svg>…</svg>, <div style=…>).',
@@ -82,6 +83,13 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
     inputSchema: { path: z.string().min(1) },
     annotations: ro,
   }, wrap(async ({ path }) => json({ backlinks: await store.backlinks(path) })));
+
+  server.registerTool('suggest_links', {
+    title: 'Liens à proposer',
+    description: 'Notes proches d\'une note qui ne sont pas encore reliées à elle (ni dans un sens ni dans l\'autre), trouvées par les mots les plus fréquents de la note. Chaque résultat donne les mots communs, un extrait et le lien prêt à écrire ("link", ex. [[Nom]]). Lis les notes proposées avant d\'ajouter un lien : ce sont des pistes, pas des certitudes.',
+    inputSchema: { path: z.string().min(1), limit: z.number().int().min(1).max(30).optional() },
+    annotations: ro,
+  }, wrap(async ({ path, limit }) => json({ related: (await relatedNotes(store, path, { limit })).map((x) => ({ ...x, link: linkText(store, x) })) })));
 
   server.registerTool('get_graph', {
     title: 'Carte des notes',

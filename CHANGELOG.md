@@ -2,6 +2,13 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.15.0] - 2026-12-18
+
+### Ajouté
+- **Résumé IA d'une note et liens proposés** (panneau de droite, bouton « Résumer et proposer des liens ») : l'IA du chatbot résume la note en 2 à 4 phrases, en direct, puis propose jusqu'à 5 notes proches qui ne sont pas encore reliées, chacune avec une phrase qui dit pourquoi. « Relier » ajoute le lien dans une section « Voir aussi » de la note, « Ajouter en haut de la note » met le résumé en citation sous le titre. Marche en lecture, dans l'éditeur visuel et en Markdown brut, sur ordinateur et téléphone.
+- Les notes proposées sont d'abord trouvées sans IA (mots les plus fréquents de la note, cherchés dans la base) ; l'IA choisit seulement parmi elles, elle ne peut pas inventer une note.
+- **Outil MCP `suggest_links`** (30 outils en tout) et route `GET /api/v1/notes/{chemin}/related` : les notes proches pas encore reliées, avec les mots communs et le lien prêt à écrire (`[[Nom]]`). Route `POST /api/v1/ai/summary` pour l'appli.
+
 ## [0.14.0] - 2026-12-18
 
 ### Ajouté

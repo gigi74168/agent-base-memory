@@ -11,6 +11,7 @@ import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
 import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
+import { noteAiSection } from './note-ai.js';
 import { otpField } from './otp.js';
 import { dropzone, fileChip } from './dropzone.js';
 import { sankeyCard, tokensCard, aiStatsCard, latencyCard } from './stats-ui.js';
@@ -1830,6 +1831,24 @@ function highlight(el, text, terms) {
   }
 }
 
+// Change le contenu de la note ouverte depuis un panneau (liens et résumé de l'IA), puis l'enregistre.
+// Marche en lecture, dans l'éditeur visuel et dans le Markdown brut ; Ctrl+Z ne l'annule pas (édition « à distance »).
+async function editCurrentNote(path, fn) {
+  const c = state.current;
+  if (!c || c.path !== path) return;
+  const next = fn(c.content);
+  if (next === c.content) return;
+  c.content = next;
+  const ta = $('#note-view')?.querySelector('textarea.editor');
+  if (c.mode === 'edit' && c.live?.applyRemote && c.live.view?.dom?.isConnected) c.live.applyRemote(next);
+  else if (c.mode === 'edit' && ta) ta.value = next;
+  else renderNoteBody();
+  markDirty();
+  await saveNow();
+  // liens sortants à jour dans le panneau
+  try { const fresh = await notesApi.get(path); if (state.current === c && !c.dirty) { c.data = fresh; c.version = fresh.version; renderRightPanel(); } } catch { /* rien */ }
+}
+
 // ---------- panneau de droite ----------
 async function renderRightPanel() {
   if (!els.right) return;
@@ -1862,6 +1881,7 @@ async function renderRightPanel() {
   const byPath = new Map(state.notes.map((n) => [n.path, n]));
   const mini = h('div', { class: 'mini-graph' });
   els.right.replaceChildren(...[
+    noteAiSection({ path, resolve: state.resolve, onEdit: (fn) => editCurrentNote(path, fn), onOpen: (p) => go(noteUrl(p)) }),
     h('div', { class: 'panel-section' }, h('h3', { text: T('Carte locale') }), mini),
     h('div', { class: 'panel-section' }, h('h3', { text: `${T('Rétroliens')} · ${back.length}` }),
       back.length ? back.map((b) => h('button', { class: 'link-card', type: 'button', onclick: () => go(noteUrl(b.path)) }, h('span', { text: b.title }), b.context ? h('small', { text: b.context }) : null))

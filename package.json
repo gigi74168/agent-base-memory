@@ -1,6 +1,6 @@
 {
   "name": "agent-base-memory",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Base de connaissances Markdown auto-hébergée, avec carte des notes, API REST et serveur MCP pour agents IA.",
   "type": "module",
   "private": true,

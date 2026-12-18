@@ -7,7 +7,7 @@ import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
 import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose, favicon } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, searchTool, EFFORT, effortOf, makeHint } from './assistant.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { baseKey } from './bases.js';
@@ -86,6 +86,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
 
   // routes à suffixe avant la route générique
   r.get('/notes/*/backlinks', read, ah(async (req, res) => res.json({ backlinks: await req.store.backlinks(req.params[0]) })));
+  // notes proches, pas encore reliées (sans IA : mots les plus fréquents de la note)
+  r.get('/notes/*/related', read, ah(async (req, res) => res.json({ related: (await relatedNotes(req.store, req.params[0], { limit: Number(req.query.limit) || undefined })).map((x) => ({ ...x, link: linkText(req.store, x) })) })));
   r.get('/notes/*/history', read, ah(async (req, res) => res.json({ history: await req.store.history(req.params[0]) })));
 
   r.get('/notes/*', read, ah(async (req, res) => {
@@ -409,6 +411,31 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         let text = '';
         const out = await codeAI.chat(messages, { signal: ctrl.signal, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
         send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage: out.usage ? { tokens: out.usage.out, ms: out.usage.ms, genMs: out.usage.genMs, tps: out.usage.tps, estimated: out.usage.estimated } : undefined, text: cleanEdit(text) });
+      } catch (e) {
+        if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
+      }
+      res.end();
+    }));
+
+    // Résumé d'une note par l'IA et liens proposés vers d'autres notes (en flux : le résumé arrive mot à mot).
+    // Les notes proposées viennent de relatedNotes (sans IA) ; l'IA choisit celles qui sont vraiment liées.
+    r.post('/ai/summary', session, needAi, small, ah(async (req, res) => {
+      if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+      if (typeof req.body?.path !== 'string' || !req.body.path.trim()) throw badRequest('Note manquante.', 'missing_path');
+      const note = await req.store.get(req.body.path);
+      const candidates = await relatedNotes(req.store, note.path);
+      const messages = summaryConversation(note, candidates);
+      const ctrl = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
+      res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.flushHeaders?.();
+      const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
+      send({ type: 'meta', model: codeAI.status().chatModel || codeAI.status().model, candidates: candidates.length });
+      try {
+        let text = '';
+        const out = await codeAI.chat(messages, { signal: ctrl.signal, think: false, maxTokens: 900, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+        const { summary, links } = parseSummary(text, candidates);
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage: out.usage ? { tokens: out.usage.out, ms: out.usage.ms, genMs: out.usage.genMs, tps: out.usage.tps, estimated: out.usage.estimated } : undefined, summary, links: links.map((l) => ({ ...l, link: linkText(req.store, l) })) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }
