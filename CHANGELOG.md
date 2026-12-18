@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [0.15.0] - 2026-12-18
 
 ### Ajouté
 - **Recherche web agentique** : l'IA a un outil de recherche web qu'elle relance elle-même autant de fois qu'il faut (elle cherche, lit, cherche encore avec d'autres mots-clés, puis répond). Plafond par réponse pour ne pas tourner en rond : « Rapide » 4 tours et 8 recherches, « Normal » (API) 8 tours et 20 recherches, « Poussé » 20 tours et 50 recherches. Une recherche déjà faite n'est jamais refaite, et un modèle qui redemande deux fois la même chose perd l'outil pour cette réponse.
