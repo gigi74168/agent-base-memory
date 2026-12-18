@@ -1,4 +1,4 @@
-// v0.15 : partager un document précis avec un autre compte du serveur (lecture ou modification).
+// v0.16 : partager un document précis avec un autre compte du serveur (lecture ou modification).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';

@@ -66,7 +66,7 @@ Le lien ressemble à `https://memoire.ton-domaine.fr/s/Xy12…`.
 
 Ces adresses demandent ta session dans l'appli (pas un jeton d'agent). Les adresses `/api/share/:id/…` servent la page du lien et ne marchent qu'avec le cookie obtenu par le nom et le code PIN.
 
-## Partage entre deux comptes du serveur (0.15)
+## Partage entre deux comptes du serveur (0.16)
 
 Pour une personne qui a déjà un compte sur ton serveur, pas besoin de lien ni de code : menu d'une note ou d'un fichier › **Partager avec un compte…** (voir [comptes.md](comptes.md)). Elle l'ouvre avec le bouton **Avec moi**, à l'adresse `/g/<id>`, connectée avec son propre compte.
 

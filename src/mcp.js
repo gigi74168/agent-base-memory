@@ -162,7 +162,7 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     ] };
   }));
 
-  // ---------- documents partagés par un autre compte du serveur (0.15) ----------
+  // ---------- documents partagés par un autre compte du serveur (0.16) ----------
   const me = principal.user || 'owner';
   const sharedDoc = async (id) => {
     const { grant, store: from } = await grants.access(me, id);

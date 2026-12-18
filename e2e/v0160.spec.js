@@ -1,4 +1,4 @@
-// v0.15.0 : partager un document précis avec un autre compte du serveur.
+// v0.16.0 : partager un document précis avec un autre compte du serveur.
 // Le propriétaire partage une note avec Léa depuis le menu de la note ; Léa la trouve dans « Avec moi »,
 // l'ouvre, la modifie (droit « modification ») et la modification arrive chez le propriétaire.
 import { test, expect } from '@playwright/test';

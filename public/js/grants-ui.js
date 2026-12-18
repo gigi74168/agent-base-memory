@@ -1,4 +1,4 @@
-// Partage d'un document précis avec un autre compte du serveur (0.15) :
+// Partage d'un document précis avec un autre compte du serveur (0.16) :
 // fenêtre « Partager avec un compte… », liste « Avec moi » et rubrique des réglages.
 import { T } from './i18n.js';
 import { api } from './api.js';

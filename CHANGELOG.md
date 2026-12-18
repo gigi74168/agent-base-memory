@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
-## [0.15.0] - 2026-12-18
+## [0.16.0] - 2026-12-18
 
 ### Ajouté
 - **Partage d'un document précis entre deux comptes** du serveur : menu d'une note ou d'un fichier › **Partager avec un compte…**, on choisit la personne et **lecture seule** ou **lecture et modification**. Toi et les personnes invitées pouvez partager (pas depuis l'espace « Partagé », que tout le monde voit déjà).

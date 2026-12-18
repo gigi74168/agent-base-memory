@@ -1,4 +1,4 @@
-// Partage d'un document précis entre deux comptes du même serveur (0.15).
+// Partage d'un document précis entre deux comptes du même serveur (0.16).
 // La personne qui partage garde le document dans sa base ; l'autre l'ouvre tel quel (pas de copie),
 // en lecture ou en modification. Ses agents IA (MCP) le voient aussi. Rien d'autre de la base n'est visible.
 // Rangé dans <données>/.agent-base-memory/grants.json.

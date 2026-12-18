@@ -41,7 +41,7 @@ Pour un agent : Réglages › Agents IA, choisis **Partagé** en créant le jeto
 
 Le partage par lien (envoyer une note à quelqu'un sans compte) ne marche que depuis ta propre base.
 
-## Partager un seul document avec un compte (0.15)
+## Partager un seul document avec un compte (0.16)
 
 Pour donner accès à **une** note ou **un** fichier de ta base, sans le mettre dans le Partagé :
 
