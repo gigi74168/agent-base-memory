@@ -1376,4 +1376,11 @@ export default {
   "heure": "час",
   "jour": "день",
   "Code ou page web": "Код или веб-страница",
+  "Chercher aussi dans mes notes": "Искать также в моих заметках",
+  "Tavily (ta clé)": "Tavily (ваш ключ)",
+  "Tavily (sans clé)": "Tavily (без ключа)",
+  "Facultatif : tvly-…": "Необязательно: tvly-…",
+  "Clé Tavily (facultatif)": "Ключ Tavily (необязательно)",
+  "Vide : moteur intégré à l'appli (Tavily + Wikipédia, DuckDuckGo en secours), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.": "Пусто: встроенный поиск приложения (Tavily + Википедия, DuckDuckGo в запасе), ничего устанавливать не нужно. Для своего SearXNG добавьте «json» в search.formats.",
+  "Sans clé, Tavily marche mais il est vite limité. Avec une clé gratuite (tavily.com, 1 000 recherches par mois, sans carte), plus de marge. Elle reste sur ton serveur.": "Без ключа Tavily работает, но быстро упирается в лимит. С бесплатным ключом (tavily.com, 1000 поисков в месяц, без карты) запас больше. Ключ остаётся на вашем сервере.",
 };

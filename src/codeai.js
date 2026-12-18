@@ -83,8 +83,9 @@ export class CodeAI {
       chatMaxTokens: Number(env.CODE_AI_CHAT_MAX_TOKENS) || 2048,
       webUrl: cleanUrl(env.CODE_AI_WEB_URL || ''),
       webOff: /^(0|false|off|non|no)$/i.test(env.CODE_AI_WEB || ''),
+      webKey: env.CODE_AI_WEB_KEY || '',
     } : null;
-    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048, webUrl: '' };
+    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048, webUrl: '', webKey: '' };
   }
 
   async init() {
@@ -130,6 +131,8 @@ export class CodeAI {
       // recherche web du chat : moteur intégré, ou un SearXNG à soi si une adresse est réglée
       webUrl: s.webUrl || '',
       webOff: s.webOff === true,
+      // clé Tavily : jamais renvoyée, on dit seulement s'il y en a une
+      hasWebKey: Boolean(s.webKey),
       webEngine: s.webUrl ? 'searxng' : 'builtin',
       webReady: Boolean(s.chatEnabled) && this.configured(this.chatSettings(s)) && s.webOff !== true,
       providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url, needsKey: p.key })),
@@ -158,6 +161,8 @@ export class CodeAI {
     if ('chatEnabled' in body) next.chatEnabled = Boolean(body.chatEnabled);
     if ('chatModel' in body) next.chatModel = str(body.chatModel, 200).trim();
     if ('webOff' in body) next.webOff = Boolean(body.webOff);
+    if (typeof body.webKey === 'string' && body.webKey.trim()) next.webKey = body.webKey.trim().slice(0, 300);
+    if (body.clearWebKey) next.webKey = '';
     if ('webUrl' in body) {
       const u = cleanUrl(str(body.webUrl, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');

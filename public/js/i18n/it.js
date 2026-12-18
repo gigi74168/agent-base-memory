@@ -1376,4 +1376,11 @@ export default {
   "heure": "ora",
   "jour": "giorno",
   "Code ou page web": "Codice o pagina web",
+  "Chercher aussi dans mes notes": "Cerca anche nelle mie note",
+  "Tavily (ta clé)": "Tavily (la tua chiave)",
+  "Tavily (sans clé)": "Tavily (senza chiave)",
+  "Facultatif : tvly-…": "Facoltativo: tvly-…",
+  "Clé Tavily (facultatif)": "Chiave Tavily (facoltativa)",
+  "Vide : moteur intégré à l'appli (Tavily + Wikipédia, DuckDuckGo en secours), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.": "Vuoto: motore integrato nell'app (Tavily + Wikipedia, DuckDuckGo di riserva), niente da installare. Con il tuo SearXNG, aggiungi «json» a search.formats.",
+  "Sans clé, Tavily marche mais il est vite limité. Avec une clé gratuite (tavily.com, 1 000 recherches par mois, sans carte), plus de marge. Elle reste sur ton serveur.": "Senza chiave, Tavily funziona ma raggiunge presto il limite. Con una chiave gratuita (tavily.com, 1000 ricerche al mese, senza carta), hai più margine. Resta sul tuo server.",
 };

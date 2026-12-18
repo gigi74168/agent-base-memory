@@ -70,6 +70,10 @@ function buildPage(ctx) {
   let webOn = localStorage.getItem('abm-chat-web') === '1';
   const webBtn = h('button', { class: 'composer-btn chat-web', type: 'button', hidden: true, 'data-chat-web': '', title: T('Chercher aussi sur le web'), 'aria-pressed': String(webOn) }, ico('globe', 'ic-s'), h('span', { class: 'composer-btn-label', text: T('Web') }));
   webBtn.addEventListener('click', () => { webOn = !webOn; localStorage.setItem('abm-chat-web', webOn ? '1' : '0'); webBtn.setAttribute('aria-pressed', String(webOn)); });
+  // recherche dans mes notes : allumée par défaut ; coupée, l'IA répond sans fouiller la base
+  let notesOn = localStorage.getItem('abm-chat-notes') !== '0';
+  const notesBtn = h('button', { class: 'composer-btn chat-notes', type: 'button', 'data-chat-notes': '', title: T('Chercher aussi dans mes notes'), 'aria-pressed': String(notesOn) }, ico('books', 'ic-s'), h('span', { class: 'composer-btn-label', text: T('Mes notes') }));
+  notesBtn.addEventListener('click', () => { notesOn = !notesOn; localStorage.setItem('abm-chat-notes', notesOn ? '1' : '0'); notesBtn.setAttribute('aria-pressed', String(notesOn)); });
   // effort : « Rapide » répond vite, « Poussé » cherche partout (base + web) et fait plus d'actions
   let effort = localStorage.getItem('abm-chat-effort') === 'high' ? 'high' : 'low';
   const effortBtns = [['low', 'bolt', T('Rapide'), T('Réponse rapide et directe')], ['high', 'sparkles', T('Poussé'), T('Cherche partout (base et web) et fait plus d\'actions avant de répondre')]]
@@ -121,7 +125,7 @@ function buildPage(ctx) {
     ...Object.entries(MAKES).map(([k, [icon, label, hint]]) => ({ label: T('Créer : {kind}', { kind: label.toLowerCase() }), icon, hint, run: () => { make = k; drawPending(); input.focus(); } })),
   ], { label: T('Ajouter') }));
   const composer = h('div', { class: 'composer', 'data-composer': '' }, pending, input,
-    h('div', { class: 'composer-bar' }, plus, webBtn, effortBox, h('span', { class: 'composer-space' }), send, stop), fileIn);
+    h('div', { class: 'composer-bar' }, plus, notesBtn, webBtn, effortBox, h('span', { class: 'composer-space' }), send, stop), fileIn);
   // glisser-déposer des fichiers sur la barre de saisie
   composer.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); composer.classList.add('drop'); } });
   composer.addEventListener('dragleave', () => composer.classList.remove('drop'));
@@ -540,7 +544,7 @@ function buildPage(ctx) {
     };
     try {
       await streamChat({
-        mode: 'notes', context: cur.context, signal: ctrl.signal, web: useWeb, effort, make: want || undefined,
+        mode: 'notes', context: cur.context, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined,
         messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: withFiles(m) })),
         on: {
           meta: (o) => {

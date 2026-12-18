@@ -130,6 +130,8 @@ export function chatAiPanel({ onOpen } = {}) {
   const webOn = h('input', { type: 'checkbox', id: 'chat-web-on' });
   const webIn = h('input', { class: 'input', id: 'chat-web-url', type: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: T('Vide : moteur intégré') });
   const webResult = h('p', { class: 'render-line web-result', 'aria-live': 'polite' });
+  // clé Tavily (facultative) : gardée sur le serveur, jamais renvoyée au navigateur
+  const tavIn = h('input', { class: 'input', id: 'chat-web-key', type: 'password', autocomplete: 'off', spellcheck: 'false', 'data-web-key': '' });
   let st = null;
 
   async function testWeb(b) {
@@ -144,6 +146,7 @@ export function chatAiPanel({ onOpen } = {}) {
         const row = (name, e) => h('li', {}, h('span', { class: `badge ${e?.count ? 'ok' : 'err'}`, text: e?.count ? T('ok') : T('bloqué') }), ` ${name} : `,
           h('span', { text: e?.count ? T('{n} résultats', { n: e.count }) : e?.status ? T('réponse {s}, aucun résultat', { s: e.status }) : T('injoignable') }));
         webResult.append(h('ul', { class: 'web-engines' },
+          ...(r.engines.tavily ? [row(r.engines.tavily.key ? T('Tavily (ta clé)') : T('Tavily (sans clé)'), r.engines.tavily)] : []),
           row('Wikipédia', r.engines.wikipedia), row('DuckDuckGo', r.engines.duckduckgo), row('DuckDuckGo lite', r.engines.duckduckgoLite)));
       }
     } catch (ex) {
@@ -188,6 +191,11 @@ export function chatAiPanel({ onOpen } = {}) {
     modelIn.value = st.chatModel || '';
     webIn.value = st.webUrl || '';
     webOn.checked = !st.webOff;
+    tavIn.value = '';
+    tavIn.placeholder = st.hasWebKey ? T('Clé enregistrée (laisse vide pour la garder)') : T('Facultatif : tvly-…');
+    const clearTav = h('button', { class: 'btn ghost small', type: 'button', hidden: !st.hasWebKey, onclick: async () => {
+      try { st = await api('PUT', '/api/v1/code-ai', { body: { clearWebKey: true } }); draw(); toast(T('Clé effacée')); } catch (ex) { toast(T(ex.message), { err: true }); }
+    } }, T('Effacer la clé'));
     modelIn.placeholder = st.model ? T('Vide : le même que la prédiction ({model})', { model: st.model }) : T('ex : llama3.1:8b');
     const save = h('button', { class: 'btn primary', type: 'submit' }, ico('check'), T('Enregistrer'));
     const loadModels = h('button', { class: 'btn ghost small', type: 'button', onclick: async (e) => {
@@ -205,7 +213,9 @@ export function chatAiPanel({ onOpen } = {}) {
       h('div', { class: 'field' }, h('label', { for: 'chat-model', text: T('Modèle du chatbot') }), modelIn, modelList, loadModels),
       h('label', { class: 'remember-row', for: 'chat-web-on' }, webOn, h('span', { text: T('Bouton « Web » dans le chat (recherche sur internet)') })),
       h('div', { class: 'field' }, h('label', { for: 'chat-web-url', text: T('SearXNG (facultatif)') }), webIn,
-        h('small', { class: 'hint', text: T('Vide : moteur intégré à l\'appli (DuckDuckGo + Wikipédia), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.') }),
+        h('small', { class: 'hint', text: T('Vide : moteur intégré à l\'appli (Tavily + Wikipédia, DuckDuckGo en secours), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.') })),
+      h('div', { class: 'field' }, h('label', { for: 'chat-web-key', text: T('Clé Tavily (facultatif)') }), passwordField(tavIn), clearTav,
+        h('small', { class: 'hint', text: T('Sans clé, Tavily marche mais il est vite limité. Avec une clé gratuite (tavily.com, 1 000 recherches par mois, sans carte), plus de marge. Elle reste sur ton serveur.') }),
         h('button', { class: 'btn ghost small', type: 'button', 'data-test': 'web', onclick: (e) => testWeb(e.currentTarget) }, ico('globe', 'ic-s'), T('Tester la recherche')), webResult),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, save, testBtn(), openBtn()),
       result);
@@ -213,7 +223,7 @@ export function chatAiPanel({ onOpen } = {}) {
       e.preventDefault();
       save.disabled = true;
       try {
-        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), webUrl: webIn.value.trim(), webOff: !webOn.checked } });
+        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), webUrl: webIn.value.trim(), webOff: !webOn.checked, ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
         draw();
         toast(st.chatEnabled && !st.chatReady ? T('Enregistré : choisis d\'abord un fournisseur et un modèle dans « Prédiction de code »') : T('Réglage enregistré'));
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }

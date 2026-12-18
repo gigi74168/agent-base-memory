@@ -176,7 +176,7 @@ const CODE_SYSTEM = [
 ].join(' ');
 
 // Construit la conversation complète (avec les notes ou le dossier) et la liste des sources.
-export async function buildConversation(store, { messages, mode = 'notes', context = {}, effort = 'medium' } = {}) {
+export async function buildConversation(store, { messages, mode = 'notes', context = {}, effort = 'medium', notes: useNotes = true } = {}) {
   const list = cleanMessages(messages);
   const lastUser = list.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' ');
   if (mode === 'code') return codeConversation(store, list, lastUser, context);
@@ -186,11 +186,12 @@ export async function buildConversation(store, { messages, mode = 'notes', conte
   const pinned = [];
   for (const p of pinnedPaths) { const n = await readForAI(store, p, MAX_PINNED); if (n) pinned.push(n); }
   const exclude = new Set(pinned.map((n) => n.path));
-  const notes = await findNotes(store, lastUser, { current: context.path || null, folders, exclude, limit: Math.max(folders.length ? 8 : 0, EFFORT[effortOf(effort)].notes) });
+  // interrupteur « Mes notes » coupé : pas de recherche dans les notes (sauf celles jointes exprès)
+  const notes = useNotes ? await findNotes(store, lastUser, { current: context.path || null, folders, exclude, limit: Math.max(folders.length ? 8 : 0, EFFORT[effortOf(effort)].notes) }) : [];
   const all = [...pinned, ...notes];
   const ctx = all.length
     ? all.map((n) => `### [[${n.title}]] (${n.path})\n${n.content}`).join('\n\n---\n\n')
-    : '(no matching note found)';
+    : (useNotes ? '(no matching note found)' : '(the user turned off the search in their notes for this message: answer without their notes, do not say you looked in them)');
   let extra = '';
   if (folders.length) {
     const shown = new Set(all.map((n) => n.path));
