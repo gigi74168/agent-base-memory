@@ -46,16 +46,11 @@ export function sharePublicRouter({ shares, store, config }) {
   const need = (req, _res, next) => {
     const v = visitor(req);
     if (!v) return next(new HttpError(401, 'share_login', 'Donne ton nom et le code PIN pour ouvrir ce partage.'));
-    req.visitor = v;
+    const id = v.share.id;
+    req.visitor = { ...v, store, stillAllowed: () => !!shares.verify(id, parseCookies(req.get('Cookie'))[cookieName(id)]) };
     next();
   };
   const canEdit = (req, _res, next) => (req.visitor.share.mode === 'edit' ? next() : next(new HttpError(403, 'read_only', 'Ce partage est en lecture seule.')));
-  const author = (req) => `${req.visitor.name} (partage)`;
-  const relParam = (req) => {
-    const p = typeof req.query.path === 'string' ? req.query.path : '';
-    if (req.visitor.share.type === 'folder' && !p) throw badRequest('Chemin manquant', 'invalid_path');
-    return p;
-  };
 
   r.get('/:id/info', (req, res) => {
     const info = shares.info(req.params.id);
@@ -71,11 +66,26 @@ export function sharePublicRouter({ shares, store, config }) {
 
   r.post('/:id/logout', (req, res) => { res.clearCookie(cookieName(req.params.id), { path: '/' }); res.json({ ok: true }); });
 
-  r.get('/:id/items', need, ah(async (req, res) => res.json({ items: await shares.items(req.visitor.share) })));
+  docRoutes(r, { shares, need, canEdit, author: (req) => `${req.visitor.name} (partage)` });
+
+  return r;
+}
+
+// Routes d'un document partagé, communes au partage par lien et au partage entre comptes.
+// need() pose req.visitor = { share, name, store, stillAllowed } ; share = { type, path, mode }.
+// Les chemins vus de l'extérieur sont relatifs au partage : jamais le reste de la base.
+export function docRoutes(r, { shares, need, canEdit, author }) {
+  const relParam = (req) => {
+    const p = typeof req.query.path === 'string' ? req.query.path : '';
+    if (req.visitor.share.type === 'folder' && !p) throw badRequest('Chemin manquant', 'invalid_path');
+    return p;
+  };
+
+  r.get('/:id/items', need, ah(async (req, res) => res.json({ items: await shares.items(req.visitor.share, req.visitor.store) })));
 
   // Une note (.md) du partage
   r.get('/:id/note', need, ah(async (req, res) => {
-    const s = req.visitor.share;
+    const { share: s, store } = req.visitor;
     const vp = shares.toVault(s, relParam(req));
     await store.ensureFresh();
     if (!store.notes.has(vp)) throw notFound('Note introuvable', 'note_not_found');
@@ -84,7 +94,7 @@ export function sharePublicRouter({ shares, store, config }) {
   }));
 
   r.put('/:id/note', need, canEdit, express.json({ limit: '6mb' }), ah(async (req, res) => {
-    const s = req.visitor.share;
+    const { share: s, store } = req.visitor;
     let rel = relParam(req);
     if (s.type === 'folder' && !shares.isNotePath(rel)) rel += '.md';
     const vp = shares.toVault(s, rel);
@@ -97,14 +107,14 @@ export function sharePublicRouter({ shares, store, config }) {
 
   // Fichier texte (txt, csv, html, code)
   r.get('/:id/text', need, ah(async (req, res) => {
-    const s = req.visitor.share;
+    const { share: s, store } = req.visitor;
     const vp = shares.toVault(s, relParam(req));
     const f = await store.readText(vp);
     res.json({ path: shares.toShare(s, vp), kind: f.kind, content: f.content, version: f.version, mtime: f.mtime });
   }));
 
   r.put('/:id/text', need, canEdit, express.json({ limit: '6mb' }), ah(async (req, res) => {
-    const s = req.visitor.share;
+    const { share: s, store } = req.visitor;
     const vp = shares.toVault(s, relParam(req));
     if (!store.files.has(vp)) throw notFound('Fichier introuvable', 'file_not_found');
     if (!TEXT_KINDS.has(fileKind(vp))) throw badRequest('Ce fichier ne se modifie pas ici.', 'not_text');
@@ -116,7 +126,7 @@ export function sharePublicRouter({ shares, store, config }) {
   // ?note=…&link=… : image écrite dans une note du partage, résolue ici (elle peut être rangée hors du partage,
   // dans le dossier des pièces jointes) ; servie seulement si la note la cite.
   r.get('/:id/raw', need, ah(async (req, res) => {
-    const s = req.visitor.share;
+    const { share: s, store } = req.visitor;
     const raw = typeof req.query.path === 'string' ? req.query.path : '';
     let vp;
     if (typeof req.query.link === 'string') {
@@ -144,13 +154,12 @@ export function sharePublicRouter({ shares, store, config }) {
 
   // Modifications en direct, limitées au partage
   r.get('/:id/events', need, (req, res) => {
-    const s = req.visitor.share;
+    const { share: s, store, stillAllowed } = req.visitor;
     liveStream(req, res, store, {
       map: (c) => { const rel = shares.toShare(s, c.path); return rel == null ? null : { ...c, path: rel }; },
       author: (a) => (typeof a === 'string' && a.endsWith(' (partage)') ? a.slice(0, -10) : null),
-      stillAllowed: () => !!shares.verify(s.id, parseCookies(req.get('Cookie'))[cookieName(s.id)]),
+      stillAllowed,
     });
   });
 
-  return r;
 }

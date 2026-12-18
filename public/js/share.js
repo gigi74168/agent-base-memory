@@ -1,12 +1,14 @@
 // Page d'un lien partagé (/s/<id>) : la personne donne son nom et le code PIN,
 // puis voit (et peut modifier, si le lien le permet) un fichier ou un dossier. Mises à jour en direct.
+// Même page pour un document partagé par un autre compte du serveur (/g/<id>) : la session de l'appli suffit.
 import { T, LOCALE } from './i18n.js';
 import { api } from './api.js';
 import { $, h, ico, iconBtn, debounce, isMobile, toast } from './ui.js';
 import { renderMarkdown, makeResolver, toggleTask } from './md.js';
 
 const ID = decodeURIComponent(location.pathname.split('/')[2] || '');
-const base = `/api/share/${encodeURIComponent(ID)}`;
+const GRANT = location.pathname.startsWith('/g/');
+const base = GRANT ? `/api/v1/grants/${encodeURIComponent(ID)}` : `/api/share/${encodeURIComponent(ID)}`;
 const IMG = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i;
 const TEXT = new Set(['text', 'csv', 'code', 'document']);
 const S = { info: null, items: [], cur: null, resolve: () => null, es: null };
@@ -22,7 +24,9 @@ function shell(...kids) {
 
 async function boot() {
   try { S.info = await api('GET', `${base}/info`); } catch (e) {
-    if (e.code === 'share_expired') shell(h('h1', { text: T('Lien expiré') }), h('p', { class: 'sub', text: T('Ce lien de partage a expiré. Demande un nouveau lien à la personne qui l\'a partagé.') }));
+    if (GRANT && e.status === 401) { location.href = '/login'; return; }
+    if (GRANT) shell(h('h1', { text: T('Document introuvable') }), h('p', { class: 'sub', text: T('Ce document n\'est pas (ou plus) partagé avec toi.') }), h('a', { class: 'btn primary', href: '/' }, T('Retour à ma base')));
+    else if (e.code === 'share_expired') shell(h('h1', { text: T('Lien expiré') }), h('p', { class: 'sub', text: T('Ce lien de partage a expiré. Demande un nouveau lien à la personne qui l\'a partagé.') }));
     else shell(h('h1', { text: T('Lien introuvable') }), h('p', { class: 'sub', text: T('Ce lien de partage n\'existe pas ou a été supprimé.') }));
     return void e;
   }
@@ -76,12 +80,13 @@ async function startShare() {
   const { info } = S;
   const canEdit = info.mode === 'edit';
   const top = h('header', { class: 'share-top' },
-    h('img', { class: 'share-logo', src: '/img/logo.svg', alt: '' }),
+    GRANT ? h('a', { href: '/', title: T('Retour à ma base') }, h('img', { class: 'share-logo', src: '/img/logo.svg', alt: T('Retour à ma base') })) : h('img', { class: 'share-logo', src: '/img/logo.svg', alt: '' }),
     h('div', { class: 'share-title' }, h('b', { text: info.name }),
       h('small', {}, h('span', { class: `badge${canEdit ? '' : ' muted'}`, 'data-share-mode': info.mode, text: canEdit ? T('Tu peux modifier') : T('Lecture seule') }),
-        ' ', h('span', { class: 'share-me', text: T('Connecté : {name}', { name: info.me }) }))),
+        ' ', h('span', { class: 'share-me', text: GRANT ? T('Partagé par {name}', { name: info.from }) : T('Connecté : {name}', { name: info.me }) }))),
     h('span', { class: 'live-dot', id: 'live-dot', title: T('Mises à jour en direct') }),
-    iconBtn('logout', T('Quitter'), async () => { await api('POST', `${base}/logout`).catch(() => {}); location.reload(); }));
+    GRANT ? iconBtn('arrow-left', T('Retour à ma base'), () => { location.href = '/'; })
+      : iconBtn('logout', T('Quitter'), async () => { await api('POST', `${base}/logout`).catch(() => {}); location.reload(); }));
   const side = h('nav', { class: 'share-side', 'aria-label': T('Fichiers partagés') });
   const main = h('main', { class: 'share-main', id: 'share-main' });
   const layout = h('div', { class: `share-layout ${info.type}` }, info.type === 'folder' ? side : null, main);
@@ -302,7 +307,7 @@ function startLive() {
   es.onerror = () => {
     dot()?.classList.remove('on');
     // lien supprimé, bloqué ou code changé : on revient à l'écran du code
-    api('GET', `${base}/info`).then((i) => { if (!i.me) location.reload(); }).catch(() => location.reload());
+    api('GET', `${base}/info`).then((i) => { if (!i.me || (GRANT && i.mode !== S.info.mode)) location.reload(); }).catch(() => location.reload());
   };
   es.addEventListener('change', (ev) => {
     let data = {}; try { data = JSON.parse(ev.data); } catch { /* rien */ }
