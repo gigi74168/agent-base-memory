@@ -20,7 +20,7 @@ test('budget de recherches : 3 par défaut, 25 en Poussé, choisies par l’IA',
   assert.match(planMessages('x', 6)[0].content, /1 to 6 short/);
   assert.match(planMessages('x', 6)[0].content, /one query per part/);
   assert.doesNotMatch(planMessages('x')[0].content, /one query per part/);
-  assert.equal(EFFORT.high.maxQueries, 50); // v0.15 : recherche agentique, plafond relevé
+  assert.equal(EFFORT.high.maxQueries, 50); // v0.17 : recherche agentique, plafond relevé
   assert.ok(EFFORT.low.maxQueries <= 8 && EFFORT.medium.maxQueries <= 20);
   assert.match(searchTool(6).join ? searchTool(6).join('\n') : String(searchTool(6)), /6 lines/);
   assert.match(makeHint('code'), /html/);

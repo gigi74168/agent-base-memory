@@ -43,7 +43,7 @@ function stack(results, max = 5) {
 const ranLabel = (n) => (n === 1 ? T('1 recherche faite') : T('{n} recherches faites', { n }));
 const countLabel = (n) => (n === 1 ? T('1 résultat') : T('{n} résultats', { n }));
 
-// Thème Studio : vue « arbre » (v0.15). Chaque recherche est une branche avec son ampoule, son
+// Thème Studio : vue « arbre » (v0.17). Chaque recherche est une branche avec son ampoule, son
 // nombre de résultats et ses propres sources (logos empilés qui s'écartent au survol, liste qui
 // se déplie) ; en bas, « Travail en cours » avec les étoiles et un chrono tant que l'IA cherche.
 const isTree = () => String(document.documentElement.dataset.theme || 'studio').startsWith('studio');
@@ -171,7 +171,7 @@ export function webView(saved) {
   if (!saved?.queries?.length) return '';
   const f = frame({ live: false });
   f.label.textContent = ranLabel(saved.queries.length);
-  // discussions d'avant la v0.15 : sources sans leur recherche, rangées sous la dernière
+  // discussions d'avant la v0.17 : sources sans leur recherche, rangées sous la dernière
   const last = saved.queries[saved.queries.length - 1].q;
   const src = (saved.sources || []).map((r) => (r.q ? r : { ...r, q: last }));
   for (const x of saved.queries) f.queries.append(f.tree ? treeNode(x.q, x.n, 'ok', src.filter((r) => r.q === x.q)) : queryRow(x.q, x.n, 'ok'));

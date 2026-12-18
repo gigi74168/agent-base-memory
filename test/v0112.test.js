@@ -94,7 +94,7 @@ test('chat : l’IA cherche chaque nom à part, puis relance une recherche elle-
   } finally { await s.close(); await shut(srv); }
 });
 
-test('chat : sans le bouton Web, l’IA peut quand même chercher ; une même recherche n’est jamais refaite (v0.15)', async () => {
+test('chat : sans le bouton Web, l’IA peut quand même chercher ; une même recherche n’est jamais refaite (v0.17)', async () => {
   const s = await startServer();
   const { srv, seen } = fake({ research: 'always' });
   const url = await listen(srv);

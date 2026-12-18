@@ -1,4 +1,4 @@
-// v0.15 : recherche web agentique (l'IA relance ses recherches elle-même) et vue « arbre » du
+// v0.17 : recherche web agentique (l'IA relance ses recherches elle-même) et vue « arbre » du
 // thème Studio : une branche par recherche, ses sources qui se déplient, « Travail en cours » + chrono.
 import http from 'node:http';
 import { test, expect } from '@playwright/test';
@@ -51,7 +51,7 @@ test('recherche agentique : 3 recherches de suite, vue en arbre du thème Studio
   await expect(web.locator('.ai-web-work')).toBeVisible();
   await expect(web.locator('.ai-web-work .ai-loader-stars')).toBeVisible();
   await expect(web.locator('.ai-web-time')).toContainText('s');
-  if (process.env.SCREENSHOTS) { await expect(web.locator('.ai-web-node')).toHaveCount(2); await page.waitForTimeout(500); await page.screenshot({ path: `e2e/shots/v015-en-cours-${ti.project.name}.png` }); }
+  if (process.env.SCREENSHOTS) { await expect(web.locator('.ai-web-node')).toHaveCount(2); await page.waitForTimeout(500); await page.screenshot({ path: `e2e/shots/v017-en-cours-${ti.project.name}.png` }); }
   await expect(answer).toContainText('Le Livret A rapporte');
   // fini : 3 recherches, repliées, logos dans le titre
   await expect(web).toHaveClass(/collapsed/);
@@ -66,7 +66,7 @@ test('recherche agentique : 3 recherches de suite, vue en arbre du thème Studio
   await first.locator('.ai-web-src').click();
   await expect(first.locator('.ai-web-src')).toHaveAttribute('aria-expanded', 'true');
   await expect(first.locator('[data-web-source="https://service-public.example/livret-a"]')).toBeVisible();
-  if (process.env.SCREENSHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `e2e/shots/v015-fini-${ti.project.name}.png` }); }
+  if (process.env.SCREENSHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `e2e/shots/v017-fini-${ti.project.name}.png` }); }
   // gardé dans la discussion : même arbre après rechargement
   await page.waitForTimeout(600);
   await page.reload();

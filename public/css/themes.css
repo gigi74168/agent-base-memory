@@ -511,7 +511,7 @@
   :root[data-theme^="paul"] label > input[type="checkbox"]::after { transition: none; }
 }
 
-/* Studio : recherche web en arbre (v0.15). Pas de carte : un titre, une ligne verticale fine,
+/* Studio : recherche web en arbre (v0.17). Pas de carte : un titre, une ligne verticale fine,
    une branche par recherche (ampoule, mots-clés qui brillent pendant la recherche, nombre de
    résultats), ses sources (logos empilés qui s'écartent au survol, liste qui se déplie en douceur)
    et « Travail en cours » avec les étoiles et le chrono tant que l'IA cherche. */

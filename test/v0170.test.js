@@ -1,4 +1,4 @@
-// v0.15 : recherche web agentique. L'IA a un outil de recherche qu'elle relance autant de fois
+// v0.17 : recherche web agentique. L'IA a un outil de recherche qu'elle relance autant de fois
 // qu'elle veut (plafond par réponse), et les sources gardent la recherche qui les a trouvées.
 import test from 'node:test';
 import assert from 'node:assert/strict';
