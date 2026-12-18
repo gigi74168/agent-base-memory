@@ -679,6 +679,7 @@ function buildPage(ctx) {
             // pendant l'écriture, les [1], [2]… deviennent déjà des liens
             if (o.results?.length) answer.web = o.results.map(({ title, url, n }) => ({ title, url, n }));
           },
+          think: (t) => think.thought(t),
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write(), { id: 'write' }); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o), { chips: st.chips(o.paths || o.notes || []) }); },
           // l'IA relance elle-même une recherche : on efface sa ligne « @search … »

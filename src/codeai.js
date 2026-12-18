@@ -18,6 +18,23 @@ export const PROVIDERS = {
   custom: { name: 'Autre (compatible OpenAI)', url: '', key: false, kind: 'openai' },
 };
 
+// longueur de la fin de t qui peut être le début d'une des balises (pour ne pas couper « <thi » + « nk> »)
+function partial(t, tags) {
+  let best = 0;
+  for (const tag of tags) for (let k = Math.min(tag.length - 1, t.length); k > best; k--) if (t.endsWith(tag.slice(0, k))) { best = k; break; }
+  return best;
+}
+
+// Comment demander la réflexion selon le fournisseur (compatible OpenAI). On envoie les formes courantes :
+// reasoning_effort (Ollama en mode OpenAI, la plupart des passerelles), think (passerelles devant Ollama),
+// chat_template_kwargs.enable_thinking (vLLM, SGLang). Un fournisseur qui les refuse (400/422) est relancé sans.
+const THINK_PARAMS = {
+  openrouter: { reasoning: { effort: 'medium' } },
+  elephantpool: { reasoning_effort: 'medium', think: true, chat_template_kwargs: { enable_thinking: true } },
+  opencode: { reasoning_effort: 'medium' },
+  custom: { reasoning_effort: 'medium', think: true, chat_template_kwargs: { enable_thinking: true } },
+};
+
 // fournisseurs qui donnent les tokens à la fin d'une réponse en flux si on le demande
 const USAGE_IN_STREAM = new Set(['openai', 'openrouter']);
 
@@ -64,7 +81,7 @@ export function validUrl(u) {
 // Nettoie la réponse du modèle : réflexion, blocs ```, ligne courante répétée, texte déjà après le curseur.
 export function cleanCompletion(raw, { prefix = '', suffix = '' } = {}) {
   let t = String(raw ?? '');
-  t = t.replace(/<think>[\s\S]*?(<\/think>|$)/gi, '');
+  t = t.replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').replace(/<\|channel>thought[\s\S]*?(<channel\|>|$)/g, '');
   const fence = t.match(/```[^\n]*\n([\s\S]*?)(```|$)/);
   if (fence) t = fence[1];
   t = t.replace(/<CURSOR>/g, '');
@@ -106,7 +123,7 @@ export class CodeAI {
       webOff: /^(0|false|off|non|no)$/i.test(env.CODE_AI_WEB || ''),
       webKey: env.CODE_AI_WEB_KEY || '',
     } : null;
-    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048, webUrl: '', webKey: '' };
+    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048, chatThink: true, webUrl: '', webKey: '' };
   }
 
   async init() {
@@ -153,6 +170,8 @@ export class CodeAI {
       chatReady: Boolean(s.chatEnabled) && this.configured(this.chatSettings(s)),
       chatModel: s.chatModel || '',
       chatMaxTokens: s.chatMaxTokens || 2048,
+      // mode réflexion des modèles qui savent « penser » (Gemma 4, Qwen 3, DeepSeek R1…)
+      chatThink: s.chatThink !== false,
       // recherche web du chat : moteur intégré, ou un SearXNG à soi si une adresse est réglée
       webUrl: s.webUrl || '',
       webOff: s.webOff === true,
@@ -185,6 +204,7 @@ export class CodeAI {
     if ('enabled' in body) next.enabled = Boolean(body.enabled);
     if ('chatEnabled' in body) next.chatEnabled = Boolean(body.chatEnabled);
     if ('chatModel' in body) next.chatModel = str(body.chatModel, 200).trim();
+    if ('chatThink' in body) next.chatThink = Boolean(body.chatThink);
     if ('webOff' in body) next.webOff = Boolean(body.webOff);
     if (typeof body.webKey === 'string' && body.webKey.trim()) next.webKey = body.webKey.trim().slice(0, 300);
     if (body.clearWebKey) next.webKey = '';
@@ -290,16 +310,23 @@ export class CodeAI {
 
   // Discussion (chatbot et assistant de code) : renvoie le texte morceau par morceau (onDelta).
   // messages : [{ role: 'system'|'user'|'assistant', content }]
-  async chat(messages, { signal, onDelta = () => {}, maxTokens = null } = {}) {
+  // onThink(texte) : la réflexion du modèle, en direct (think: false pour un petit appel sans réflexion).
+  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true } = {}) {
     const s = this.chatSettings();
+    // modèles Ollama qui ont refusé « think » : on ne le redemande plus
+    this.noThink ||= new Set();
+    let askThink = think && this.settings.chatThink !== false;
     if (!this.settings.chatEnabled || !this.configured(s)) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
     const base = this.baseUrl(s);
     const ollama = this.provider(s).kind === 'ollama';
     const max = Math.min(8192, maxTokens || s.chatMaxTokens || 2048);
     const url = ollama ? `${base}/api/chat` : `${base}/chat/completions`;
+    const thinkKey = `${base}|${s.model}`;
+    if (this.noThink.has(thinkKey)) askThink = false;
+    const thinkExtra = askThink ? (ollama ? { think: true } : THINK_PARAMS[s.provider] || {}) : {};
     const body = ollama
-      ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max } }
-      : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}) };
+      ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max }, ...thinkExtra }
+      : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
     const ctrl = new AbortController();
     let timer = null;
     // pas de nouvelles du fournisseur pendant CHAT_IDLE_MS : on abandonne
@@ -309,6 +336,7 @@ export class CodeAI {
     arm();
     const t0 = Date.now();
     let text = '';
+    let thought = '';
     // tokens et temps de génération, si le fournisseur les donne (sinon estimés)
     const use = { out: 0, in: 0, genNs: 0, first: 0 };
     try {
@@ -319,6 +347,20 @@ export class CodeAI {
         if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
         if (ctrl.signal.aborted) throw new HttpError(504, 'ai_timeout', 'Le fournisseur d\'IA n\'a pas répondu à temps.', { expose: true });
         throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+      }
+      if (!res.ok && Object.keys(thinkExtra).length && (res.status === 400 || res.status === 422)) {
+        // modèle ou fournisseur sans mode réflexion : il refuse la demande, on relance sans (et on retient)
+        const raw = await res.text().catch(() => '');
+        if (!ollama || /think/i.test(raw)) {
+          this.noThink.add(thinkKey);
+          for (const k of Object.keys(thinkExtra)) delete body[k];
+          try {
+            res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
+          } catch (e) {
+            if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
+            throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+          }
+        } else { const st = res.status; res = { ok: false, status: st, text: async () => raw, headers: res.headers }; }
       }
       if (!res.ok) {
         const raw = await res.text().catch(() => '');
@@ -333,26 +375,41 @@ export class CodeAI {
       // réponse d'un coup (fournisseur qui ignore stream: true)
       if (/application\/json/i.test(type) && !ollama) {
         const json = await res.json();
-        text = json.choices?.[0]?.message?.content ?? '';
+        const msg = json.choices?.[0]?.message || {};
+        const why = msg.reasoning_content || msg.reasoning;
+        if (typeof why === 'string' && why) { thought += why; onThink(why); }
+        text = msg.content ?? '';
         if (json.usage) { use.out = Number(json.usage.completion_tokens) || 0; use.in = Number(json.usage.prompt_tokens) || 0; }
         if (text) { use.first = Date.now(); onDelta(text); }
       } else {
         const decoder = new TextDecoder();
         let buf = '';
-        let thinking = false;
-        const push = (piece) => {
-          if (!piece) return;
-          // modèles « qui réfléchissent » : on n'envoie pas <think>…</think>
+        // réflexion du modèle écrite dans le texte : <think>…</think> ou <|channel>thought…<channel|> (Gemma 4)
+        const TAGS = [['<think>', '</think>'], ['<|channel>thought', '<channel|>']];
+        let thinking = null; // balise de fin attendue
+        let pend = ''; // morceau qui finit peut-être par le début d'une balise
+        const think1 = (t) => { if (t) { if (!use.first) use.first = Date.now(); thought += t; onThink(t); } };
+        const push = (piece, flush = false) => {
+          let rest = pend + (piece || '');
+          pend = '';
           let out = '';
-          let rest = piece;
           while (rest) {
             if (thinking) {
-              const end = rest.indexOf('</think>');
-              if (end === -1) { rest = ''; break; }
-              rest = rest.slice(end + 8); thinking = false;
+              const end = rest.indexOf(thinking);
+              if (end === -1) {
+                const keep = flush ? 0 : partial(rest, [thinking]);
+                think1(rest.slice(0, rest.length - keep)); pend = rest.slice(rest.length - keep); rest = '';
+                break;
+              }
+              think1(rest.slice(0, end));
+              rest = rest.slice(end + thinking.length); thinking = null;
             } else {
-              const start = rest.indexOf('<think>');
-              if (start === -1) { out += rest; rest = ''; } else { out += rest.slice(0, start); rest = rest.slice(start + 7); thinking = true; }
+              let at = -1; let tag = null;
+              for (const t of TAGS) { const i = rest.indexOf(t[0]); if (i !== -1 && (at === -1 || i < at)) { at = i; tag = t; } }
+              if (at === -1) {
+                const keep = flush ? 0 : partial(rest, TAGS.map((t) => t[0]));
+                out += rest.slice(0, rest.length - keep); pend = rest.slice(rest.length - keep); rest = '';
+              } else { out += rest.slice(0, at); rest = rest.slice(at + tag[0].length); thinking = tag[1]; }
             }
           }
           if (out) { if (!use.first) use.first = Date.now(); text += out; onDelta(out); }
@@ -363,6 +420,7 @@ export class CodeAI {
           if (ollama) {
             let j; try { j = JSON.parse(t); } catch { return; }
             if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error).slice(0, 300) });
+            if (j.message?.thinking) think1(j.message.thinking);
             push(j.message?.content || '');
             if (j.done) { use.out = Number(j.eval_count) || 0; use.in = Number(j.prompt_eval_count) || 0; use.genNs = Number(j.eval_duration) || 0; }
             return;
@@ -373,7 +431,10 @@ export class CodeAI {
           let j; try { j = JSON.parse(data); } catch { return; }
           if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error.message || j.error).slice(0, 300) });
           if (j.usage) { use.out = Number(j.usage.completion_tokens) || use.out; use.in = Number(j.usage.prompt_tokens) || use.in; }
-          push(j.choices?.[0]?.delta?.content || j.choices?.[0]?.message?.content || '');
+          const d = j.choices?.[0]?.delta || j.choices?.[0]?.message || {};
+          const why = d.reasoning_content ?? d.reasoning;
+          if (typeof why === 'string' && why) think1(why);
+          push(d.content || '');
         };
         try {
           for await (const chunk of res.body) {
@@ -384,6 +445,7 @@ export class CodeAI {
             if (text.length > MAX_CHAT_OUT) break;
           }
           line(buf);
+          push('', true);
         } catch (e) {
           if (e instanceof HttpError) throw e;
           if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
@@ -394,7 +456,7 @@ export class CodeAI {
       const ms = Date.now() - t0;
       const usage = usageOf(use, { text, ms, end: Date.now() });
       this.noteUsage({ kind: 'chat', provider: s.provider, model: s.model, ...usage });
-      return { text, ms, model: s.model, provider: s.provider, usage };
+      return { text, thought, ms, model: s.model, provider: s.provider, usage };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);

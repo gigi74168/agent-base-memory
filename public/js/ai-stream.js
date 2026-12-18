@@ -42,6 +42,7 @@ async function streamLines(url, body, { signal, on = {} }) {
       const o = JSON.parse(line);
       if (o.type === 'meta') on.meta?.(o);
       else if (o.type === 'delta') on.delta?.(o.text);
+      else if (o.type === 'think') on.think?.(o.text);
       else if (o.type === 'read') on.read?.(o);
       else if (o.type === 'web') on.web?.(o);
       else if (o.type === 'search') on.search?.(o);

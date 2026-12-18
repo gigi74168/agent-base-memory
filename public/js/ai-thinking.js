@@ -80,6 +80,8 @@ function stepEl(s) {
 // t.plan([{ id, text }]) montre ce qui est prévu ; t.step(texte, { id, chips }) démarre une étape
 // (la précédente passe en « faite », une étape prévue de même id prend sa place) ;
 // t.detail({ chips, sub }) complète l'étape en cours ; t.done() replie le tout.
+const MAX_THOUGHT = 20000;
+
 export function thinking({ label = T('Réfléchit') } = {}) {
   const t0 = performance.now();
   const steps = [];
@@ -94,6 +96,10 @@ export function thinking({ label = T('Réfléchit') } = {}) {
   });
   const tick = setInterval(() => { time.textContent = T('{s} s', { s: fmt(performance.now() - t0) }); }, 100);
   const rows = new Map(); // étape → <li>
+  // réflexion du modèle (mode « think ») : texte en direct, gardé avec la réponse
+  let said = '';
+  let box = null;
+  let boxRaf = 0;
   const current = () => [...steps].reverse().find((s) => s.state === 'now');
   const finishCurrent = (state = 'ok') => {
     const c = current();
@@ -142,6 +148,18 @@ export function thinking({ label = T('Réfléchit') } = {}) {
       if (sub) c.sub = [...(c.sub || []), ...sub];
       fillDetail(rows.get(c), c);
     },
+    // Morceau de la réflexion du modèle : une étape « Réflexion du modèle » avec le texte qui défile.
+    thought(t) {
+      if (!t) return;
+      if (said.length < MAX_THOUGHT) said += t;
+      if (!box) {
+        api.step(T('Réflexion du modèle'), { id: 'model-think' });
+        const li = [...rows.entries()].find(([s]) => s.id === 'model-think')?.[1];
+        box = h('div', { class: 'ai-model-thought', 'data-model-thought': '' });
+        li?.querySelector('.ai-step-body')?.append(box);
+      }
+      if (!boxRaf) boxRaf = requestAnimationFrame(() => { boxRaf = 0; box.textContent = said; box.scrollTop = box.scrollHeight; });
+    },
     ms: () => Math.round(performance.now() - t0),
     done({ stopped = false } = {}) {
       clearInterval(tick);
@@ -155,7 +173,9 @@ export function thinking({ label = T('Réfléchit') } = {}) {
       lab.classList.remove('shimmer');
       lab.textContent = stopped ? T('Arrêté après {s} s', { s: fmt(ms) }) : T('Réfléchi pendant {s} s', { s: fmt(ms) });
       time.remove();
-      return { ms, steps: steps.map(({ text, state, chips, sub }) => ({ text, ...(state === 'stop' ? { state } : {}), ...(chips?.length ? { chips } : {}), ...(sub?.length ? { sub } : {}) })) };
+      cancelAnimationFrame(boxRaf);
+      if (box) box.textContent = said;
+      return { ms, ...(said.trim() ? { text: said.trim() } : {}), steps: steps.map(({ text, state, chips, sub }) => ({ text, ...(state === 'stop' ? { state } : {}), ...(chips?.length ? { chips } : {}), ...(sub?.length ? { sub } : {}) })) };
     },
   };
   return api;
@@ -170,7 +190,8 @@ export function thoughtView(th) {
     h('span', { class: 'ai-think-label', text: T('Réfléchi pendant {s} s', { s: fmt(th.ms || 0) }) }),
     ico('chevron-down', 'ic-s ai-think-chev'));
   const el = h('div', { class: 'ai-think finished collapsed' }, head,
-    h('ol', { class: 'ai-think-steps ai-tasks' }, ...th.steps.map((s) => stepEl(typeof s === 'string' ? { text: s, state: 'ok' } : { ...s, state: s.state || 'ok' }))));
+    h('ol', { class: 'ai-think-steps ai-tasks' }, ...th.steps.map((s) => stepEl(typeof s === 'string' ? { text: s, state: 'ok' } : { ...s, state: s.state || 'ok' }))),
+    th.text ? h('details', { class: 'ai-model-thought-saved' }, h('summary', { text: T('Réflexion du modèle') }), h('div', { class: 'ai-model-thought', 'data-model-thought': '', text: th.text })) : null);
   head.addEventListener('click', () => {
     const open = !el.classList.toggle('collapsed');
     head.setAttribute('aria-expanded', String(open));

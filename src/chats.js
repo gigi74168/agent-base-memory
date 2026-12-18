@@ -68,7 +68,8 @@ function cleanMessages(v) {
       if (m.thought && typeof m.thought === 'object' && Array.isArray(m.thought.steps)) {
         const ms = Math.max(0, Math.min(Number(m.thought.ms) || 0, 3600000));
         const steps = m.thought.steps.slice(0, 50).map(cleanStep).filter(Boolean).slice(0, 16);
-        if (steps.length) out.thought = { ms: Math.round(ms), steps };
+        const said = typeof m.thought.text === 'string' ? m.thought.text.slice(0, 20000) : '';
+        if (steps.length) out.thought = { ms: Math.round(ms), steps, ...(said.trim() ? { text: said } : {}) };
       }
       // recherches web faites pour cette réponse et leurs sources (v0.12)
       if (m.search && typeof m.search === 'object' && Array.isArray(m.search.queries)) {
