@@ -1,4 +1,4 @@
-// v0.14.1 : la barre du bas du graphe reste centrée et entière sur téléphone.
+// v0.16.1 : la barre du bas du graphe reste centrée et entière sur téléphone.
 import { test, expect } from '@playwright/test';
 
 const isMobile = (ti) => ti.project.name !== 'ordinateur';

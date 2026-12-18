@@ -14,7 +14,7 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Chercher | `search_notes` (query, tag, folder, limit) |
 | Parcourir | `list_notes`, `list_tags`, `list_files`, `list_folders` |
 | Lire | `read_note` (chemin ou nom), `read_file` (.html, .csv, code) |
-| Liens | `get_backlinks`, `get_graph` (center, depth) |
+| Liens | `get_backlinks`, `get_graph` (center, depth), `suggest_links` (notes proches pas encore reliées) |
 | Écrire une note | `write_note` (path, content, expected_version, mode) |
 | Ajouter à la fin | `append_to_note` (path, content, heading) |
 | Ranger | `move_note` (met à jour les liens), `delete_note` (va dans la corbeille), `move_file` et `delete_file` pour tous les autres fichiers |
@@ -25,6 +25,7 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf, modèles 3D) |
 | Gros fichier (plus de ~200 Ko) | `upload_chunk` : morceaux de ~100 Ko, le morceau 1 renvoie un identifiant d'envoi à repasser ensuite |
 | Tableau de projet (kanban, `.board.json`) | `write_board` (colonnes et tickets), `add_board_card` (un ticket), `move_board_card` (change de colonne) |
+| Documents partagés par un autre compte | `list_shared_with_me` (id, nom, qui partage, droit), `read_shared` (id), `write_shared` (id, content, expected_version : seulement si le droit est « edit ») |
 | Voir le rendu | `screenshot` (path, slide, device) : une image PNG de la note, de la diapo ou de la page |
 
 Si les outils d'écriture n'apparaissent pas, ton jeton est en lecture seule : dis-le à l'utilisateur au lieu d'essayer autrement.

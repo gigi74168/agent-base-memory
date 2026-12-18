@@ -233,16 +233,17 @@ export class ShareStore {
   }
 
   // Ce que contient le partage : notes et fichiers, chemins relatifs.
-  async items(s) {
-    await this.store.ensureFresh();
+  // store : la base du document (celle du propriétaire pour un lien ; celle de la personne qui partage, entre comptes)
+  async items(s, store = this.store) {
+    await store.ensureFresh();
     const out = [];
-    for (const [p, m] of this.store.notes) {
+    for (const [p, m] of store.notes) {
       const rel = this.toShare(s, p); if (rel == null) continue;
       out.push({ path: rel, kind: /\.slides\.md$/i.test(p) ? 'slides' : 'note', title: m.title, size: m.size, mtime: m.mtime });
     }
-    for (const [p, f] of this.store.files) {
+    for (const [p, f] of store.files) {
       const rel = this.toShare(s, p); if (rel == null) continue;
-      const meta = this.store.fileMeta(p, f);
+      const meta = store.fileMeta(p, f);
       out.push({ path: rel, kind: meta.kind, title: meta.name, size: f.size, mtime: meta.mtime });
     }
     return out.sort((a, b) => a.path.localeCompare(b.path, 'fr'));

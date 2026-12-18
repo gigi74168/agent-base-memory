@@ -33,6 +33,7 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `POST /notes/{chemin}/move` | Déplace ou renomme : `{ "to": "nouveau/chemin.md", "update_links": true }`. |
 | `DELETE /notes/{chemin}` | Met la note à la corbeille (option `If-Match`). |
 | `GET /notes/{chemin}/backlinks` | Rétroliens avec la ligne du lien. |
+| `GET /notes/{chemin}/related?limit=` | Notes proches pas encore reliées (liens à proposer), avec les mots communs et le lien prêt à écrire. Sans IA. |
 | `GET /notes/{chemin}/history` | Historique git : auteur, date, message. |
 | `GET /search?q=&tag=&folder=&limit=` | Recherche plein texte avec extraits. |
 | `GET /graph?center=&depth=&unresolved=&tags=` | Nœuds et liens de la carte. |
