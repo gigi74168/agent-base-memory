@@ -1303,3 +1303,63 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 /* v0.12.3 : interrupteur « Mes notes » du chat (comme « Web ») */
 .composer-btn.chat-notes[aria-pressed="true"] { color: var(--ai, var(--accent)); background: color-mix(in srgb, var(--ai, var(--accent)) 12%, transparent); }
 @media (max-width: 760px) { .chat-notes.composer-btn { padding: 0; width: 32px; } }
+
+/* ---------- v0.13 : avatars (têtes SVG animées ou photo) ---------- */
+.avatar { --av-size: 32px; display: inline-grid; place-items: center; flex: none; width: var(--av-size); height: var(--av-size); border-radius: 50%; overflow: hidden; background: var(--bg-2); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent); }
+.avatar > svg, .avatar > img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.avatar .av-eye { transform-box: fill-box; transform-origin: center; animation: av-blink 4.6s var(--av-delay, 0s) infinite; }
+.avatar .av-ring { transform-box: fill-box; transform-origin: center; animation: av-spin 24s linear infinite; }
+.avatar .av-body { transform-box: fill-box; transform-origin: 50% 100%; animation: av-breathe 5.5s var(--av-delay, 0s) ease-in-out infinite; }
+@keyframes av-blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(.1); } }
+@keyframes av-spin { to { transform: rotate(360deg); } }
+@keyframes av-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025, .985); } }
+@keyframes av-wink { 0%, 100% { transform: scaleY(1); } 40%, 60% { transform: scaleY(.1); } }
+@keyframes av-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+:is(button, a):hover > .avatar .av-wink, .avatar:hover .av-wink { animation: av-wink .5s ease-in-out; }
+.avatar.pop { animation: av-pop .4s var(--ease-spring) both; }
+@media (prefers-reduced-motion: reduce) { .avatar *, .avatar.pop { animation: none !important; } }
+.ribbon-avatar { padding: 0; }
+.ribbon-avatar .avatar { transition: transform var(--dur) var(--ease-spring); }
+.ribbon-avatar:hover .avatar { transform: scale(1.08); }
+.home-avatar { padding: 0; }
+.avatar.dt-avatar { background: var(--bg-2); color: inherit; font-size: 0; }
+.data-table.compact .avatar.dt-avatar { --av-size: 24px; }
+
+/* Réglages › Mon profil */
+.profile-card { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--surface); }
+.profile-preview { display: flex; align-items: center; gap: 16px; flex: 1 1 240px; min-width: 0; }
+.profile-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.profile-who b { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-who small { color: var(--text-2); }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.avatar-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-width: 560px; }
+.avatar-pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 8px; border: 2px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; font-size: 12.5px; transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease-spring); }
+.avatar-pick:hover { transform: translateY(-2px); }
+.avatar-pick.on { border-color: var(--accent); background: var(--accent-soft); }
+.avatar-colors { display: flex; flex-wrap: wrap; gap: 10px; }
+.avatar-swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; transition: transform var(--dur) var(--ease-spring); }
+.avatar-swatch:hover { transform: scale(1.1); }
+.avatar-swatch.on { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); border-color: transparent; }
+.profile-save { margin-top: 18px; }
+@media (max-width: 760px) { .profile-card { padding: 14px; } .profile-actions .btn { flex: 1 1 auto; } }
+
+/* Intro (visite guidée) refaite */
+.tour-bubble { padding: 18px 18px 14px; }
+.tour-bubble.swap { animation: tour-in .32s var(--ease-spring) both; }
+@keyframes tour-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+.tour.center .tour-bubble.swap { animation-name: tour-in-center; }
+@keyframes tour-in-center { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)) scale(.97); } to { opacity: 1; transform: translate(-50%, -50%); } }
+.tour.center .tour-bubble { width: min(380px, calc(100vw - 24px)); text-align: left; }
+.tour-hero { display: grid; place-items: center; margin: 2px 0 12px; }
+.tour-hero[hidden] { display: none; }
+.tour-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.tour-head b { margin: 0; }
+.tour-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 11px; background: var(--accent-soft); color: var(--accent); }
+.tour-count { margin: 0; }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tour-dots { display: flex; gap: 5px; }
+.tour-dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--border); transition: width .3s var(--ease-spring), background .3s var(--ease); }
+.tour-dots i.on { width: 18px; background: var(--accent); }
+.tour-actions { align-items: center; gap: 6px; margin-left: auto; }
+.tour-prev[hidden], .tour-actions .btn[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .tour-bubble.swap { animation: none; } }

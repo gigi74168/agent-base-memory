@@ -117,7 +117,9 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   // ---------- authentification du navigateur ----------
   const authR = express.Router();
-  authR.use(express.json({ limit: '20kb' }));
+  const authJson = express.json({ limit: '20kb' });
+  const avatarJson = express.json({ limit: '300kb' }); // une photo d'avatar (200 Ko au plus, voir auth.js)
+  authR.use((req, res, next) => (req.path === '/avatar' ? avatarJson : authJson)(req, res, next));
   authR.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   authR.get('/status', (req, res) => {
     const configured = auth.isConfigured();
@@ -126,7 +128,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.json({
       configured, loggedIn: session, user: session ? req.principal.name : null, ...(configured ? {} : { notes: store.notes.size }),
       // plusieurs comptes : rôle, et base ouverte (la sienne ou l'espace partagé)
-      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me', ai: auth.aiAllowed(req.principal.user) } : {}),
+      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me', ai: auth.aiAllowed(req.principal.user), avatar: auth.avatarOf(req.principal.user) } : {}),
     });
   });
   // ---------- invitation d'une personne (lien envoyé par le propriétaire) ----------
@@ -159,6 +161,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   }));
   authR.post('/logout', (req, res) => { res.clearCookie(SESSION_COOKIE, { path: '/' }); res.clearCookie(BASE_COOKIE, { path: '/' }); res.json({ ok: true }); });
   authR.post('/logout-all', requireScope('session'), ah(async (req, res) => { await auth.logoutEverywhere(req.principal.user); res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); }));
+  authR.put('/avatar', requireScope('session'), ah(async (req, res) => res.json({ avatar: await auth.setAvatar(req.principal.user, req.body?.avatar ?? null) })));
   authR.post('/password', requireScope('session'), ah(async (req, res) => {
     const s = await auth.changePassword({ ...(req.body || {}), remember: req.principal?.remember !== false, user: req.principal.user });
     setCookie(req, res, s);

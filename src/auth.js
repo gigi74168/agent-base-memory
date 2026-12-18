@@ -67,6 +67,24 @@ export class RateLimiter {
   reset(key) { this.hits.delete(key); }
 }
 
+export const AVATAR_STYLES = ['bulle', 'bloc', 'pixel', 'tampon', 'tache'];
+export const AVATAR_PHOTO_MAX = 200_000;
+// Vérifie ce que le navigateur envoie pour un avatar ; null = revenir à la tête par défaut.
+export function cleanAvatar(b) {
+  if (!b || typeof b !== 'object') return null;
+  if (b.photo != null) {
+    const p = String(b.photo);
+    if (p.length > AVATAR_PHOTO_MAX) throw badRequest('Photo trop lourde (200 Ko au plus).', 'avatar_too_big');
+    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p)) throw badRequest('Photo invalide (PNG, JPEG ou WebP).', 'bad_avatar');
+    return { photo: p };
+  }
+  if (!AVATAR_STYLES.includes(b.style)) throw badRequest('Style d\'avatar inconnu.', 'bad_avatar');
+  const out = { style: b.style };
+  if (Number.isInteger(b.color) && b.color >= 0 && b.color < 8) out.color = b.color;
+  if (typeof b.seed === 'string' && /^[\w-]{1,40}$/.test(b.seed)) out.seed = b.seed;
+  return out;
+}
+
 export class AuthStore {
   constructor(root, { setupToken = null, sessionDays = 30, log = console } = {}) {
     this.file = path.join(root, APP_DIR, 'auth.json');
@@ -328,6 +346,7 @@ export class AuthStore {
       id: m.id, username: m.username, createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null, active: Boolean(m.totpEnabled),
       quotaBytes: m.quotaBytes || null,
       ai: m.ai === true,
+      avatar: m.avatar || null,
       inviteExpires: !m.totpEnabled && m.invite ? new Date(m.invite.expires).toISOString() : null,
     }));
   }
@@ -360,6 +379,18 @@ export class AuthStore {
     if ('ai' in body) m.ai = body.ai === true;
     await this.save();
     return this.listMembers().find((x) => x.id === id);
+  }
+
+  // Avatar d'un compte (Réglages › Mon profil) : une tête dessinée (style, couleur, graine) ou une photo.
+  avatarOf(id) { return this.userRecord(id)?.avatar || null; }
+
+  async setAvatar(id, body) {
+    const u = this.userRecord(id);
+    if (!u) throw new HttpError(404, 'not_found', 'Compte introuvable.');
+    u.avatar = cleanAvatar(body);
+    if (!u.avatar) delete u.avatar;
+    await this.save();
+    return u.avatar || null;
   }
 
   // L'IA (chatbot, assistant et prédiction de code) : toujours pour le propriétaire,

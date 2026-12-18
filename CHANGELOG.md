@@ -2,6 +2,16 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.13.0] - 2026-12-18
+
+### Ajouté
+- **Avatars personnalisés** (Réglages › Mon profil) : une petite tête SVG animée (elle cligne des yeux, fait un clin d'œil au survol) en 5 styles (Bulle, Bloc, Pixels, Tampon, Tache), 8 couleurs, « Une autre tête » pour en tirer une nouvelle, ou ta photo (recadrée en carré, 200 Ko au plus). Sans réglage, chaque compte a sa tête tirée de son nom.
+- L'avatar s'affiche dans la barre de gauche, en haut de l'accueil sur téléphone et dans la liste des comptes.
+- API : `PUT /api/auth/avatar` (session de l'appli), et `avatar` dans `/api/auth/status` et `/api/v1/members`.
+
+### Changé
+- **Intro refaite** : carte d'accueil avec ton avatar, étapes à jour (créer, chercher, graphe, assistant IA, avatar, réglages), bouton Précédent, flèches du clavier et points de progression.
+
 ## [0.12.3] - 2026-12-18
 
 ### Corrigé
