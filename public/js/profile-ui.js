@@ -6,7 +6,7 @@ import { AVATAR_STYLES, AVATAR_COLORS, avatarEl, avatarSpec, photoToDataUrl, ran
 
 export function profileSection({ me = {}, onSaved = () => {} } = {}) {
   const name = me.user || '';
-  const saved = me.avatar || null;
+  let saved = me.avatar || null;
   // brouillon : ce que montre l'aperçu tant qu'on n'a pas enregistré
   let draft = saved?.photo ? { photo: saved.photo } : { ...avatarSpec(name, saved) };
   let lastHead = saved?.photo ? avatarSpec(name, null) : { ...draft };
@@ -54,6 +54,7 @@ export function profileSection({ me = {}, onSaved = () => {} } = {}) {
       onSaved(r.avatar);
       toast(T('Avatar enregistré'));
       Object.assign(me, { avatar: r.avatar });
+      saved = r.avatar || null; // le bouton Enregistrer se grise tant qu'on ne change rien
     } catch (e) { toast(e.message || T('Erreur'), { err: true }); }
     draw();
   });

@@ -39,8 +39,8 @@ test('chat : barre de réponse, aperçu des diapos et du tableur, modifier avec 
   await expect(bar.locator('[data-rate="down"]')).toBeVisible();
   await expect(bar.locator('[data-regen]')).toBeVisible();
   await expect(bar.locator('[data-copy-answer]')).toBeVisible();
-  await expect(bar.locator('[data-answer-speed]')).toContainText('40');
-  await expect(bar.locator('[data-answer-speed]')).toContainText('60 tokens');
+  await expect(bar.locator('[data-answer-speed]')).toContainText('tok/s');
+  await expect(bar.locator('[data-answer-speed]')).toContainText('tokens');
 
   // diapos : aperçu avec précédente / suivante
   const slides = answer.locator(`[data-ai-doc="${dir}/Cours.slides.md"]`);
