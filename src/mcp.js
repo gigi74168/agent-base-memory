@@ -18,7 +18,7 @@ function wrap(fn) {
   };
 }
 
-export function buildMcpServer(store, principal, { renderer = null } = {}) {
+export function buildMcpServer(store, principal, { renderer = null, grants = null } = {}) {
   const canWrite = principal.scope === 'write' || principal.scope === 'admin';
   const author = principal.name || 'agent';
   const uploads = new ChunkedUploads(store);
@@ -46,6 +46,7 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
         'Si write_note répond version_conflict, relis la note et refais ta modification. Pour ajouter une entrée, préfère append_to_note.',
         'À la fin d\'un travail utile, ajoute une ligne datée dans agents/Journal de <ton nom>.md (append_to_note).',
         'Ne mets jamais de mot de passe, jeton ou clé dans une note : d\'autres agents la lisent.',
+        'Documents qu\'un autre compte du serveur a partagés avec ton utilisateur : list_shared_with_me, puis read_shared et write_shared (si le partage permet la modification) avec leur id.',
       ].join('\n'),
     },
   );
@@ -161,7 +162,54 @@ export function buildMcpServer(store, principal, { renderer = null } = {}) {
     ] };
   }));
 
+  // ---------- documents partagés par un autre compte du serveur (0.16) ----------
+  const me = principal.user || 'owner';
+  const sharedDoc = async (id) => {
+    const { grant, store: from } = await grants.access(me, id);
+    await from.ensureFresh();
+    return { grant, from };
+  };
+  if (grants) {
+    server.registerTool('list_shared_with_me', {
+      title: 'Documents partagés avec moi',
+      description: 'Liste les documents qu\'un autre compte de ce serveur a partagés avec ton utilisateur : id, nom, qui partage, droit (read : lecture, edit : modification). Les lire avec read_shared.',
+      inputSchema: {},
+      annotations: ro,
+    }, wrap(async () => json({ shared: (await grants.list(me)).in.map(({ id, name, kind, mode, from, missing }) => ({ id, name, kind, mode, from, missing })) })));
+
+    server.registerTool('read_shared', {
+      title: 'Lire un document partagé',
+      description: 'Lit un document partagé avec ton utilisateur (id donné par list_shared_with_me) : contenu et version, à repasser à write_shared.',
+      inputSchema: { id: z.string().min(1) },
+      annotations: ro,
+    }, wrap(async ({ id }) => {
+      const { grant, from } = await sharedDoc(id);
+      const name = grant.path.split('/').pop();
+      if (from.notes.has(grant.path)) { const n = await from.get(grant.path); return json({ id, name, kind: 'note', mode: grant.mode, title: n.title, content: n.content, version: n.version }); }
+      if (!from.files.has(grant.path)) throw new HttpError(404, 'file_not_found', 'Le document partagé a été supprimé par son propriétaire.');
+      try { const f = await from.readText(grant.path); return json({ id, name, kind: f.kind, mode: grant.mode, content: f.content, version: f.version }); } catch (e) {
+        if (e instanceof HttpError && e.status < 500) return json({ id, name, mode: grant.mode, binary: true, message: 'Fichier binaire : il s\'ouvre dans l\'appli, pas en texte.' });
+        throw e;
+      }
+    }));
+  }
+
   if (!canWrite) return server;
+
+  if (grants) {
+    server.registerTool('write_shared', {
+      title: 'Modifier un document partagé',
+      description: 'Remplace le contenu d\'une note ou d\'un fichier texte partagé avec ton utilisateur en modification. Passe expected_version (lu avec read_shared) pour ne pas écraser une modification faite entre-temps.',
+      inputSchema: { id: z.string().min(1), content: z.string(), expected_version: z.string().optional() },
+      annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }, wrap(async ({ id, content, expected_version }) => {
+      const { grant, from } = await sharedDoc(id);
+      if (grant.mode !== 'edit') throw new HttpError(403, 'read_only', 'Ce document t\'est partagé en lecture seule.');
+      const opts = { mode: 'update', expectedVersion: expected_version || null, author: `${principal.name || 'agent'} (partage)` };
+      const out = from.notes.has(grant.path) ? await from.write(grant.path, content, opts) : await from.writeText(grant.path, content, opts);
+      return json({ id, version: out.version });
+    }));
+  }
 
   server.registerTool('write_note', {
     title: 'Écrire une note',
