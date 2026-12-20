@@ -1828,4 +1828,7 @@ export default {
   "Rendre privée": "Make private",
   "Lien avec code PIN…": "Link with PIN code…",
   "{n} note en attente": "{n} note waiting",
+  "Désépingler": "Unpin",
+  "Note épinglée": "Note pinned",
+  "Note désépinglée": "Note unpinned",
 };

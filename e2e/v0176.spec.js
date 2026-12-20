@@ -351,16 +351,34 @@ test('archiver une note : animation, 5 s pour annuler, puis dans Archives ; dés
   await request.put(`/api/v1/notes/${enc(path)}`, { headers: H, data: { content: '# Vieux projet\n\nFini.' } });
   await useLook(page);
   await page.goto(`/note/${enc(path)}`);
+  const desk = ti.project.name === 'ordinateur';
   const btn = page.locator('.note-archive[data-archive]');
-  await expect(btn).toBeVisible();
-  await btn.click();
-  await expect(btn).toHaveAttribute('data-state', /pending|armed|wait|on/, { timeout: 2000 }).catch(() => {});
-  await page.mouse.move(5, 5);
+  const viaMenu = async (label) => {
+    await page.getByRole('button', { name: 'Plus d\'actions' }).click();
+    await page.locator('.palette-item', { hasText: new RegExp(`^${label}$`) }).click();
+  };
+  if (desk) {
+    // le bouton de la barre du haut : animation, 5 s pour se raviser
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await page.mouse.move(5, 5);
+  } else {
+    // sur téléphone la barre du haut est trop étroite : Archiver est dans « Plus d'actions »
+    await expect(btn).toBeHidden();
+    await viaMenu('Archiver');
+  }
   await expect.poll(async () => (await request.get(`/api/v1/notes/${enc(`Archives/${path}`)}`, { headers: H })).status(), { timeout: 12_000 }).toBe(200);
   await expect(page).toHaveURL(/Archives/);
-  await page.locator('[data-unarchive]').click();
+  if (desk) await page.locator('[data-unarchive]').click(); else await viaMenu('Désarchiver');
   await expect.poll(async () => (await request.get(`/api/v1/notes/${enc(path)}`, { headers: H })).status()).toBe(200);
   await expect(page).not.toHaveURL(/Archives/);
+  if (desk) {
+    // le menu marche aussi sur ordinateur
+    await viaMenu('Archiver');
+    await expect(page).toHaveURL(/Archives/);
+    await viaMenu('Désarchiver');
+    await expect(page).not.toHaveURL(/Archives/);
+  }
 });
 
 // ---------- qui voit la note : Privé → Lien public → Privé ----------

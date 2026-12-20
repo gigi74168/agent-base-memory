@@ -1828,4 +1828,7 @@ export default {
   "Rendre privée": "Rendi privata",
   "Lien avec code PIN…": "Link con codice PIN…",
   "{n} note en attente": "{n} nota in attesa",
+  "Désépingler": "Rimuovi dai fissati",
+  "Note épinglée": "Nota fissata",
+  "Note désépinglée": "Nota non più fissata",
 };

@@ -484,7 +484,7 @@ article.md, .chat-msg .chat-text { font-size: calc(15px * var(--ui-scale, 1)); }
 .fb-reason .qn-cb { margin-left: 0; }
 .fb-reason.on .qn-cb { background: var(--text); box-shadow: none; transform: scale(1.06); }
 .fb-reason.on .qn-cb::after { content: ""; width: 6px; height: 3px; border: solid var(--bg); border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg) translate(1px, -1px); }
-@media (max-width: 760px) { .note-pin .bm-in > :not(.bm-ic) { display: none; } }
+@media (max-width: 760px) { .note-pin .bm-in > :not(.bm-ic) { display: none; } .topbar .note-archive, .topbar .note-unarchive { display: none; } }
 
 /* ---------- visite guidée ---------- */
 .tour-bar { height: 3px; margin: -6px 0 12px; border-radius: 99px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
@@ -516,7 +516,8 @@ article.md, .chat-msg .chat-text { font-size: calc(15px * var(--ui-scale, 1)); }
 .ai-artifact-panel { background: #fff; }
 .ai-artifact-panel pre { margin: 0; max-height: 420px; overflow: auto; border-radius: 0; }
 .ai-artifact-frame { display: block; width: 100%; height: 320px; border: 0; background: #fff; transition: height .35s var(--m-out); }
-.ai-artifact .ai-code-tools { padding: 8px 10px; border-top: 1px solid var(--border); }
+.ai-artifact .ai-code-tools { padding: 8px 10px; border-top: 1px solid var(--border); margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ai-artifact .ai-code-tools > .btn { flex: none; }
 .ai-artifact .btn.on { background: var(--accent-soft); color: var(--accent); }
 .ai-artifact.big { position: fixed; inset: 3vh 3vw; z-index: 60; margin: 0; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgb(0 0 0 / .45); animation: artBig .32s var(--m-out) both; }
 .ai-artifact.big .ai-artifact-panel { flex: 1; min-height: 0; overflow: auto; }

@@ -1828,4 +1828,7 @@ export default {
   "Rendre privée": "Сделать личной",
   "Lien avec code PIN…": "Ссылка с PIN-кодом…",
   "{n} note en attente": "{n} заметка в очереди",
+  "Désépingler": "Открепить",
+  "Note épinglée": "Заметка закреплена",
+  "Note désépinglée": "Заметка откреплена",
 };

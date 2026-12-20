@@ -1067,6 +1067,9 @@ function noteMenu(anchor) {
       canShare() ? menuItem('users', T('Partager…'), () => { close(); shareModal(c.path, 'file', { modal }); }) : null,
       canGrant() ? menuItem('user', T('Partager avec un compte…'), () => { close(); grantModal(c.path, { modal }); }) : null,
       menuItem('clock', T('Historique des versions'), () => { close(); historyModal(c.path); }),
+      // v0.17.6 : sur téléphone, Épingler et Archiver passent ici (la barre du haut est trop étroite)
+      menuItem('bookmark', pins().includes(c.path) ? T('Désépingler') : T('Épingler'), () => { close(); const on = !pins().includes(c.path); setPin(c.path, on); toast(on ? T('Note épinglée') : T('Note désépinglée')); }),
+      menuItem('archive', /^Archives\//.test(c.path) ? T('Désarchiver') : T('Archiver'), () => { close(); archiveNote(c.path, !/^Archives\//.test(c.path)); }),
       menuItem('compass', T('Voir dans le graphe'), () => { close(); go(`/graph?center=${encodeURIComponent(c.path)}`); }),
       menuItem('download', T('Télécharger le .md'), () => { close(); downloadText(c.data.name, c.content); }),
       menuItem('trash', T('Supprimer'), () => { close(); deleteNoteModal(c.path); }, true)),

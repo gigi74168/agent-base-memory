@@ -34,7 +34,7 @@ jobs:
   navigateur:
     name: Tests navigateur (ordi, iPhone, Android)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble
     steps:
