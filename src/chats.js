@@ -64,6 +64,11 @@ function cleanMessages(v) {
       if (Array.isArray(m.created)) out.created = m.created.slice(0, 20).map((x) => str(x, 400)).filter(Boolean);
       if (Array.isArray(m.applied)) out.applied = m.applied.slice(0, 50).map((x) => str(x, 400));
       if (m.at) out.at = str(m.at, 40);
+      // v0.17.8 : images envoyées avec le message (réduites par l'appli, 4 au plus)
+      if (Array.isArray(m.images)) {
+        const imgs = m.images.filter((u) => typeof u === 'string' && u.length < 2_000_000 && /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u)).slice(0, 4);
+        if (imgs.length) out.images = imgs;
+      }
       // « Réfléchi pendant 3,2 s » et ses étapes (v0.10)
       if (m.thought && typeof m.thought === 'object' && Array.isArray(m.thought.steps)) {
         const ms = Math.max(0, Math.min(Number(m.thought.ms) || 0, 3600000));

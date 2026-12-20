@@ -92,7 +92,8 @@ test('assistant de code : le fichier (ou la s√©lection) part avec la demande, r√
     assert.equal(sent.model, 'coder');
     assert.match(sent.messages[0].content, /Open file: src\/a\.js \(javascript\)/);
     assert.match(sent.messages[0].content, /const x = 1;/);
-    assert.match(sent.messages[0].content, /COMPLETE new content of each file/);
+    assert.match(sent.messages[0].content, /holding the COMPLETE file/);
+    assert.match(sent.messages[0].content, /  1 \| const x = 1;/);
 
     r = await s.req('POST', '/api/v1/ai/chat', { body: { mode: 'code', context: { path: 'a.js', content: 'a\nb\nc\n', selection: 'b' }, messages: [{ role: 'user', content: 'renomme' }] } });
     assert.equal(lines(r.text)[0].target, 'selection');

@@ -96,24 +96,47 @@ export const PROFILE_FIELDS = () => [
   { id: 'forAi', label: T('Pour l\'IA'), hint: T('le chat en tient compte'), max: 1000, multi: true, ph: T('Ce que l\'IA doit savoir de toi : ta façon de parler, tes projets, ce que tu aimes…') },
 ];
 
+function fieldRow(me, f, redraw = () => {}) {
+  const lab = h('label', {}, f.label, f.hint ? h('small', { text: f.hint }) : null);
+  const ie = inlineEdit({
+    value: me.profile[f.id] || '', label: f.label, placeholder: f.ph, multiline: Boolean(f.multi), maxLength: f.max,
+    attrs: { 'data-profile-field': f.id },
+    save: async (v) => {
+      try {
+        const r = await api('PUT', '/api/auth/profile', { body: { profile: { [f.id]: v } } });
+        me.profile = r.profile || {};
+        if (f.id === 'displayName' || f.id === 'status') redraw();
+        return r;
+      } catch (e) { toast(e.message || T('Erreur'), { err: true }); throw e; }
+    },
+  });
+  return h('div', { class: `pf-row${f.multi ? ' multi' : ''}` }, lab, ie);
+}
+
+// v0.17.8 : ce que l'IA sait de toi et comment elle te répond : déplacé dans Réglages › IA et chatbot
+export function aiProfileSection(me = {}) {
+  me.profile = me.profile || {};
+  const put = async (patch) => {
+    try { const r = await api('PUT', '/api/auth/profile', { body: { profile: patch } }); me.profile = r.profile || {}; toast(T('Profil enregistré')); } catch (e) { toast(e.message || T('Erreur'), { err: true }); }
+  };
+  const p0 = me.profile;
+  const choice = (key, label, opts) => h('div', { class: 'field' }, h('label', { text: label }),
+    segmented({ label, value: p0[key] || '', attrs: { [`data-profile-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`]: '' }, opts: [{ value: '', label: T('Peu importe') }, ...opts], onchange: (v) => put({ [key]: v }) }));
+  const forAi = PROFILE_FIELDS().find((f) => f.id === 'forAi');
+  return [
+    h('p', { class: 'muted', text: T('Le chat lit aussi ton profil (métier, ville, centres d\'intérêt…) et suit ces choix dans toutes ses réponses.') }),
+    h('div', { class: 'profile-fields', 'data-profile-fields-ai': '' }, fieldRow(me, forAi)),
+    h('div', { class: 'pf-ai', 'data-profile-ai': '' },
+      choice('aiTone', T('Ton'), [{ value: 'familier', label: T('Familier') }, { value: 'neutre', label: T('Neutre') }, { value: 'pro', label: T('Pro') }]),
+      choice('aiLength', T('Longueur'), [{ value: 'court', label: T('Court') }, { value: 'normal', label: T('Normal') }, { value: 'detaille', label: T('Détaillé') }]),
+      choice('aiAddress', T('Tutoiement'), [{ value: 'tu', label: T('Tu') }, { value: 'vous', label: T('Vous') }]),
+      choice('aiEmoji', T('Emojis'), [{ value: 'oui', label: T('Oui') }, { value: 'non', label: T('Non') }])),
+  ];
+}
+
 function infoSection(me, redraw) {
   me.profile = me.profile || {};
-  const rows = PROFILE_FIELDS().map((f) => {
-    const lab = h('label', {}, f.label, f.hint ? h('small', { text: f.hint }) : null);
-    const ie = inlineEdit({
-      value: me.profile[f.id] || '', label: f.label, placeholder: f.ph, multiline: Boolean(f.multi), maxLength: f.max,
-      attrs: { 'data-profile-field': f.id },
-      save: async (v) => {
-        try {
-          const r = await api('PUT', '/api/auth/profile', { body: { profile: { [f.id]: v } } });
-          me.profile = r.profile || {};
-          if (f.id === 'displayName' || f.id === 'status') redraw();
-          return r;
-        } catch (e) { toast(e.message || T('Erreur'), { err: true }); throw e; }
-      },
-    });
-    return h('div', { class: `pf-row${f.multi ? ' multi' : ''}` }, lab, ie);
-  });
+  const rows = PROFILE_FIELDS().filter((f) => f.id !== 'forAi').map((f) => fieldRow(me, f, redraw));
   const put = async (patch) => {
     try {
       const r = await api('PUT', '/api/auth/profile', { body: { profile: patch } });
@@ -136,23 +159,13 @@ function infoSection(me, redraw) {
     'data-banner': c || 'theme', title: c || T('Celle du thème'), style: c ? { '--sw': c } : {}, onclick: async () => { await put({ banner: c }); drawBanners(); },
   })));
   drawBanners();
-  // comment l'IA du chat te répond
-  const p0 = me.profile;
-  const choice = (key, label, opts) => h('div', { class: 'field' }, h('label', { text: label }),
-    segmented({ label, value: p0[key] || '', attrs: { [`data-profile-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`]: '' }, opts: [{ value: '', label: T('Peu importe') }, ...opts], onchange: (v) => put({ [key]: v }) }));
   return [
     h('h2', { text: T('Mes infos') }),
     h('p', { class: 'muted', text: T('Clique sur une ligne pour la modifier. Entrée garde, Échap annule. Seuls toi et l\'IA de ton chat les voyez.') }),
     h('div', { class: 'profile-fields', 'data-profile-fields': '' }, rows),
     h('h3', { text: T('Emoji du statut') }), emojiRow,
     h('h3', { text: T('Couleur du bandeau') }), bannerRow,
-    h('h2', { text: T('Comment l\'IA te répond') }),
-    h('p', { class: 'muted', text: T('Le chat suit ces choix dans toutes ses réponses.') }),
-    h('div', { class: 'pf-ai', 'data-profile-ai': '' },
-      choice('aiTone', T('Ton'), [{ value: 'familier', label: T('Familier') }, { value: 'neutre', label: T('Neutre') }, { value: 'pro', label: T('Pro') }]),
-      choice('aiLength', T('Longueur'), [{ value: 'court', label: T('Court') }, { value: 'normal', label: T('Normal') }, { value: 'detaille', label: T('Détaillé') }]),
-      choice('aiAddress', T('Tutoiement'), [{ value: 'tu', label: T('Tu') }, { value: 'vous', label: T('Vous') }]),
-      choice('aiEmoji', T('Emojis'), [{ value: 'oui', label: T('Oui') }, { value: 'non', label: T('Non') }])),
+    h('p', { class: 'muted', 'data-profile-ai-moved': '' }, T('Ce que l\'IA sait de toi et sa façon de te répondre sont dans Réglages › IA et chatbot.')),
   ];
 }
 const STATUS_EMOJIS = ['', '😊', '🎧', '💻', '🏖️', '🤒', '🚀', '📚', '🍿', '🎮', '🔕', '🌙'];

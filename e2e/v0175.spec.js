@@ -121,7 +121,7 @@ test('chat : jauge du contexte, avis 👎 avec raisons à cocher', async ({ page
 
   // pastille « Créer : note » : elle part en glissant (classe leaving) puis disparaît
   await page.locator('[data-composer-plus]').click();
-  await page.getByRole('menuitem', { name: /Créer : note/ }).click();
+  await page.locator('[data-make-pick="note"]').click();
   const chip = page.locator('.composer-chip[data-make="note"]');
   await expect(chip).toBeVisible();
   await chip.locator('.chip-x').click();
@@ -140,9 +140,10 @@ test('chat : jauge du contexte, avis 👎 avec raisons à cocher', async ({ page
   await expect(box.locator('[data-feedback-reason="faux"]')).toHaveAttribute('aria-pressed', 'true');
   await box.locator('[data-feedback-reason="incomplet"]').click();
   await expect(box.locator('[data-feedback-reason="incomplet"]')).toHaveAttribute('aria-pressed', 'false');
+  await box.locator('[data-nps="3"]').click(); // v0.17.8 : une note de 0 à 10, puis le texte
   await box.locator('textarea').fill('il manque la date');
   await box.locator('[data-feedback-send]').click();
-  await expect(box).toHaveCount(0);
+  await expect(box).toHaveCount(0, { timeout: 5000 });
   await expect(answer.locator('[data-rate="down"]')).toHaveAttribute('aria-pressed', 'true');
   const stats = await (await request.get('/api/v1/stats/ai?days=7')).json();
   const comments = JSON.stringify(stats);
@@ -274,17 +275,10 @@ test('mon profil : avatar bien placé, infos modifiables sur place, lues par le 
 // ---------- À propos : avis 0-10, raccourcis qui s'enfoncent ; Stats : avis et graphique ----------
 test('à propos : avis de 0 à 10, raccourcis clavier animés ; stats : avis et activité', async ({ page, request }, ti) => {
   await useTheme(page, 'paul-clair');
+  // v0.17.8 : l'avis 0-10 se donne sous les réponses du chat (👍 / 👎), plus dans À propos
+  await request.post('/api/v1/feedback', { headers: H, data: { score: 3, comment: `trop bien ${ti.project.name}` } });
   await page.goto('/settings/apropos');
-  const nps = page.locator('[data-nps-card]');
-  await expect(nps).toBeVisible();
-  await nps.locator('[data-nps="9"]').click();
-  await expect(nps.locator('[data-nps="9"]')).toHaveAttribute('aria-checked', 'true');
-  await expect(nps).toContainText('Fan');
-  await nps.locator('[data-nps="3"]').click();
-  await expect(nps).toContainText('Pas convaincu');
-  await nps.locator('[data-nps-comment]').fill(`trop bien ${ti.project.name}`);
-  await nps.locator('[data-nps-send]').click();
-  await expect(nps.locator('[data-nps-done]')).toBeVisible();
+  await expect(page.locator('[data-nps-card]')).toHaveCount(0);
 
   const kbd = page.locator('.shortcut-row').first();
   await expect(kbd).toBeVisible();

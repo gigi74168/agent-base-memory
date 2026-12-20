@@ -39,20 +39,31 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await new Promise((r) => fake.close(r)); });
 
-test('chat : effort Rapide / Poussé, fichier joint, menu + sans choix de modèle', async ({ page, request }, ti) => {
+test('chat : effort Rapide / Poussé, fichier joint, menu +, menu des modèles', async ({ page, request }, ti) => {
   await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'llama3.1:8b', webUrl: fakeUrl } });
   await page.goto('/chat/new');
   const composer = page.locator('[data-composer]');
   await expect(composer).toBeVisible();
-  // plus de sélecteur de modèle ni de « réflexion » dans la barre
+  // v0.17.8 : nouvelle zone de message : pas de <select>, l'effort est dans le menu « mode »
   await expect(composer.locator('select')).toHaveCount(0);
+  const effort = async (v) => { await composer.locator('[data-composer-mode]').click(); await composer.locator(`.effort-opt[data-effort="${v}"]`).click(); };
+  await composer.locator('[data-composer-mode]').click();
   await expect(composer.locator('.effort-opt')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(composer.locator('.cp-menu-mode')).toHaveClass(/hide/);
 
   // menu + : joindre, lire, créer
   await composer.locator('[data-composer-plus]').click();
-  await expect(page.locator('.pop-item', { hasText: 'Joindre un fichier' })).toBeVisible();
-  await expect(page.locator('.pop-item', { hasText: 'Tableau de projet' })).toBeVisible();
-  await expect(page.locator('.pop-item', { hasText: 'Code ou page web' })).toBeVisible();
+  const plusMenu = composer.locator('.cp-menu-plus');
+  await expect(plusMenu.getByRole('menuitem', { name: /Joindre un fichier/ })).toBeVisible();
+  await expect(plusMenu.getByRole('menuitem', { name: /Joindre une image/ })).toBeVisible();
+  await expect(plusMenu.getByRole('menuitem', { name: /Tableau de projet/ })).toBeVisible();
+  await expect(plusMenu.getByRole('menuitem', { name: /Code ou page web/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(plusMenu).toHaveClass(/hide/);
+  // menu des modèles : ceux du fournisseur (le faux Ollama en liste)
+  await composer.locator('[data-composer-model]').click();
+  await expect(composer.locator('.cp-models [data-model]').first()).toBeVisible();
   await page.keyboard.press('Escape');
   // interrupteur « Mes notes » (allumé par défaut, se coupe et se rallume)
   const notesBtn = composer.locator('[data-chat-notes]');
@@ -64,8 +75,11 @@ test('chat : effort Rapide / Poussé, fichier joint, menu + sans choix de modèl
   await expect(notesBtn).toHaveAttribute('aria-pressed', 'true');
 
   // Rapide + un fichier texte joint
-  await composer.locator('.effort-opt[data-effort="low"]').click();
+  await effort('low');
+  await expect(composer.locator('[data-composer-mode]')).toHaveAttribute('data-mode', 'low');
+  await composer.locator('[data-composer-mode]').click();
   await expect(composer.locator('.effort-opt[data-effort="low"]')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
   await composer.locator('[data-attach-input]').setInputFiles({ name: 'courses.txt', mimeType: 'text/plain', buffer: Buffer.from('pain\nbeurre salé\n') });
   await expect(composer.locator('.composer-chip', { hasText: 'courses.txt' })).toBeVisible();
   await page.locator('.chat-input').fill(`Qu'est-ce qui manque ? ${ti.project.name}`);
@@ -75,7 +89,7 @@ test('chat : effort Rapide / Poussé, fichier joint, menu + sans choix de modèl
   await expect(composer.locator('.composer-chip')).toHaveCount(0);
 
   // Poussé : cherche aussi sur le web, avec les logos des sites
-  await composer.locator('.effort-opt[data-effort="high"]').click();
+  await effort('high');
   await page.locator('.chat-input').fill(`Il neige à Annecy ? ${ti.project.name}`);
   await page.locator('.chat-send').click();
   const answer = page.locator('.chat-msg.assistant').last();
@@ -83,7 +97,7 @@ test('chat : effort Rapide / Poussé, fichier joint, menu + sans choix de modèl
   await expect(answer.locator('.ai-web-head .fav').first()).toBeVisible();
   await expect(answer.locator('[data-web-query]').first()).toBeAttached();
   // on revient à Rapide pour les autres tests
-  await composer.locator('.effort-opt[data-effort="low"]').click();
+  await effort('low');
 });
 
 test('tableau de projet : tickets, ajout, changement de colonne au clavier', async ({ page, request }, ti) => {

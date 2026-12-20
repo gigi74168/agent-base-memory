@@ -113,6 +113,18 @@ export function cleanCompletion(raw, { prefix = '', suffix = '' } = {}) {
   return t.slice(0, MAX_OUT);
 }
 
+// v0.17.8 : images jointes à un message (data:image/…;base64,…). Ollama les veut dans « images »
+// (base64 seul), les API compatibles OpenAI dans un contenu en morceaux (texte + image_url).
+export function withImages(messages, ollama) {
+  if (!messages.some((m) => Array.isArray(m.images) && m.images.length)) return messages;
+  return messages.map((m) => {
+    if (!Array.isArray(m.images) || !m.images.length) return m;
+    const { images, ...rest } = m;
+    if (ollama) return { ...rest, images: images.map((u) => String(u).replace(/^data:[^,]*,/, '')) };
+    return { ...rest, content: [{ type: 'text', text: String(m.content || '') }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] };
+  });
+}
+
 export class CodeAI {
   constructor(root, { env = process.env, log = console, fetchImpl = globalThis.fetch } = {}) {
     this.file = path.join(root, APP_DIR, 'code-ai.json');
@@ -361,8 +373,11 @@ export class CodeAI {
   // tools : outils au format OpenAI ([{ type: 'function', function: { name, description, parameters } }]) ;
   // la réponse a alors toolCalls ([{ id, name, args }]). Un fournisseur qui refuse les outils (400/422)
   // est relancé sans, et retenu : toolsRefused = true, l'appelant passe aux lignes « @search ».
-  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null } = {}) {
+  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null, model = '' } = {}) {
     const s = this.chatSettings();
+    // v0.17.8 : modèle choisi dans la barre de saisie (un des modèles du fournisseur)
+    if (model && typeof model === 'string') s.model = model.trim().slice(0, 200);
+    messages = withImages(messages, this.provider(s)?.kind === 'ollama');
     // modèles Ollama qui ont refusé « think » : on ne le redemande plus
     this.noThink ||= new Set();
     let askThink = think && this.settings.chatThink !== false;
@@ -615,6 +630,19 @@ export class CodeAI {
   }
 
   // Liste des modèles du fournisseur (pour le menu des réglages). Accepte des réglages pas encore enregistrés.
+  // v0.17.8 : modèles du fournisseur pour le menu de la barre de saisie (gardés 5 min)
+  async chatModels() {
+    const s = this.chatSettings();
+    const key = `${s.provider}|${s.url}|${s.model}|${s.key ? 1 : 0}`;
+    if (this._models?.key === key && Date.now() - this._models.at < 300000) return this._models.list;
+    let list = [];
+    try { list = (await this.models({})).models || []; } catch { list = []; }
+    const cur = s.model;
+    if (cur && !list.includes(cur)) list.unshift(cur);
+    this._models = { key, at: Date.now(), list: list.slice(0, 80) };
+    return this._models.list;
+  }
+
   async models(draft = {}) {
     const s = this.draft(draft);
     const p = this.provider(s);

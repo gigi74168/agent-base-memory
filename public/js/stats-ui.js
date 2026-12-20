@@ -292,7 +292,7 @@ export function aiStatsCard() {
       h('div', {}, h('p', { text: c.comment }), h('small', { class: 'muted', text: [c.model, c.who, new Date(c.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ') })))) : [h('p', { class: 'empty', text: T('Pas encore de commentaire. Un 👎 sous une réponse permet d\'en laisser un.') })]));
   }
   function drawNps(n) {
-    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › IA et chatbot.') })); return; }
+    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un avec 👍 ou 👎 sous une réponse du chat.') })); return; }
     const seg = (k, v, c) => h('span', { style: { flex: String(v || 0.001), background: c }, title: `${k} : ${v}` });
     npsBox.replaceChildren(
       h('div', { class: 'tok-tiles ai-stat-tiles' },
@@ -356,7 +356,7 @@ export function latencyCard() {
       : [h('p', { class: 'empty', text: T('Les requêtes apparaissent ici dès qu\'un agent ou l\'appli appelle l\'API.') })]));
   }
   function drawNps(n) {
-    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › IA et chatbot.') })); return; }
+    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un avec 👍 ou 👎 sous une réponse du chat.') })); return; }
     const seg = (k, v, c) => h('span', { style: { flex: String(v || 0.001), background: c }, title: `${k} : ${v}` });
     npsBox.replaceChildren(
       h('div', { class: 'tok-tiles ai-stat-tiles' },

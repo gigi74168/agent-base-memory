@@ -2,6 +2,25 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.17.8] - 2026-12-20
+
+### Ajouté
+- **Nouvelle zone de message** (chat principal et assistant de code), d'après le design reçu : onglet au-dessus de la carte, bouton « + » (joindre une image, un fichier, un dossier, une note ; créer une page, un tableau…), menu du mode (Rapide / Poussé dans le chat ; Modifier / Auto / Plan / Question dans l'assistant de code), **menu des vrais modèles du fournisseur** (Ollama compris, liste lue sur le serveur), dictée au micro.
+- **Envoyer des images dans le chat principal** (bouton, coller, glisser) : elles sont réduites puis envoyées au modèle (Ollama et compatibles OpenAI) et s'affichent dans la discussion.
+- **Assistant de code refait** : accès au web (recherche et lecture de pages), nouvelles consignes d'expert, il voit le code avec les numéros de ligne et **ne modifie que les lignes visées** (« Appliquer (lignes 12-18) », Ctrl+Z possible), fichiers épinglés dans le contexte, **gestion des conversations** (historique par dossier, nouvelle, supprimer).
+- **Sons de l'interface** : un petit bruitage sur les boutons, interrupteurs, menus, envois et erreurs, avec une section **Réglages › Son** (activer, volume, 3 ambiances : Doux, Rétro, Machine à écrire, et boutons pour écouter).
+- **Pouce en l'air / en bas** sur une réponse : une petite boîte demande ton avis (raisons si c'est négatif, note de 0 à 10, puis le commentaire apparaît dès qu'une note est choisie).
+
+### Modifié
+- **Résumés automatiques** : dès qu'on les active, toutes les notes des dossiers suivis sont résumées tout de suite en arrière-plan (barre de progression en direct, erreurs listées), puis chaque note est refaite quelques secondes après sa modification. Fini le passage toutes les 30 minutes.
+- **Le résumé s'affiche en haut de la note** (juste sous le titre), et aussi dans le panneau « Liens et rétroliens » ; le bouton « Résumer et proposer des liens » l'écrit directement en haut de la note.
+- **Réglages › IA et chatbot réorganisé** en parties (Fournisseur, Chatbot et assistant de code, Ce que l'IA sait de toi, Résumés automatiques, Prédiction de code) avec un sommaire ; la partie IA du profil (pour l'IA, ton, longueur, tu/vous, emojis) y a déménagé.
+- L'avis 0 à 10 ne s'affiche plus en bas du chat ni dans les réglages : il passe par les pouces.
+
+### Corrigé
+- Les onglets de Réglages › Apparence débordaient à droite (coupés) : ils passent à la ligne, et défilent sur téléphone.
+- Les résumés automatiques ne s'affichaient pas (ils étaient en bas de la note) et les notes courtes étaient ignorées.
+
 ## [0.17.7] - 2026-12-20
 
 ### Corrigé

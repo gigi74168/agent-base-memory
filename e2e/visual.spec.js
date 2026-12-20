@@ -159,6 +159,8 @@ test('captures de chaque écran', async ({ page, request }, ti) => {
   await shot('chat-documents-tableur');
   await docAnswer.locator('[data-rate="down"]').click();
   await expect(docAnswer.locator('[data-answer-feedback]')).toBeVisible();
+  // v0.17.8 : la note de 0 à 10 d'abord, puis le commentaire apparaît
+  await docAnswer.locator('[data-answer-feedback] [data-nps="6"]').click();
   await docAnswer.locator('[data-answer-feedback] textarea').fill('Il manque le prix des chaussures');
   await docAnswer.locator('[data-answer-feedback]').scrollIntoViewIfNeeded();
   await shot('chat-avis-commentaire');

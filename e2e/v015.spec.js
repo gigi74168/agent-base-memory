@@ -27,7 +27,7 @@ test('résumer une note, relier une note proposée, ajouter le résumé en haut'
   const box = page.locator('.sidebar.right [data-slot="note-ai"]');
   await box.locator('[data-note-ai="run"]').click();
   await expect(box.locator('[data-note-ai="summary"] strong')).toHaveText('supervision');
-  expect(asked).toEqual({ path });
+  expect(asked).toEqual({ path, save: true });
   const link = box.locator('[data-note-ai-link="projets/Projet Grafana.md"]');
   await expect(link).toContainText('Même projet de stage.');
   await link.locator('[data-note-ai="link"]').click();
