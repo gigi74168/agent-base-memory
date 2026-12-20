@@ -533,7 +533,7 @@ function buildPage(ctx) {
     body.querySelectorAll('pre').forEach((pre, k) => {
       const blk = blocks[k];
       if (blk?.path) pre.replaceWith(docCard(m, blk, pre));
-      else if (blk?.lang === 'artifact') pre.replaceWith(artifactCard(m, blk, pre));
+      else if (blk?.lang === 'artifact') { const spot = document.createComment(''); pre.replaceWith(spot); spot.replaceWith(artifactCard(m, blk, pre)); }
       else if (blk?.lang === 'questionnaire') { const q = askCard(m, blk); if (q) pre.replaceWith(q); }
     });
   }
@@ -552,9 +552,11 @@ function buildPage(ctx) {
     addEventListener('message', onMsg);
     pre.classList.add('ai-doc-code');
     let showCode = false;
-    const panel = h('div', { class: 'ai-artifact-panel' }, frame);
-    const codeBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-code': '', onclick: () => { showCode = !showCode; panel.replaceChildren(showCode ? pre : frame); codeBtn.classList.toggle('on', showCode); } }, ico('code', 'ic-s'), T('Code'));
-    const bigBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-big': '', onclick: () => { card.classList.toggle('big'); frame.contentWindow?.postMessage('resize', '*'); } }, ico('multiples-screens', 'ic-s'), T('Agrandir'));
+    // le code s'affiche à la place de la page sans la retirer (elle garde son état et ne se recharge pas)
+    pre.hidden = true;
+    const panel = h('div', { class: 'ai-artifact-panel' }, frame, pre);
+    const codeBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-code': '', title: T('Code'), 'aria-label': T('Code'), onclick: () => { showCode = !showCode; pre.hidden = !showCode; frame.hidden = showCode; codeBtn.classList.toggle('on', showCode); } }, ico('code', 'ic-s'), h('span', { class: 'lbl-x', text: T('Code') }));
+    const bigBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-big': '', title: T('Agrandir'), 'aria-label': T('Agrandir'), onclick: () => { card.classList.toggle('big'); frame.contentWindow?.postMessage('resize', '*'); } }, ico('multiples-screens', 'ic-s'), h('span', { class: 'lbl-x', text: T('Agrandir') }));
     const target = `Pages/${title.replace(/[\\/:*?"<>|#[\]]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Page'}.html`;
     const made = (m.created || []).includes(target);
     const saveBtn = h('button', { class: `btn ${made ? 'ghost' : 'primary'} small`, type: 'button', 'data-artifact-save': '', disabled: made }, ico(made ? 'check' : 'globe', 'ic-s'), made ? T('Enregistrée') : T('Garder dans ta base'));
@@ -563,7 +565,9 @@ function buildPage(ctx) {
       h('div', { class: 'ai-artifact-head' }, h('span', { class: 'ai-doc-ico' }, ico('globe', 'ic-s')), h('b', { text: title }), h('span', { class: 'ai-file-kind', text: T('Mini page') })),
       panel,
       h('div', { class: 'ai-code-tools' }, saveBtn, bigBtn, codeBtn,
-        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), T('Copier'))));
+        h('button', { class: 'btn ghost small', type: 'button', title: T('Copier'), 'aria-label': T('Copier'), onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), h('span', { class: 'lbl-x', text: T('Copier') }))));
+    // une fois arrivée, la carte ne rejoue plus son entrée (sinon « Réduire » la refaisait apparaître en glissant)
+    card.addEventListener('animationend', () => card.classList.add('settled'), { once: true });
     return card;
   }
   // v0.17.6 : questionnaire envoyé par l'IA quand elle hésite ; les réponses partent comme ton message suivant

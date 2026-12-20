@@ -510,18 +510,22 @@ article.md, .chat-msg .chat-text { font-size: calc(15px * var(--ui-scale, 1)); }
 @keyframes kbdRow { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------- v0.17.6 : mini page (artefact) et questionnaire de l'IA dans le chat ---------- */
-.ai-artifact { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius-l, 14px); background: var(--surface); overflow: hidden; animation: fbIn .4s var(--m-out) both; }
+.ai-artifact { max-width: 100%; min-width: 0; margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius-l, 14px); background: var(--surface); overflow: hidden; animation: fbIn .4s var(--m-out) both; }
 .ai-artifact-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .ai-artifact-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .ai-artifact-panel { background: #fff; }
-.ai-artifact-panel pre { margin: 0; max-height: 420px; overflow: auto; border-radius: 0; }
+.ai-artifact-panel pre { margin: 0; max-height: 420px; overflow: auto; border-radius: 0; width: 0; min-width: 100%; } /* width 0 + min-width 100 % : les longues lignes défilent au lieu d'élargir la carte (Safari) */
 .ai-artifact-frame { display: block; width: 100%; height: 320px; border: 0; background: #fff; transition: height .35s var(--m-out); }
+.ai-artifact-panel > [hidden] { display: none !important; }
 .ai-artifact .ai-code-tools { padding: 8px 10px; border-top: 1px solid var(--border); margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ai-artifact .ai-code-tools > .btn { flex: none; }
+/* téléphone : Agrandir, Code et Copier en icônes, pour que tout tienne sur une ligne sans défiler */
+@media (max-width: 520px) { .ai-artifact .ai-code-tools .lbl-x { display: none; } }
 .ai-artifact .btn.on { background: var(--accent-soft); color: var(--accent); }
 .ai-artifact.big { position: fixed; inset: 3vh 3vw; z-index: 60; margin: 0; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgb(0 0 0 / .45); animation: artBig .32s var(--m-out) both; }
 .ai-artifact.big .ai-artifact-panel { flex: 1; min-height: 0; overflow: auto; }
 .ai-artifact.big .ai-artifact-frame { height: 100% !important; min-height: 100%; }
+.ai-artifact.settled:not(.big) { animation: none; }
 @keyframes artBig { from { opacity: 0; transform: scale(.96); } }
 .ai-ask.qn { margin: 10px 0; max-width: 520px; }
 .ai-ask.done { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0; padding: 6px 12px; border-radius: 999px; background: var(--bg-2); border: 1px solid var(--border); font-size: 13px; color: var(--text-2); }

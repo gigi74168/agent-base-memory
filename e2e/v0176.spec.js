@@ -285,40 +285,76 @@ test('chat : jauge (modèle, %, orange), Compacter, puis avis de 0 à 10 en bas'
 });
 
 // ---------- l'IA pose un questionnaire, puis montre une mini page ----------
-test('chat : questionnaire de l\'IA (réponses envoyées), mini page en direct (agrandir, code, garder)', async ({ page, request }) => {
+test('chat : questionnaire de l\'IA (réponses envoyées), mini page en direct (agrandir, code, garder)', async ({ page, request }, ti) => {
+  // repères dans le journal de la CI (le navigateur iPhone n'est pas disponible en local)
+  const step = (n) => console.log(`[mini page ${ti.project.name}] ${n}`);
+  step(1);
   await aiOn(request);
+  step(2);
   await useLook(page);
+  step(3);
   await page.goto('/chat/new');
+  step(4);
   await ask(page, 'Organise mon voyage QUESTION');
   const q = page.locator('.chat-msg.assistant').last().locator('[data-ask="open"]');
+  step(5);
   await expect(q).toBeVisible();
+  step(6);
   await expect(q).toContainText('Pour qui ?');
+  step(7);
   await q.locator('[data-qn-option="Mon équipe"]').click();
+  step(8);
   await q.locator('[data-qn-next]').click();
+  step(9);
   await expect(page.locator('.chat-msg.user').last()).toContainText('Mes réponses :');
+  step(10);
   await expect(page.locator('.chat-msg.user').last()).toContainText('Pour qui ? Mon équipe');
+  step(11);
   await expect(page.locator('.chat-msg.assistant').last().locator('[data-answer-bar]')).toBeVisible({ timeout: 20_000 });
+  step(12);
   await expect(page.locator('[data-ask="done"]')).toBeVisible();
 
+  step(13);
   await ask(page, 'Fais-moi un GRAPHIQUE des ventes');
   const art = page.locator('.chat-msg.assistant').last().locator('[data-artifact]');
+  step(14);
   await expect(art).toBeVisible();
+  step(15);
   await expect(art).toContainText('Ventes');
   const frame = art.frameLocator('[data-artifact-frame]');
+  step(16);
   await expect(frame.locator('#t')).toHaveText('Ventes 2026');
   // la hauteur suit le contenu de la page
-  await expect.poll(async () => (await art.locator('[data-artifact-frame]').boundingBox()).height).toBeGreaterThan(280);
+  step(17);
+  await expect.poll(async () => (await art.locator('[data-artifact-frame]').boundingBox({ timeout: 5000 }))?.height ?? 0).toBeGreaterThan(280);
   // la page est isolée : pas d'accès à l'appli
-  await expect.poll(() => art.locator('[data-artifact-frame]').getAttribute('sandbox')).not.toContain('allow-same-origin');
+  step(18);
+  await expect.poll(() => art.locator('[data-artifact-frame]').getAttribute('sandbox', { timeout: 5000 })).not.toContain('allow-same-origin');
+  step(19);
   await art.locator('[data-artifact-big]').click();
+  step(20);
   await expect(art).toHaveClass(/big/);
+  step(21);
   await art.locator('[data-artifact-big]').click();
+  step(22);
+  await frame.locator('#t').evaluate(() => { window.garde = 1; }, null, { timeout: 5000 });
   await art.locator('[data-artifact-code]').click();
+  step(23);
   await expect(art.locator('pre')).toContainText('<h1 id="t">');
+  step(24);
+  // repère : ce qui se trouve sous le centre du bouton « Code » (diagnostic WebKit)
+  console.log(`[mini page ${ti.project.name}] sous Code :`, await art.locator('[data-artifact-code]').evaluate((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return `${Math.round(r.x)},${Math.round(r.y)} ${innerWidth}x${innerHeight} → ${e?.tagName}.${e?.className} ${b.contains(e)}`; }, null, { timeout: 5000 }));
   await art.locator('[data-artifact-code]').click();
+  // la page revient telle quelle, sans se recharger
+  await expect(frame.locator('#t')).toBeVisible();
+  expect(await frame.locator('#t').evaluate(() => window.garde, null, { timeout: 5000 })).toBe(1);
+  step(25);
   page.once('dialog', (d) => d.accept()); // déjà gardée par un autre appareil : on la remplace
+  step(26);
   await art.locator('[data-artifact-save]').click();
+  step(27);
   await expect(art.locator('[data-artifact-save]')).toContainText('Enregistrée');
+  step(28);
   await expect.poll(async () => (await request.get(`/api/v1/files/${enc('Pages/Ventes.html')}`, { headers: H })).ok()).toBeTruthy();
 });
 
@@ -472,7 +508,7 @@ test('résumé IA d\'une note : relancé tout seul, le résumé s\'affiche (plus
 // ---------- résumés automatiques par dossier ----------
 test('résumés automatiques : dossier choisi, « Lancer maintenant », résumé en bas de la note', async ({ page, request }) => {
   await aiOn(request);
-  summaryCalls = 1; // le faux modèle répond du premier coup
+  summaryCalls = -1000; // le faux modèle répond à chaque appel (même si l'appli lance aussi son passage automatique)
   const path = 'Voyages auto/Rome.md';
   await request.put(`/api/v1/notes/${enc(path)}`, { headers: H, data: { content: `# Rome\n\n${LONG}` } });
   await request.put('/api/v1/ai/auto-summary', { headers: H, data: { enabled: false, folders: [] } });

@@ -1471,7 +1471,7 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 .ai-doc-tab:hover { color: var(--text); }
 .ai-doc-tab.on { color: var(--text); border-bottom-color: var(--accent); }
 .ai-doc-panel { padding: 8px; border-top: 1px solid var(--border); min-width: 0; }
-.ai-doc-panel > pre.ai-doc-code { margin: 0 !important; max-height: 420px; overflow: auto; }
+.ai-doc-panel > pre.ai-doc-code { margin: 0 !important; max-height: 420px; overflow: auto; width: 0; min-width: 100%; }
 .ai-doc .ai-doc-tools { margin: 0; padding: 8px; border-top: 1px solid var(--border); background: var(--bg-2); }
 .ai-doc-preview { min-width: 0; animation: rise var(--dur) var(--ease) both; }
 .ai-doc-paper { max-height: 420px; overflow: auto; padding: 14px 18px; border-radius: var(--radius); background: var(--bg); border: 1px solid var(--border); }

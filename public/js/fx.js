@@ -214,7 +214,8 @@ export function expandButton({ icon, label, onclick, open = false, attrs = {} })
   const b = h('button', { type: 'button', class: 'eb', 'aria-label': label, onclick, ...attrs }, h('span', { class: 'eb-ic' }, ico(icon)), lb);
   let hov = false; let foc = false;
   const set = () => { const o = open || hov || foc; b.classList.toggle('open', o); b.style.width = `${o ? 30 + lb.offsetWidth : 36}px`; };
-  b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hov = true; set(); } });
+  // seulement avec une vraie souris (sur téléphone, un toucher ne doit pas ouvrir/fermer le bouton en boucle)
+  b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && matchMedia('(hover: hover) and (pointer: fine)').matches) { hov = true; set(); } });
   b.addEventListener('pointerleave', () => { hov = false; set(); });
   b.addEventListener('focus', () => { foc = b.matches(':focus-visible'); set(); });
   b.addEventListener('blur', () => { foc = false; set(); });
