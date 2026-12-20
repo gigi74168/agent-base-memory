@@ -11,10 +11,18 @@ const STEPS = [
   { target: 'new', icon: 'plus', title: () => T('Créer'), text: () => T('Une note, un document, un tableur, une présentation, un tableau de projet ou une page web. Tu peux aussi glisser des fichiers.') },
   { target: 'search', icon: 'search', title: () => T('Chercher'), text: () => T('Cherche dans toutes tes notes et tes fichiers. Sur ordinateur : Ctrl+K.') },
   { target: 'graph', icon: 'compass', title: () => T('Graphe'), text: () => T('La carte de tes notes : chaque lien [[…]] devient un trait.') },
-  { target: 'ai', icon: 'sparkles', title: () => T('Assistant IA'), text: () => T('Il lit tes notes, cherche sur le web et peut créer des documents, des tableurs ou des diapos pour toi.') },
-  { target: 'profile', icon: 'user', title: () => T('Ton avatar'), text: () => T('Choisis une tête animée, sa couleur, ou mets ta photo.') },
-  { target: 'settings', icon: 'gears', title: () => T('Réglages'), text: () => T('Thème, langue, comptes, accès depuis Internet et jetons pour tes agents IA.') },
-  { target: null, icon: 'check-circle', title: () => T('C\'est parti !'), text: () => T('Pour brancher Claude ou un autre agent, va dans Réglages › Agents IA et colle l\'adresse /mcp dans ton client.') },
+  { target: 'ai', icon: 'sparkles', title: () => T('Assistant IA'), text: () => T('Il lit tes notes, réfléchit à voix haute et lance lui-même plusieurs recherches web avant de répondre. Il peut aussi créer des documents, des tableurs ou des diapos.') },
+  { target: 'profile', icon: 'user', title: () => T('Ton profil'), text: () => T('Ton avatar animé ou ta photo, et quelques infos sur toi (métier, ville, ce que l\'IA doit savoir) que le chat utilise pour mieux te répondre.') },
+  { target: 'settings', icon: 'gears', title: () => T('Réglages'), text: () => T('Thème, couleur, taille du texte, animations, langue, comptes et jetons pour tes agents IA. Ton avis se donne dans Réglages › À propos.') },
+  { target: null, icon: 'check-circle', pick: true, title: () => T('C\'est parti !'), text: () => T('Par quoi tu veux commencer ? (tu peux aussi juste fermer)') },
+];
+
+// la carte de fin propose un premier pas, comme un petit questionnaire
+const FIRST = () => [
+  { id: 'note', icon: 'pen', label: T('Écrire une note'), hint: T('une page vide, prête à remplir'), to: null, run: 'newNote' },
+  { id: 'chat', icon: 'sparkles', label: T('Parler à l\'IA'), hint: T('elle lit tes notes et cherche sur le web'), to: '/chat/new' },
+  { id: 'agent', icon: 'bolt', label: T('Brancher un agent'), hint: T('Claude, ChatGPT… par l\'adresse /mcp'), to: '/settings/agents' },
+  { id: 'look', icon: 'palette', label: T('Personnaliser l\'appli'), hint: T('thème, couleur, texte, animations'), to: '/settings/apparence' },
 ];
 
 const visible = (el) => {
@@ -24,7 +32,7 @@ const visible = (el) => {
 };
 const findTarget = (name) => [...document.querySelectorAll(`[data-tour="${name}"]`)].find(visible) || null;
 
-export function startTour({ force = false, me = null } = {}) {
+export function startTour({ force = false, me = null, go: nav = null, newNote = null } = {}) {
   if (!force && LS.get('abm-tour-done', false)) return;
   document.querySelector('.tour')?.remove();
   const steps = STEPS.filter((s) => !s.target || findTarget(s.target));
@@ -39,8 +47,10 @@ export function startTour({ force = false, me = null } = {}) {
   const nextBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => go(i + 1) });
   const skipBtn = h('button', { class: 'btn ghost', type: 'button', onclick: () => end() }, T('Tout passer'));
   const hero = h('div', { class: 'tour-hero' });
+  const bar = h('div', { class: 'tour-bar', 'aria-hidden': 'true' }, h('i'));
+  const picks = h('div', { class: 'tour-picks', role: 'group', 'aria-label': T('Premier pas') });
   const bubble = h('div', { class: 'tour-bubble', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tour-title', 'aria-describedby': 'tour-text' },
-    hero, h('div', { class: 'tour-head' }, badge, h('div', {}, count, title)), text,
+    bar, hero, h('div', { class: 'tour-head' }, badge, h('div', {}, count, title)), text, picks,
     h('div', { class: 'tour-foot' }, dots, h('div', { class: 'tour-actions' }, prevBtn, skipBtn, nextBtn)));
   const layer = h('div', { class: 'tour' }, spot, bubble);
   document.body.append(layer);
@@ -83,8 +93,14 @@ export function startTour({ force = false, me = null } = {}) {
     skipBtn.hidden = i === steps.length - 1;
     prevBtn.hidden = i === 0;
     // la carte d'accueil montre l'avatar de la personne qui arrive
-    hero.replaceChildren(...(s.hero ? [avatarEl({ name: me?.user || '', avatar: me?.avatar || null, size: 72, cls: 'pop' })] : []));
+    hero.replaceChildren(...(s.hero ? [avatarEl({ name: me?.user || '', avatar: me?.avatar || null, size: 72, cls: 'av-in' })] : []));
     hero.hidden = !s.hero;
+    bar.firstChild.style.transform = `scaleX(${(i + 1) / steps.length})`;
+    picks.hidden = !s.pick || !nav;
+    picks.replaceChildren(...(s.pick && nav ? FIRST().map((f, k) => h('button', {
+      type: 'button', class: 'qn-o tour-pick', 'data-tour-pick': f.id, style: { animationDelay: `${k * 45}ms` },
+      onclick: () => { end(); if (f.run === 'newNote') newNote?.(); else nav(f.to); },
+    }, h('span', { class: 'qn-ico' }, ico(f.icon, 'ic-s')), h('div', { style: { flex: '1' } }, h('b', { text: f.label }), h('span', { text: f.hint })), ico('chevron-right', 'ic-s'))) : []));
     dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i));
     bubble.classList.remove('swap'); void bubble.offsetWidth; bubble.classList.add('swap');
     place();

@@ -15,7 +15,8 @@ export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth()
 const hourKey = (d = new Date()) => `${dayKey(d)}T${pad(d.getHours())}`;
 const emptyTok = () => ({ total: 0, input: 0, output: 0, days: {}, hours: {}, agents: {} });
 // Appels à l'IA (v0.13.2) : par fournisseur et modèle, et les notes 👍/👎 laissées sous les réponses.
-const emptyAi = () => ({ models: {}, ratings: {} });
+// v0.17.5 : nps = l'avis de chaque compte sur l'appli (note de 0 à 10 + un mot), le dernier compte.
+const emptyAi = () => ({ models: {}, ratings: {}, nps: {} });
 // Temps de réponse (v0.14) : seuils des cases (ms) pour estimer le 95e centile sans tout garder.
 export const LAT_EDGES = [25, 50, 100, 250, 500, 1000, 2500, 5000, Infinity];
 const MAX_RECENT = 200;
@@ -203,6 +204,33 @@ export class StatsStore {
     return entry;
   }
 
+  // Avis sur l'appli (Réglages › À propos) : une note de 0 à 10 par compte, la nouvelle remplace l'ancienne.
+  feedback({ who = '', score, comment = '' } = {}) {
+    const n = Number(score);
+    if (!Number.isInteger(n) || n < 0 || n > 10) return null;
+    const key = clip(who, 80) || 'web';
+    const entry = { score: n, at: this.now().toISOString() };
+    const c = clip(comment, MAX_COMMENT);
+    if (c) entry.comment = c;
+    this.data.ai.nps ||= {};
+    this.data.ai.nps[key] = entry;
+    this.schedule();
+    return entry;
+  }
+
+  // Score NPS (% de fans − % de pas convaincus), moyenne et derniers mots.
+  npsSummary() {
+    const all = Object.entries(this.data.ai.nps || {}).map(([who, v]) => ({ who, ...v }));
+    const n = all.length;
+    const fans = all.filter((v) => v.score >= 9).length;
+    const low = all.filter((v) => v.score <= 6).length;
+    return {
+      n, nps: n ? Math.round(((fans - low) / n) * 100) : null, avg: n ? Math.round((all.reduce((a, v) => a + v.score, 0) / n) * 10) / 10 : null,
+      fans, mid: n - fans - low, low,
+      recent: all.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 20),
+    };
+  }
+
   // Pour la carte « IA » des stats : vitesse (tok/s) par fournisseur et modèle, notes et derniers commentaires.
   aiSummary({ days = 30 } = {}) {
     days = Math.min(KEEP_TOKEN_DAYS, Math.max(1, Number(days) || 30));
@@ -245,7 +273,7 @@ export class StatsStore {
     const all = Object.values(this.data.ai.ratings);
     const comments = all.filter((v) => v.comment).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 20)
       .map(({ comment, provider, model, who, at }) => ({ comment, provider, model, who, at }));
-    return { days, models, providers: byProvider, ratings: { up: all.filter((v) => v.rating === 'up').length, down: all.filter((v) => v.rating === 'down').length }, comments };
+    return { days, models, providers: byProvider, ratings: { up: all.filter((v) => v.rating === 'up').length, down: all.filter((v) => v.rating === 'down').length }, comments, nps: this.npsSummary() };
   }
 
   async reset() {

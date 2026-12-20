@@ -245,10 +245,12 @@ export function aiStatsCard() {
   const provBox = h('div', { class: 'ai-stat-providers' });
   const table = h('div', { class: 'ai-stat-models' });
   const comments = h('div', { class: 'ai-stat-comments' });
+  const npsBox = h('div', { class: 'ai-stat-nps', 'data-nps-stats': '' });
   const card = h('section', { class: 'card ai-stats-card', 'data-ai-stats': '' },
     h('header', { class: 'card-head' },
       h('div', {}, h('h3', { text: T('IA : vitesse et avis') }), h('small', { class: 'muted', text: T('Tokens par seconde de chaque fournisseur et modèle, et les 👍 / 👎 laissés sous les réponses.') }))),
-    tiles, h('h4', { text: T('Vitesse par fournisseur') }), provBox, h('h4', { text: T('Par modèle') }), table, h('h4', { text: T('Commentaires des 👎') }), comments);
+    tiles, h('h4', { text: T('Vitesse par fournisseur') }), provBox, h('h4', { text: T('Par modèle') }), table, h('h4', { text: T('Commentaires des 👎') }), comments,
+    h('h4', { text: T('Avis sur l\'appli (note de 0 à 10)') }), npsBox);
 
   const bar = (v, max) => h('span', { class: 'ai-stat-bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${max ? Math.max(3, Math.round((v / max) * 100)) : 0}%` } }));
   const thumbs = (up, down) => h('span', { class: 'ai-stat-thumbs' },
@@ -283,10 +285,22 @@ export function aiStatsCard() {
         h('span', { role: 'cell', text: fmtN(m.calls) }),
         h('span', { role: 'cell', text: compact(m.out) }),
         h('span', { role: 'cell' }, thumbs(m.up, m.down)))))] : [h('p', { class: 'empty', text: T('Les modèles apparaissent ici dès la première réponse de l\'IA.') })]));
+    drawNps(st.nps);
     const list = st.comments || [];
     comments.replaceChildren(...(list.length ? list.map((c) => h('div', { class: 'ai-stat-comment', 'data-ai-comment': '' },
       ico('thumbs-down', 'ic-s'),
       h('div', {}, h('p', { text: c.comment }), h('small', { class: 'muted', text: [c.model, c.who, new Date(c.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ') })))) : [h('p', { class: 'empty', text: T('Pas encore de commentaire. Un 👎 sous une réponse permet d\'en laisser un.') })]));
+  }
+  function drawNps(n) {
+    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › À propos.') })); return; }
+    const seg = (k, v, c) => h('span', { style: { flex: String(v || 0.001), background: c }, title: `${k} : ${v}` });
+    npsBox.replaceChildren(
+      h('div', { class: 'tok-tiles ai-stat-tiles' },
+        h('div', { class: 'tok-tile' }, h('small', { text: T('Score') }), h('b', { text: `${n.nps > 0 ? '+' : ''}${n.nps}` }), h('small', { class: 'muted', text: T('fans − pas convaincus') })),
+        h('div', { class: 'tok-tile' }, h('small', { text: T('Moyenne') }), h('b', { text: fmt1(n.avg) }), h('small', { class: 'muted', text: T('{n} avis', { n: fmtN(n.n) }) }))),
+      h('div', { class: 'nps-split', 'aria-hidden': 'true' }, seg(T('Pas convaincu'), n.low, '#e5484d'), seg(T('Mitigé'), n.mid, '#e8890c'), seg(T('Fan'), n.fans, '#16a35a')),
+      ...n.recent.filter((r) => r.comment).slice(0, 8).map((r) => h('div', { class: 'ai-stat-comment' }, h('b', { class: 'nps-score', text: String(r.score) }),
+        h('div', {}, h('p', { text: r.comment }), h('small', { class: 'muted', text: [r.who, new Date(r.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ') })))));
   }
   async function load(d = days) {
     days = d;
@@ -340,6 +354,17 @@ export function latencyCard() {
       h('span', { role: 'cell', class: 'lat-act' }, h('span', { class: `badge lat-via ${r.via}`, text: r.via.toUpperCase() }), ` ${r.action}${r.status && r.status >= 400 ? ` (${r.status})` : ''}`),
       h('span', { role: 'cell' }, ms(r.ms), r.ttfb != null ? h('small', { class: 'muted', text: ` ${T('1er : {ms}', { ms: fmtMs(r.ttfb) })}` }) : null))))]
       : [h('p', { class: 'empty', text: T('Les requêtes apparaissent ici dès qu\'un agent ou l\'appli appelle l\'API.') })]));
+  }
+  function drawNps(n) {
+    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › À propos.') })); return; }
+    const seg = (k, v, c) => h('span', { style: { flex: String(v || 0.001), background: c }, title: `${k} : ${v}` });
+    npsBox.replaceChildren(
+      h('div', { class: 'tok-tiles ai-stat-tiles' },
+        h('div', { class: 'tok-tile' }, h('small', { text: T('Score') }), h('b', { text: `${n.nps > 0 ? '+' : ''}${n.nps}` }), h('small', { class: 'muted', text: T('fans − pas convaincus') })),
+        h('div', { class: 'tok-tile' }, h('small', { text: T('Moyenne') }), h('b', { text: fmt1(n.avg) }), h('small', { class: 'muted', text: T('{n} avis', { n: fmtN(n.n) }) }))),
+      h('div', { class: 'nps-split', 'aria-hidden': 'true' }, seg(T('Pas convaincu'), n.low, '#e5484d'), seg(T('Mitigé'), n.mid, '#e8890c'), seg(T('Fan'), n.fans, '#16a35a')),
+      ...n.recent.filter((r) => r.comment).slice(0, 8).map((r) => h('div', { class: 'ai-stat-comment' }, h('b', { class: 'nps-score', text: String(r.score) }),
+        h('div', {}, h('p', { text: r.comment }), h('small', { class: 'muted', text: [r.who, new Date(r.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ') })))));
   }
   async function load(d = days) {
     days = d;

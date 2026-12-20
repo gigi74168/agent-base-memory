@@ -2,6 +2,29 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.17.5] - 2026-12-20
+
+### Ajouté
+- **Recherche web en vrai outil** : l'IA reçoit `web_search` (et `read_file` pour lire une note) par l'appel d'outils natif du fournisseur (format OpenAI et Ollama). Elle réfléchit, cherche, réfléchit encore, recherche… puis répond, en gardant les plafonds de la 0.17.0. Un fournisseur qui refuse les outils repasse tout seul à l'ancien protocole `@search` (et l'appli s'en souvient jusqu'au prochain changement de réglages).
+- **Réflexion de l'IA (« Thought Chip »)** : une pastille animée qui montre chaque étape (réflexion, recherche, lecture, écriture) avec sa durée, et la réflexion du modèle **rendue en Markdown** (gras, listes, code). Elle s'affiche dans tous les thèmes, pendant et après la réponse.
+- **Mon profil : mes infos**, modifiables sur place (clic, Entrée garde, Échap annule, petite secousse si c'est refusé, ✓ quand c'est enregistré) : nom affiché, pronoms, métier, ville, site web, bio et « Pour l'IA ». Le chat les lit pour mieux te répondre. API `GET/PUT /api/auth/profile`.
+- **Apparence refaite** : aperçu en direct, couleur d'accent (10 au choix ou la tienne), taille du texte, police (système, serif, mono), densité, arrondi des coins, animations (vives, normales, calmes, aucune), info-bulles, étincelles en tapant, et « Tout remettre par défaut ». Le changement de thème se fait en fondu.
+- **Avis sur l'appli** : Réglages › À propos › « Ton avis », une note de 0 à 10 avec une question qui s'adapte à la note. Le propriétaire voit le score, la moyenne et les commentaires dans Réglages › Stats (`POST /api/v1/feedback`).
+- **👎 sous une réponse** : on coche ce qui n'allait pas (faux, pas à jour, hors sujet, incomplet, trop long, mauvaises sources) et on ajoute un mot si on veut.
+- **Jauge du contexte** dans la barre du chat : la part de ce que l'IA peut lire d'un coup qu'occupe la discussion, détaillée au clic.
+- **Épingler une note** (bouton en haut de la note, petites étoiles) : les notes épinglées passent en haut de l'accueil.
+- **Stats** : un graphique d'activité animé (agents et toi) sur les derniers jours.
+- **Raccourcis clavier** dans Réglages › À propos : les touches s'enfoncent quand tu les tapes ; les info-bulles montrent aussi les raccourcis.
+- **Visite guidée** mise à jour (profil, IA qui réfléchit, apparence), avec une barre de progression et, à la fin, « Par quoi tu veux commencer ? » (écrire une note, parler à l'IA, brancher un agent, personnaliser). L'assistant de premier lancement montre la solidité du mot de passe.
+
+### Changé
+- **Réglages sans rechargement** : changer de rubrique ne refait plus toute la page, seule la rubrique glisse, et la pastille du menu suit.
+- **Animations plus vives** partout : info-bulles, boutons « maintenir pour confirmer » (déconnecter tous les appareils, révoquer un jeton, vider la corbeille), « Effacer » avec annulation dans la corbeille, solidité du mot de passe, pastilles jointes du chat qui partent en glissant. Tout respecte « animations réduites » de l'appareil et le réglage « Aucune ».
+
+### Corrigé
+- **Mon profil** : le grand aperçu de l'avatar s'affichait dans une boîte carrée qui débordait sur le nom (la classe de son animation était aussi celle des menus flottants). Même souci corrigé sur la carte d'accueil de la visite guidée.
+- La réflexion du modèle n'apparaissait pas toujours selon le thème pendant les recherches, et montrait le Markdown brut (`**`).
+
 ## [0.17.0] - 2026-12-18
 
 ### Ajouté

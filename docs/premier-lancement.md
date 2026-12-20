@@ -11,7 +11,9 @@ Au premier lancement, l'appli te guide en 6 étapes. Tout se refait plus tard da
 | 5. Double authentification | QR code à scanner, puis le code à 6 chiffres. |
 | 6. Accès depuis Internet | Facultatif : colle ton jeton de tunnel Cloudflare (voir [cloudflare.md](cloudflare.md)). Bouton **Passer** sinon. |
 
-Ensuite, une **visite guidée** montre où sont les fichiers, la création, la recherche, le graphe et les réglages. Le bouton **Tout passer** la ferme, `Échap` aussi. Elle se relance dans **Réglages → À propos → Revoir la visite guidée**.
+Ensuite, une **visite guidée** montre où sont les fichiers, la création, la recherche, le graphe, l'assistant IA, ton profil et les réglages. Une barre en haut montre où tu en es ; la dernière carte propose un premier pas (écrire une note, parler à l'IA, brancher un agent, personnaliser l'appli). Le bouton **Tout passer** la ferme, `Échap` aussi. Elle se relance dans **Réglages → À propos → Revoir la visite guidée**.
+
+**Réglages → Mon profil** : ton avatar et tes infos (nom affiché, pronoms, métier, ville, site, bio, « Pour l'IA »), modifiables sur place. Le chat de l'appli les lit pour mieux te répondre. **Réglages → Apparence** : thème, couleur d'accent, taille du texte, police, densité, arrondi, animations, info-bulles. **Réglages → À propos → Ton avis** : une note de 0 à 10, visible par le propriétaire dans **Stats**.
 
 | Bienvenue | Structure de la mémoire |
 |---|---|

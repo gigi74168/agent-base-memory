@@ -227,7 +227,7 @@ export class CodeAI {
     if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
     // fournisseur, adresse ou modèle changés : on oublie les refus de réflexion et les capacités
     // retenus (avant la v0.14, un refus restait en mémoire jusqu'au redémarrage : « ça ne rafraîchit pas »)
-    if (['provider', 'url', 'model', 'chatModel', 'chatThink', 'key'].some((k) => next[k] !== this.data[k])) { this.noThink?.clear(); this.thinkLight?.clear(); this.caps = null; }
+    if (['provider', 'url', 'model', 'chatModel', 'chatThink', 'key'].some((k) => next[k] !== this.data[k])) { this.noThink?.clear(); this.thinkLight?.clear(); this.noTools?.clear(); this.caps = null; }
     this.data = next;
     await this.save();
     return this.status();
@@ -341,10 +341,26 @@ export class CodeAI {
     return { reasoning: me ? me.caps.includes('reasoning') : null, reasoningModels: list.filter((m) => m.live && m.caps.includes('reasoning')).map((m) => m.id).slice(0, 12) };
   }
 
+  // Messages à renvoyer au modèle après ses appels d'outils (format Ollama ou OpenAI).
+  toolTurn(text, calls) {
+    const ollama = this.provider(this.chatSettings()).kind === 'ollama';
+    return ollama
+      ? { role: 'assistant', content: text || '', tool_calls: calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) }
+      : { role: 'assistant', content: text || null, tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) };
+  }
+
+  toolResult(call, content) {
+    const ollama = this.provider(this.chatSettings()).kind === 'ollama';
+    return ollama ? { role: 'tool', content, tool_name: call.name } : { role: 'tool', tool_call_id: call.id, content };
+  }
+
   // Discussion (chatbot et assistant de code) : renvoie le texte morceau par morceau (onDelta).
   // messages : [{ role: 'system'|'user'|'assistant', content }]
   // onThink(texte) : la réflexion du modèle, en direct (think: false pour un petit appel sans réflexion).
-  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false } = {}) {
+  // tools : outils au format OpenAI ([{ type: 'function', function: { name, description, parameters } }]) ;
+  // la réponse a alors toolCalls ([{ id, name, args }]). Un fournisseur qui refuse les outils (400/422)
+  // est relancé sans, et retenu : toolsRefused = true, l'appelant passe aux lignes « @search ».
+  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null } = {}) {
     const s = this.chatSettings();
     // modèles Ollama qui ont refusé « think » : on ne le redemande plus
     this.noThink ||= new Set();
@@ -380,6 +396,15 @@ export class CodeAI {
     const body = ollama
       ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max }, ...thinkExtra }
       : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
+    this.noTools ||= new Set();
+    let toolsRefused = false;
+    if (tools?.length) {
+      if (this.noTools.has(thinkKey)) toolsRefused = true;
+      else body.tools = tools;
+    }
+    // appels d'outils reçus (en morceaux chez OpenAI : on recolle les arguments par index)
+    const calls = [];
+    const callAt = (i) => (calls[i] ||= { id: '', name: '', raw: '', args: null });
     const ctrl = new AbortController();
     let timer = null;
     // pas de nouvelles du fournisseur pendant CHAT_IDLE_MS : on abandonne
@@ -400,6 +425,21 @@ export class CodeAI {
         if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
         if (ctrl.signal.aborted) throw new HttpError(504, 'ai_timeout', 'Le fournisseur d\'IA n\'a pas répondu à temps.', { expose: true });
         throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+      }
+      if (!res.ok && body.tools && (res.status === 400 || res.status === 422)) {
+        // modèle sans outils (« does not support tools ») : on relance sans, et on retient
+        const raw = await res.text().catch(() => '');
+        if (/tool|function/i.test(raw)) {
+          this.noTools.add(thinkKey);
+          toolsRefused = true;
+          delete body.tools;
+          try {
+            res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
+          } catch (e) {
+            if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
+            throw new HttpError(502, 'ai_unreachable', 'Impossible de joindre le fournisseur d\'IA : vérifie l\'adresse.', { expose: true, detail: e.cause?.code || e.message });
+          }
+        } else { const st = res.status; const hd = res.headers; res = { ok: false, status: st, text: async () => raw, headers: hd }; }
       }
       if (!res.ok && Object.keys(thinkExtra).length && (res.status === 400 || res.status === 422)) {
         // modèle ou fournisseur sans mode réflexion : il refuse la demande, on relance sans (et on retient)
@@ -448,6 +488,7 @@ export class CodeAI {
         const why = msg.reasoning_content || msg.reasoning;
         if (typeof why === 'string' && why) { thought += why; onThink(why); }
         text = msg.content ?? '';
+        for (const [i, c] of (Array.isArray(msg.tool_calls) ? msg.tool_calls : []).entries()) Object.assign(callAt(i), { id: c.id || '', name: c.function?.name || '', raw: typeof c.function?.arguments === 'string' ? c.function.arguments : '', args: typeof c.function?.arguments === 'object' ? c.function.arguments : null });
         if (json.usage) { use.out = Number(json.usage.completion_tokens) || 0; use.in = Number(json.usage.prompt_tokens) || 0; }
         if (text) { use.first = Date.now(); onDelta(text); }
       } else {
@@ -491,6 +532,10 @@ export class CodeAI {
             if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error).slice(0, 300) });
             note(j.message);
             if (j.message?.thinking) think1(j.message.thinking);
+            for (const c of Array.isArray(j.message?.tool_calls) ? j.message.tool_calls : []) {
+              const a = c.function?.arguments;
+              calls.push({ id: c.id || '', name: c.function?.name || '', raw: typeof a === 'string' ? a : '', args: a && typeof a === 'object' ? a : null });
+            }
             push(j.message?.content || '');
             if (j.done) { use.out = Number(j.eval_count) || 0; use.in = Number(j.prompt_eval_count) || 0; use.genNs = Number(j.eval_duration) || 0; }
             return;
@@ -505,6 +550,13 @@ export class CodeAI {
           note(d);
           const why = d.reasoning_content ?? d.reasoning;
           if (typeof why === 'string' && why) think1(why);
+          for (const c of Array.isArray(d.tool_calls) ? d.tool_calls : []) {
+            const x = callAt(Number.isInteger(c.index) ? c.index : calls.length);
+            if (c.id) x.id = c.id;
+            if (c.function?.name) x.name += c.function.name;
+            const a = c.function?.arguments;
+            if (typeof a === 'string') x.raw += a; else if (a && typeof a === 'object') x.args = a;
+          }
           push(d.content || '');
         };
         try {
@@ -539,7 +591,12 @@ export class CodeAI {
         if (state !== tagState && !this.managedByEnv) { this.data.thinkTag[thinkKey] = state; this.save().catch(() => {}); }
         if (leak) { text = text.replace(/^\s*(<\|think\|>\s*)?thought\s*/i, ''); }
       }
-      return { text, thought, ms, model: s.model, provider: s.provider, usage, thinkInfo };
+      const toolCalls = calls.filter((c) => c?.name).map((c, i) => {
+        let args = c.args;
+        if (!args) { try { args = JSON.parse(c.raw || '{}'); } catch { args = {}; } }
+        return { id: c.id || `call_${i + 1}`, name: c.name, args: args && typeof args === 'object' ? args : {} };
+      });
+      return { text, thought, ms, model: s.model, provider: s.provider, usage, thinkInfo, toolCalls, toolsRefused };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);

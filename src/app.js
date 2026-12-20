@@ -132,7 +132,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.json({
       configured, loggedIn: session, user: session ? req.principal.name : null, ...(configured ? {} : { notes: store.notes.size }),
       // plusieurs comptes : rôle, et base ouverte (la sienne ou l'espace partagé)
-      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me', ai: auth.aiAllowed(req.principal.user), avatar: auth.avatarOf(req.principal.user) } : {}),
+      ...(session ? { role: req.principal.role, multi: auth.hasMembers() || req.principal.role === 'member', base: req.baseKey === SHARED ? SHARED : 'me', ai: auth.aiAllowed(req.principal.user), avatar: auth.avatarOf(req.principal.user), profile: auth.profileOf(req.principal.user) } : {}),
     });
   });
   // ---------- invitation d'une personne (lien envoyé par le propriétaire) ----------
@@ -166,6 +166,8 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   authR.post('/logout', (req, res) => { res.clearCookie(SESSION_COOKIE, { path: '/' }); res.clearCookie(BASE_COOKIE, { path: '/' }); res.json({ ok: true }); });
   authR.post('/logout-all', requireScope('session'), ah(async (req, res) => { await auth.logoutEverywhere(req.principal.user); res.clearCookie(SESSION_COOKIE, { path: '/' }); res.json({ ok: true }); }));
   authR.put('/avatar', requireScope('session'), ah(async (req, res) => res.json({ avatar: await auth.setAvatar(req.principal.user, req.body?.avatar ?? null) })));
+  authR.get('/profile', requireScope('session'), (req, res) => res.json({ profile: auth.profileOf(req.principal.user) }));
+  authR.put('/profile', requireScope('session'), ah(async (req, res) => res.json({ profile: await auth.setProfile(req.principal.user, req.body?.profile ?? req.body) })));
   authR.post('/password', requireScope('session'), ah(async (req, res) => {
     const s = await auth.changePassword({ ...(req.body || {}), remember: req.principal?.remember !== false, user: req.principal.user });
     setCookie(req, res, s);
@@ -196,6 +198,12 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   });
   app.get('/api/v1/stats', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.summary({ days: req.query.days })));
   app.get('/api/v1/stats/ai', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.aiSummary({ days: req.query.days })));
+  // avis sur l'appli : n'importe quelle session de l'appli peut en laisser un (pas un agent)
+  app.post('/api/v1/feedback', requireScope('session'), express.json({ limit: '10kb' }), (req, res) => {
+    const e = stats.feedback({ who: req.principal?.name, score: req.body?.score, comment: typeof req.body?.comment === 'string' ? req.body.comment : '' });
+    if (!e) return res.status(400).json({ error: 'bad_score', message: 'Note attendue : un nombre entier de 0 à 10.' });
+    res.json({ ok: true, ...e });
+  });
   app.get('/api/v1/stats/latency', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.latencySummary({ days: req.query.days, recent: req.query.recent })));
   app.get('/api/v1/stats/tokens', requireScope('admin'), (req, res) => res.set('Cache-Control', 'no-store').json(stats.tokenSummary()));
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
