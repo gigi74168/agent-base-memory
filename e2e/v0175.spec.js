@@ -173,7 +173,8 @@ test('apparence : accent, taille du texte, densité, police, arrondi, animations
   await useTheme(page, 'studio-clair');
   await page.goto('/settings/apparence');
   await expect(page.locator('[data-look-preview]')).toBeVisible();
-  const root = (prop) => page.evaluate((p) => getComputedStyle(document.documentElement).getPropertyValue(p).trim(), prop);
+  // (si la page est en train de se recharger, on relit au tour suivant)
+  const root = (prop) => page.evaluate((p) => getComputedStyle(document.documentElement).getPropertyValue(p).trim(), prop).catch(() => null);
   await page.locator('[data-accent="#22c55e"]').click();
   await expect.poll(() => root('--accent')).toBe('#22c55e');
   await expect(page.locator('[data-accent="#22c55e"]')).toHaveAttribute('aria-checked', 'true');
@@ -199,7 +200,7 @@ test('apparence : accent, taille du texte, densité, police, arrondi, animations
   // tout remettre par défaut
   await page.locator('[data-look-reset]').click();
   await page.waitForLoadState('load');
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('abm-look'))).toBe('{}');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('abm-look')).catch(() => null)).toBe('{}');
   await expect(page.locator('html')).not.toHaveAttribute('data-density', /./);
   await expect(page.locator('html')).not.toHaveAttribute('data-motion', /./);
   // le thème change en fondu (sans erreur) depuis la grille

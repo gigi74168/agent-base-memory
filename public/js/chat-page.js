@@ -533,7 +533,7 @@ function buildPage(ctx) {
     body.querySelectorAll('pre').forEach((pre, k) => {
       const blk = blocks[k];
       if (blk?.path) pre.replaceWith(docCard(m, blk, pre));
-      else if (blk?.lang === 'artifact') pre.replaceWith(artifactCard(m, blk, pre));
+      else if (blk?.lang === 'artifact') { const spot = document.createComment(''); pre.replaceWith(spot); spot.replaceWith(artifactCard(m, blk, pre)); }
       else if (blk?.lang === 'questionnaire') { const q = askCard(m, blk); if (q) pre.replaceWith(q); }
     });
   }
@@ -552,8 +552,10 @@ function buildPage(ctx) {
     addEventListener('message', onMsg);
     pre.classList.add('ai-doc-code');
     let showCode = false;
-    const panel = h('div', { class: 'ai-artifact-panel' }, frame);
-    const codeBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-code': '', title: T('Code'), 'aria-label': T('Code'), onclick: () => { showCode = !showCode; panel.replaceChildren(showCode ? pre : frame); codeBtn.classList.toggle('on', showCode); } }, ico('code', 'ic-s'), h('span', { class: 'lbl-x', text: T('Code') }));
+    // le code s'affiche à la place de la page sans la retirer (elle garde son état et ne se recharge pas)
+    pre.hidden = true;
+    const panel = h('div', { class: 'ai-artifact-panel' }, frame, pre);
+    const codeBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-code': '', title: T('Code'), 'aria-label': T('Code'), onclick: () => { showCode = !showCode; pre.hidden = !showCode; frame.hidden = showCode; codeBtn.classList.toggle('on', showCode); } }, ico('code', 'ic-s'), h('span', { class: 'lbl-x', text: T('Code') }));
     const bigBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-big': '', title: T('Agrandir'), 'aria-label': T('Agrandir'), onclick: () => { card.classList.toggle('big'); frame.contentWindow?.postMessage('resize', '*'); } }, ico('multiples-screens', 'ic-s'), h('span', { class: 'lbl-x', text: T('Agrandir') }));
     const target = `Pages/${title.replace(/[\\/:*?"<>|#[\]]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Page'}.html`;
     const made = (m.created || []).includes(target);

@@ -337,11 +337,15 @@ test('chat : questionnaire de l\'IA (réponses envoyées), mini page en direct (
   step(21);
   await art.locator('[data-artifact-big]').click();
   step(22);
+  await frame.locator('#t').evaluate(() => { window.garde = 1; }, null, { timeout: 5000 });
   await art.locator('[data-artifact-code]').click();
   step(23);
   await expect(art.locator('pre')).toContainText('<h1 id="t">');
   step(24);
   await art.locator('[data-artifact-code]').click();
+  // la page revient telle quelle, sans se recharger
+  await expect(frame.locator('#t')).toBeVisible();
+  expect(await frame.locator('#t').evaluate(() => window.garde, null, { timeout: 5000 })).toBe(1);
   step(25);
   page.once('dialog', (d) => d.accept()); // déjà gardée par un autre appareil : on la remplace
   step(26);

@@ -6,6 +6,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ### Corrigé
 - **Mini page de l'IA sur téléphone** : ses boutons (Agrandir, Code, Copier) passent en icônes pour tenir sur une ligne ; sur iPhone, le bouton « Garder dans ta base » recouvrait « Code ».
+- **Mini page de l'IA** : « Code » ne recharge plus la page en revenant (elle garde son état) ; sur iPhone le bouton restait bloqué.
 - **Explorateur sur téléphone** : les boutons qui s'ouvrent au survol ne s'ouvrent plus au toucher (ils s'ouvraient et se refermaient en boucle).
 - Test des résumés automatiques qui échouait parfois quand l'appli lançait son propre passage en même temps.
 

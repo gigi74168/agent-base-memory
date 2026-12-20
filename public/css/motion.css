@@ -516,6 +516,7 @@ article.md, .chat-msg .chat-text { font-size: calc(15px * var(--ui-scale, 1)); }
 .ai-artifact-panel { background: #fff; }
 .ai-artifact-panel pre { margin: 0; max-height: 420px; overflow: auto; border-radius: 0; }
 .ai-artifact-frame { display: block; width: 100%; height: 320px; border: 0; background: #fff; transition: height .35s var(--m-out); }
+.ai-artifact-panel > [hidden] { display: none !important; }
 .ai-artifact .ai-code-tools { padding: 8px 10px; border-top: 1px solid var(--border); margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ai-artifact .ai-code-tools > .btn { flex: none; }
 /* téléphone : Agrandir, Code et Copier en icônes, pour que tout tienne sur une ligne sans défiler */
