@@ -158,6 +158,51 @@ export const READ_TOOL = {
     parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' }, description: 'Paths of the files to read (1 to 6).' } }, required: ['paths'] },
   },
 };
+// v0.17.6 : l'IA peut poser un questionnaire à choix (quand elle hésite) et montrer une mini page web
+// (statistiques, graphique, petite appli) dans le chat. Ces deux outils terminent la réponse.
+export const ASK_TOOL = {
+  type: 'function',
+  function: {
+    name: 'ask_user',
+    description: 'Ask the user 1 to 4 multiple-choice questions when the request is ambiguous or you need their preference before you can answer well. They see a clickable questionnaire and their answers come back as their next message. Write at most one short sentence before calling it; it ends your answer.',
+    parameters: { type: 'object', properties: {
+      title: { type: 'string', description: 'Short title of the questionnaire.' },
+      questions: { type: 'array', items: { type: 'object', properties: {
+        question: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, description: '2 to 6 short choices.' }, multiple: { type: 'boolean', description: 'true if several choices can be picked.' },
+      }, required: ['question', 'options'] } },
+    }, required: ['questions'] },
+  },
+};
+export const ARTIFACT_TOOL = {
+  type: 'function',
+  function: {
+    name: 'show_artifact',
+    description: 'Show the user a small self-contained web page right inside the chat: statistics, a chart, a table, a timeline, a calculator, a mini app or game. Give ONE complete HTML document with its CSS and JavaScript inline (https libraries from a CDN are fine, no local files). Write your short explanation before calling it; it ends your answer.',
+    parameters: { type: 'object', properties: { title: { type: 'string', description: 'Short title shown above the page.' }, html: { type: 'string', description: 'The complete HTML document.' } }, required: ['html'] },
+  },
+};
+const fenceFor = (body) => '`'.repeat(Math.max(3, ...[...String(body).matchAll(/`{3,}/g)].map((m) => m[0].length + 1)));
+// Appel ask_user → bloc ```questionnaire (JSON) que l'appli affiche en questionnaire cliquable ; null si vide.
+export function askBlock(args) {
+  const qs = (Array.isArray(args?.questions) ? args.questions : args?.question ? [args] : []).slice(0, 4).map((q) => ({
+    q: String(q?.question ?? q?.q ?? '').trim().slice(0, 200),
+    options: (Array.isArray(q?.options) ? q.options : []).map((o) => String(typeof o === 'object' ? o?.label ?? '' : o).trim().slice(0, 120)).filter(Boolean).slice(0, 6),
+    ...(q?.multiple === true || q?.multi === true ? { multi: true } : {}),
+  })).filter((q) => q.q && q.options.length >= 2);
+  if (!qs.length) return null;
+  const json = JSON.stringify({ ...(args?.title ? { title: String(args.title).trim().slice(0, 120) } : {}), questions: qs }, null, 1);
+  return `\n\n\`\`\`questionnaire\n${json}\n\`\`\`\n`;
+}
+// Appel show_artifact → bloc ```artifact title="…" affiché dans un cadre isolé ; null si vide.
+export function artifactBlock(args) {
+  const html = String(args?.html ?? args?.content ?? '').trim();
+  if (!html) return null;
+  const title = String(args?.title || 'Page').replace(/["\n`]/g, ' ').trim().slice(0, 80) || 'Page';
+  const f = fenceFor(html);
+  return `\n\n${f}artifact title="${title}"\n${html.slice(0, 200000)}\n${f}\n`;
+}
+export const INTERACTIVE_HINT = 'If the request is ambiguous and a choice from the user would really change your answer, you can ask them with a clickable questionnaire (tool ask_user, or a ```questionnaire block holding JSON like {"title": "...", "questions": [{"q": "...", "options": ["...", "..."], "multi": false}]}); then stop and wait. To show statistics, a chart, a table, a timeline or a small interactive page right in the chat without creating a file, use the tool show_artifact, or write ONE ```artifact title="..." block holding a complete HTML page (inline CSS and JS).';
+
 // Arguments d'un appel d'outil → liste de textes propres (« queries » ou « query », « paths » ou « path »).
 export function toolList(args, ...keys) {
   for (const k of keys) {

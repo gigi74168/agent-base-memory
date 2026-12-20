@@ -67,6 +67,25 @@ export class RateLimiter {
   reset(key) { this.hits.delete(key); }
 }
 
+// Ce que le chatbot sait d'un profil (ajouté à ses consignes), ou '' si rien.
+export function profilePrompt(p) {
+  if (!p) return '';
+  const lines = [
+    p.displayName && `Name: ${p.displayName}`, p.pronouns && `Pronouns: ${p.pronouns}`, p.job && `Job: ${p.job}`,
+    p.location && `Location: ${p.location}`, p.languages && `Languages they speak: ${p.languages}`, p.interests && `Interests: ${p.interests}`,
+    (p.status || p.statusEmoji) && `Current status: ${[p.statusEmoji, p.status].filter(Boolean).join(' ')}`,
+    p.bio && `About: ${p.bio}`, p.forAi && `What they want you to know: ${p.forAi}`,
+  ].filter(Boolean);
+  const style = [
+    p.aiTone && { familier: 'Use a casual, friendly tone.', neutre: 'Use a neutral tone.', pro: 'Use a professional tone.' }[p.aiTone],
+    p.aiLength && { court: 'Keep answers short and to the point.', normal: '', detaille: 'Give detailed, thorough answers.' }[p.aiLength],
+    p.aiAddress && { tu: 'In French, address them with "tu".', vous: 'In French, address them with "vous".' }[p.aiAddress],
+    p.aiEmoji && { oui: 'Emojis are welcome.', non: 'Do not use emojis.' }[p.aiEmoji],
+  ].filter(Boolean);
+  if (style.length) lines.push(`How they want you to answer: ${style.join(' ')}`);
+  return lines.length ? `About the user (from their profile; use it when it helps, do not repeat it back):\n${lines.join('\n')}` : '';
+}
+
 export const AVATAR_STYLES = ['bulle', 'bloc', 'pixel', 'tampon', 'tache'];
 export const AVATAR_PHOTO_MAX = 200_000;
 // Vérifie ce que le navigateur envoie pour un avatar ; null = revenir à la tête par défaut.
@@ -87,7 +106,10 @@ export function cleanAvatar(b) {
 
 // Réglages › Mon profil (v0.17.5) : ce que la personne dit d'elle. Chaque champ est facultatif ;
 // « forAi » est ajouté aux consignes du chatbot pour qu'il la connaisse.
-export const PROFILE_FIELDS = { displayName: 60, pronouns: 30, job: 80, location: 80, website: 200, bio: 500, forAi: 1000 };
+// v0.17.6 : statut (emoji + texte), centres d'intérêt, langues parlées, couleur de la bannière,
+// et la façon dont l'IA doit parler (ton, longueur, tu/vous, emojis).
+export const PROFILE_FIELDS = { displayName: 60, pronouns: 30, job: 80, location: 80, website: 200, bio: 500, forAi: 1000, statusEmoji: 16, status: 80, interests: 200, languages: 80, banner: 7, aiTone: 10, aiLength: 10, aiAddress: 4, aiEmoji: 4 };
+export const PROFILE_CHOICES = { aiTone: ['familier', 'neutre', 'pro'], aiLength: ['court', 'normal', 'detaille'], aiAddress: ['tu', 'vous'], aiEmoji: ['oui', 'non'] };
 export function cleanProfile(patch, before = {}) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw badRequest('Profil attendu : un objet { champ: texte }.', 'bad_profile');
   const out = { ...before };
@@ -98,6 +120,10 @@ export function cleanProfile(patch, before = {}) {
     const multi = k === 'bio' || k === 'forAi';
     let t = String(v ?? '').replace(multi ? /[\u0000-\u0009\u000b-\u001f\u007f]/g : /[\u0000-\u001f\u007f]/g, ' ').trim();
     if (t.length > PROFILE_FIELDS[k]) throw badRequest(`Texte trop long (${PROFILE_FIELDS[k]} caractères au plus).`, 'profile_too_long');
+    if (k in PROFILE_CHOICES && t && !PROFILE_CHOICES[k].includes(t)) throw badRequest(`Valeur inconnue pour ${k} : ${PROFILE_CHOICES[k].join(', ')}.`, 'bad_profile');
+    if (k === 'banner' && t && !/^#[0-9a-f]{6}$/i.test(t)) throw badRequest('Couleur de bannière invalide (#rrggbb).', 'bad_profile');
+    if (k === 'banner') t = t.toLowerCase();
+    if (k === 'statusEmoji' && t && (/[\p{L}\p{N}]/u.test(t) || [...t].length > 4)) throw badRequest('Un seul emoji pour le statut.', 'bad_profile');
     if (k === 'website' && t) {
       if (!/^https?:\/\//i.test(t)) t = `https://${t}`;
       let u = null;
@@ -432,13 +458,7 @@ export class AuthStore {
 
   // Ce que le chatbot sait de la personne (ajouté à ses consignes), ou '' si rien.
   profilePrompt(id) {
-    const p = this.userRecord(id)?.profile;
-    if (!p) return '';
-    const lines = [
-      p.displayName && `Name: ${p.displayName}`, p.pronouns && `Pronouns: ${p.pronouns}`, p.job && `Job: ${p.job}`,
-      p.location && `Location: ${p.location}`, p.bio && `About: ${p.bio}`, p.forAi && `What they want you to know: ${p.forAi}`,
-    ].filter(Boolean);
-    return lines.length ? `About the user (from their profile; use it when it helps, do not repeat it back):\n${lines.join('\n')}` : '';
+    return profilePrompt(this.userRecord(id)?.profile);
   }
 
   // L'IA (chatbot, assistant et prédiction de code) : toujours pour le propriétaire,

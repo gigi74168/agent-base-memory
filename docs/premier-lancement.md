@@ -13,7 +13,7 @@ Au premier lancement, l'appli te guide en 6 étapes. Tout se refait plus tard da
 
 Ensuite, une **visite guidée** montre où sont les fichiers, la création, la recherche, le graphe, l'assistant IA, ton profil et les réglages. Une barre en haut montre où tu en es ; la dernière carte propose un premier pas (écrire une note, parler à l'IA, brancher un agent, personnaliser l'appli). Le bouton **Tout passer** la ferme, `Échap` aussi. Elle se relance dans **Réglages → À propos → Revoir la visite guidée**.
 
-**Réglages → Mon profil** : ton avatar et tes infos (nom affiché, pronoms, métier, ville, site, bio, « Pour l'IA »), modifiables sur place. Le chat de l'appli les lit pour mieux te répondre. **Réglages → Apparence** : thème, couleur d'accent, taille du texte, police, densité, arrondi, animations, info-bulles. **Réglages → À propos → Ton avis** : une note de 0 à 10, visible par le propriétaire dans **Stats**.
+**Réglages → Mon profil** : ton avatar et tes infos (nom affiché, pronoms, métier, ville, site, bio, « Pour l'IA »), modifiables sur place. Le chat de l'appli les lit pour mieux te répondre. **Réglages → Apparence** : thème, couleur d'accent, taille du texte, police, densité, arrondi, animations, info-bulles. **Réglages → IA et chatbot → Ton avis sur l'IA** : une note de 0 à 10 sur l'assistant, visible par le propriétaire dans **Stats**.
 
 | Bienvenue | Structure de la mémoire |
 |---|---|

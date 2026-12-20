@@ -71,8 +71,12 @@ Routes de la session web seulement (les jetons d'agents reçoivent `403`) :
 
 | Méthode et route | Rôle |
 |---|---|
-| `GET /api/auth/profile` | Les infos du profil de la personne connectée : `{ profile: { displayName, pronouns, job, location, website, bio, forAi } }` (seulement les champs remplis). |
+| `GET /api/auth/profile` | Les infos du profil de la personne connectée : `{ profile: { displayName, pronouns, job, location, website, bio, forAi, status, statusEmoji, interests, languages, banner, aiTone, aiLength, aiAddress, aiEmoji } }` (seulement les champs remplis). `banner` est une couleur `#rrggbb` ; `aiTone` vaut `familier`, `neutre` ou `pro`, `aiLength` `court` ou `detaille`, `aiAddress` `tu` ou `vous`, `aiEmoji` `oui` ou `non`. |
 | `PUT /api/auth/profile` | Modifie une ou plusieurs infos : `{ "profile": { "job": "Développeur" } }`. Une valeur vide efface le champ. `400` pour un champ inconnu, trop long ou un site qui n'est pas une adresse web. Le chat de l'appli lit ces infos. |
+| `POST /api/v1/ai/compact` | Résume une discussion trop longue : `{ messages: [{ role, content }] }` (au moins 2) → `{ summary, model, messages }`. Le chat de l'appli s'en sert pour « Compacter ». |
+| `GET /api/v1/ai/auto-summary` | Réglages des résumés automatiques : `{ enabled, folders, pending, lastRun }`. |
+| `PUT /api/v1/ai/auto-summary` | Change ces réglages : `{ enabled: true, folders: ["Voyages"] }`. |
+| `POST /api/v1/ai/auto-summary/run` | Écrit tout de suite les résumés en attente (en bas de chaque note, entre `<!-- abm-resume -->` et `<!-- /abm-resume -->`) : `{ done: [chemins], left, errors }` (10 notes par appel, `limit` jusqu’à 50). |
 | `POST /api/v1/feedback` | Avis sur l'appli : `{ "score": 0-10, "comment": "…" }` (un avis gardé par compte, le dernier compte). Visible dans Réglages › Stats. |
 
 Les fichiers bruts (images, PDF, Office…) se lisent à `/files/{chemin}` avec la session ou le jeton. Les présentations `.slides.md` sont des notes : elles passent par `/notes`. Détails des éditeurs : [editeurs.md](editeurs.md).

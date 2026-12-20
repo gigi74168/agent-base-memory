@@ -3,7 +3,7 @@
 import { T } from './i18n.js';
 import { api } from './api.js';
 import { h, ico, toast } from './ui.js';
-import { inlineEdit } from './fx.js';
+import { inlineEdit, segmented } from './fx.js';
 import { AVATAR_STYLES, AVATAR_COLORS, avatarEl, avatarSpec, photoToDataUrl, randomSeed } from './avatar.js';
 
 export function profileSection({ me = {}, onSaved = () => {} } = {}) {
@@ -14,6 +14,7 @@ export function profileSection({ me = {}, onSaved = () => {} } = {}) {
   let lastHead = saved?.photo ? avatarSpec(name, null) : { ...draft };
 
   const preview = h('div', { class: 'profile-preview', 'data-avatar-preview': '' });
+  const hero = h('div', { class: 'profile-card profile-hero', 'data-profile-hero': '' });
   const styleRow = h('div', { class: 'avatar-styles', role: 'radiogroup', 'aria-label': T('Style') });
   const colorRow = h('div', { class: 'avatar-colors', role: 'radiogroup', 'aria-label': T('Couleur') });
   const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, 'data-avatar-file': '' });
@@ -25,7 +26,10 @@ export function profileSection({ me = {}, onSaved = () => {} } = {}) {
 
   function draw() {
     preview.replaceChildren(avatarEl({ name, avatar: draft, size: 112, cls: 'av-in', label: T('Aperçu de ton avatar') }),
-      h('div', { class: 'profile-who' }, h('b', { 'data-profile-name': '', text: me.profile?.displayName || name }), h('small', { text: isPhoto() ? T('Ta photo') : T('Tête « {style} »', { style: AVATAR_STYLES.find((s) => s.id === draft.style).name() }) })));
+      h('div', { class: 'profile-who' }, h('b', { 'data-profile-name': '', text: me.profile?.displayName || name }),
+        me.profile?.status || me.profile?.statusEmoji ? h('span', { class: 'profile-status', 'data-profile-status': '' }, [me.profile.statusEmoji, me.profile.status].filter(Boolean).join(' ')) : null,
+        h('small', { text: isPhoto() ? T('Ta photo') : T('Tête « {style} »', { style: AVATAR_STYLES.find((s) => s.id === draft.style).name() }) })));
+    hero.style.setProperty('--banner', me.profile?.banner || 'var(--accent)');
     const head = isPhoto() ? lastHead : draft;
     styleRow.replaceChildren(...AVATAR_STYLES.map((s) => h('button', {
       class: `avatar-pick${!isPhoto() && draft.style === s.id ? ' on' : ''}`, type: 'button', role: 'radio',
@@ -61,15 +65,16 @@ export function profileSection({ me = {}, onSaved = () => {} } = {}) {
     draw();
   });
 
+  hero.append(preview,
+    h('div', { class: 'profile-actions' },
+      h('button', { class: 'btn', type: 'button', 'data-avatar-shuffle': '', onclick: () => { draft = { ...(isPhoto() ? lastHead : draft), seed: randomSeed() }; lastHead = { ...draft }; draw(); } }, ico('sparkles', 'ic-s'), T('Une autre tête')),
+      h('button', { class: 'btn', type: 'button', 'data-avatar-photo': '', onclick: () => fileIn.click() }, ico('camera', 'ic-s'), T('Mettre ma photo')),
+      removePhoto, fileIn));
   draw();
   return [
     h('h2', { text: T('Mon avatar') }),
     h('p', { class: 'muted', text: T('Il s\'affiche dans la barre de gauche et dans la liste des comptes. Il cligne des yeux de temps en temps.') }),
-    h('div', { class: 'profile-card profile-hero' }, preview,
-      h('div', { class: 'profile-actions' },
-        h('button', { class: 'btn', type: 'button', 'data-avatar-shuffle': '', onclick: () => { draft = { ...(isPhoto() ? lastHead : draft), seed: randomSeed() }; lastHead = { ...draft }; draw(); } }, ico('sparkles', 'ic-s'), T('Une autre tête')),
-        h('button', { class: 'btn', type: 'button', 'data-avatar-photo': '', onclick: () => fileIn.click() }, ico('camera', 'ic-s'), T('Mettre ma photo')),
-        removePhoto, fileIn)),
+    hero,
     h('h3', { text: T('Style') }), styleRow,
     h('h3', { text: T('Couleur') }), colorRow,
     h('div', { class: 'profile-save' }, saveBtn),
@@ -84,6 +89,9 @@ export const PROFILE_FIELDS = () => [
   { id: 'job', label: T('Métier'), max: 80, ph: T('Ce que tu fais dans la vie') },
   { id: 'location', label: T('Ville'), max: 80, ph: T('Où tu vis') },
   { id: 'website', label: T('Site web'), max: 200, ph: 'https://…' },
+  { id: 'status', label: T('Statut'), hint: T('ce que tu fais en ce moment'), max: 80, ph: T('En vacances, concentré, en réunion…') },
+  { id: 'languages', label: T('Langues'), max: 80, ph: T('français, anglais…') },
+  { id: 'interests', label: T('Centres d\'intérêt'), max: 200, ph: T('vélo, jazz, cuisine…') },
   { id: 'bio', label: T('Bio'), max: 500, multi: true, ph: T('Quelques mots sur toi') },
   { id: 'forAi', label: T('Pour l\'IA'), hint: T('le chat en tient compte'), max: 1000, multi: true, ph: T('Ce que l\'IA doit savoir de toi : ta façon de parler, tes projets, ce que tu aimes…') },
 ];
@@ -99,16 +107,53 @@ function infoSection(me, redraw) {
         try {
           const r = await api('PUT', '/api/auth/profile', { body: { profile: { [f.id]: v } } });
           me.profile = r.profile || {};
-          if (f.id === 'displayName') redraw();
+          if (f.id === 'displayName' || f.id === 'status') redraw();
           return r;
         } catch (e) { toast(e.message || T('Erreur'), { err: true }); throw e; }
       },
     });
     return h('div', { class: `pf-row${f.multi ? ' multi' : ''}` }, lab, ie);
   });
+  const put = async (patch) => {
+    try {
+      const r = await api('PUT', '/api/auth/profile', { body: { profile: patch } });
+      me.profile = r.profile || {};
+      redraw();
+      toast(T('Profil enregistré'));
+    } catch (e) { toast(e.message || T('Erreur'), { err: true }); }
+  };
+  // statut : un emoji au choix devant le texte
+  const emojiRow = h('div', { class: 'pf-emojis', role: 'radiogroup', 'aria-label': T('Emoji du statut'), 'data-profile-emojis': '' });
+  const drawEmojis = () => emojiRow.replaceChildren(...STATUS_EMOJIS.map((e) => h('button', {
+    type: 'button', class: `pf-emoji${(me.profile.statusEmoji || '') === e ? ' on' : ''}`, role: 'radio', 'aria-checked': String((me.profile.statusEmoji || '') === e),
+    'data-status-emoji': e || 'none', title: e || T('Aucun'), onclick: async () => { await put({ statusEmoji: e }); drawEmojis(); },
+  }, e || ico('cross', 'ic-s'))));
+  drawEmojis();
+  // couleur du bandeau derrière l'avatar
+  const bannerRow = h('div', { class: 'pf-banners', role: 'radiogroup', 'aria-label': T('Couleur du bandeau'), 'data-profile-banners': '' });
+  const drawBanners = () => bannerRow.replaceChildren(...BANNERS.map((c) => h('button', {
+    type: 'button', class: `accent-swatch${(me.profile.banner || '') === c ? ' on' : ''}${c ? '' : ' auto'}`, role: 'radio', 'aria-checked': String((me.profile.banner || '') === c),
+    'data-banner': c || 'theme', title: c || T('Celle du thème'), style: c ? { '--sw': c } : {}, onclick: async () => { await put({ banner: c }); drawBanners(); },
+  })));
+  drawBanners();
+  // comment l'IA du chat te répond
+  const p0 = me.profile;
+  const choice = (key, label, opts) => h('div', { class: 'field' }, h('label', { text: label }),
+    segmented({ label, value: p0[key] || '', attrs: { [`data-profile-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`]: '' }, opts: [{ value: '', label: T('Peu importe') }, ...opts], onchange: (v) => put({ [key]: v }) }));
   return [
     h('h2', { text: T('Mes infos') }),
     h('p', { class: 'muted', text: T('Clique sur une ligne pour la modifier. Entrée garde, Échap annule. Seuls toi et l\'IA de ton chat les voyez.') }),
     h('div', { class: 'profile-fields', 'data-profile-fields': '' }, rows),
+    h('h3', { text: T('Emoji du statut') }), emojiRow,
+    h('h3', { text: T('Couleur du bandeau') }), bannerRow,
+    h('h2', { text: T('Comment l\'IA te répond') }),
+    h('p', { class: 'muted', text: T('Le chat suit ces choix dans toutes ses réponses.') }),
+    h('div', { class: 'pf-ai', 'data-profile-ai': '' },
+      choice('aiTone', T('Ton'), [{ value: 'familier', label: T('Familier') }, { value: 'neutre', label: T('Neutre') }, { value: 'pro', label: T('Pro') }]),
+      choice('aiLength', T('Longueur'), [{ value: 'court', label: T('Court') }, { value: 'normal', label: T('Normal') }, { value: 'detaille', label: T('Détaillé') }]),
+      choice('aiAddress', T('Tutoiement'), [{ value: 'tu', label: T('Tu') }, { value: 'vous', label: T('Vous') }]),
+      choice('aiEmoji', T('Emojis'), [{ value: 'oui', label: T('Oui') }, { value: 'non', label: T('Non') }])),
   ];
 }
+const STATUS_EMOJIS = ['', '😊', '🎧', '💻', '🏖️', '🤒', '🚀', '📚', '🍿', '🎮', '🔕', '🌙'];
+const BANNERS = ['', '#6d5dfc', '#3b6ef5', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899'];

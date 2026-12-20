@@ -250,7 +250,7 @@ export function aiStatsCard() {
     h('header', { class: 'card-head' },
       h('div', {}, h('h3', { text: T('IA : vitesse et avis') }), h('small', { class: 'muted', text: T('Tokens par seconde de chaque fournisseur et modèle, et les 👍 / 👎 laissés sous les réponses.') }))),
     tiles, h('h4', { text: T('Vitesse par fournisseur') }), provBox, h('h4', { text: T('Par modèle') }), table, h('h4', { text: T('Commentaires des 👎') }), comments,
-    h('h4', { text: T('Avis sur l\'appli (note de 0 à 10)') }), npsBox);
+    h('h4', { text: T('Avis sur l\'IA (note de 0 à 10)') }), npsBox);
 
   const bar = (v, max) => h('span', { class: 'ai-stat-bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${max ? Math.max(3, Math.round((v / max) * 100)) : 0}%` } }));
   const thumbs = (up, down) => h('span', { class: 'ai-stat-thumbs' },
@@ -292,7 +292,7 @@ export function aiStatsCard() {
       h('div', {}, h('p', { text: c.comment }), h('small', { class: 'muted', text: [c.model, c.who, new Date(c.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ') })))) : [h('p', { class: 'empty', text: T('Pas encore de commentaire. Un 👎 sous une réponse permet d\'en laisser un.') })]));
   }
   function drawNps(n) {
-    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › À propos.') })); return; }
+    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › IA et chatbot.') })); return; }
     const seg = (k, v, c) => h('span', { style: { flex: String(v || 0.001), background: c }, title: `${k} : ${v}` });
     npsBox.replaceChildren(
       h('div', { class: 'tok-tiles ai-stat-tiles' },
@@ -356,7 +356,7 @@ export function latencyCard() {
       : [h('p', { class: 'empty', text: T('Les requêtes apparaissent ici dès qu\'un agent ou l\'appli appelle l\'API.') })]));
   }
   function drawNps(n) {
-    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › À propos.') })); return; }
+    if (!n?.n) { npsBox.replaceChildren(h('p', { class: 'empty', text: T('Pas encore d\'avis. On en laisse un dans Réglages › IA et chatbot.') })); return; }
     const seg = (k, v, c) => h('span', { style: { flex: String(v || 0.001), background: c }, title: `${k} : ${v}` });
     npsBox.replaceChildren(
       h('div', { class: 'tok-tiles ai-stat-tiles' },

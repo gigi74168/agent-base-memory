@@ -4,7 +4,7 @@
 // édition en place, solidité du mot de passe, note de 0 à 10, questionnaire, jauge de contexte,
 // courbe d'activité, étincelles en tapant, interrupteur et sélecteur à pastille glissante.
 import { T } from './i18n.js';
-import { h, ico, LS } from './ui.js';
+import { h, ico, LS, toast } from './ui.js';
 
 const EASE = 'cubic-bezier(.23,1,.32,1)';
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'aucune';
@@ -194,6 +194,18 @@ export function holdToConfirm({ label, done = T('Fait'), icon = 'trash', color =
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
   draw();
   return btn;
+}
+
+// v0.17.6 : le bouton « Supprimer » des fenêtres de confirmation. Avec l'option « Rester appuyé
+// pour supprimer » (Réglages › Apparence › Gestes), il faut le garder enfoncé ; sinon un clic suffit.
+export const holdDeleteOn = () => document.documentElement.dataset.holdDelete === 'oui';
+export function deleteButton({ label = T('Supprimer'), icon = 'trash', run, attrs = {} }) {
+  if (holdDeleteOn()) {
+    const b = holdToConfirm({ label, done: T('Supprimé'), icon, cls: 'btn primary', ms: 900, run });
+    for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v);
+    return b;
+  }
+  return h('button', { type: 'button', class: 'btn primary', style: { background: 'var(--danger)' }, onclick: run, ...attrs }, ico(icon), label);
 }
 
 // ---------- bouton qui s'ouvre (icône seule → icône + texte au survol ou au clavier) ----------
@@ -657,30 +669,72 @@ export function questionnaire({ title = '', steps, finish = async () => {}, clos
 // ---------- jauge du contexte de l'IA ----------
 // parts : [{ label, chars, color }] ; limit : taille du contexte (tokens). Un anneau + « 12 % » ;
 // au clic, le détail par partie.
-export function contextMeter() {
+export function contextMeter({ onCompact = null } = {}) {
   const R = 7; const C = 2 * Math.PI * R;
   const ring = svgEl('svg', { class: 'cm-ring', width: 18, height: 18, viewBox: '0 0 18 18', 'aria-hidden': 'true' }, `<circle class="tr" cx="9" cy="9" r="${R}"/><circle class="val" cx="9" cy="9" r="${R}" stroke-dasharray="${C}" stroke-dashoffset="${C}"/>`);
   const pct = h('span', { text: '0 %' });
   const btn = h('button', { type: 'button', class: 'cm-btn', 'aria-expanded': 'false', 'data-context-meter': '', title: T('Contexte de l\'IA') }, ring, pct);
   const pop = h('div', { class: 'cm-pop', hidden: true, role: 'dialog', 'aria-label': T('Contexte de l\'IA') });
   const root = h('div', { class: 'cm' }, btn, pop);
-  let data = { parts: [], limit: 32000 };
+  let data = { parts: [], limit: 32000, model: '' };
+  let compacting = false;
+  const WARN = 0.8;
   const tok = (chars) => Math.round(chars / 4);
-  const fmtK = (n) => (n >= 1000 ? `${(n / 1000).toLocaleString(document.documentElement.lang || 'fr', { maximumFractionDigits: 1 })}k` : String(n));
+  const lang = () => document.documentElement.lang || 'fr';
+  const fmtK = (n) => (n >= 1000 ? `${(n / 1000).toLocaleString(lang(), { maximumFractionDigits: 1 })}k` : String(n));
+  const pc = (n) => `${Math.round(n * 100)} %`;
+  // v0.17.6 : comme la maquette « Context Meter » : grand anneau, % qui roule, modèle, barre par partie
+  // (orange près de la limite), une ligne par partie avec sa part en %, et « Compacter ».
+  const big = svgEl('svg', { class: 'cm-big', width: 40, height: 40, viewBox: '0 0 40 40', 'aria-hidden': 'true' }, '<circle cx="20" cy="20" r="16" class="tr"/><circle class="fg" cx="20" cy="20" r="16" transform="rotate(-90 20 20)" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>');
+  const bigPct = h('b', { class: 'cm-pct', 'data-cm-pct': '' });
+  const sub = h('small', { class: 'cm-sub' });
+  const chip = h('span', { class: 'cm-chip', 'data-cm-model': '' });
+  const bar = h('div', { class: 'cm-bar' });
+  const rows = h('ul', { class: 'cm-rows' });
+  const left = h('span', { class: 'cm-left' });
+  const compact = h('button', { type: 'button', class: 'cm-compact', 'data-cm-compact': '' }, ico('sparkles', 'ic-s'), h('span', { text: T('Compacter') }), h('small'));
+  compact.addEventListener('click', async () => {
+    if (compacting || !onCompact) return;
+    compacting = true; root.classList.add('compacting'); draw();
+    try { await onCompact(); } catch (e) { toast(T(e.message || 'Erreur'), { err: true }); } finally { compacting = false; root.classList.remove('compacting'); draw(); }
+  });
+  pop.append(h('div', { class: 'cm-head' }, big, h('div', { class: 'cm-hd' }, bigPct, sub), chip), h('div', { class: 'cm-panel' }, bar, rows), h('div', { class: 'cm-foot' }, left, compact));
+  const focus = (i) => { pop.classList.toggle('focus', i !== null); [...rows.children].forEach((r, j) => r.classList.toggle('hl', j === i)); [...bar.children].forEach((b, j) => b.classList.toggle('hl', j === i)); };
   const draw = () => {
     const used = data.parts.reduce((a, p) => a + tok(p.chars), 0);
     const r = Math.min(1, used / data.limit);
-    const color = r > 0.85 ? 'var(--danger, #dc2626)' : r > 0.6 ? 'var(--warn, #d97706)' : 'var(--accent)';
+    const hot = r >= WARN;
+    const color = r > 0.92 ? 'var(--danger, #dc2626)' : hot ? 'var(--warn, #f59e0b)' : 'var(--accent)';
+    root.classList.toggle('hot', hot);
     ring.style.setProperty('--cm-c', color);
     ring.querySelector('.val').setAttribute('stroke-dashoffset', String(C * (1 - r)));
-    pct.textContent = `${Math.round(r * 100)} %`;
+    pct.textContent = pc(r);
     root.dataset.used = String(used);
+    root.dataset.pct = String(Math.round(r * 100));
     if (pop.hidden) return;
-    pop.replaceChildren(
-      h('div', { class: 'cm-head' }, h('b', { text: `${Math.round(r * 100)} %` }), h('div', {}, h('div', { text: T('Contexte de l\'IA') }), h('small', { text: T('≈ {used} tokens sur {max}', { used: fmtK(used), max: fmtK(data.limit) }) }))),
-      h('div', { class: 'cm-bar' }, ...data.parts.filter((p) => p.chars).map((p, i) => h('i', { style: { width: `${Math.max(1.5, (tok(p.chars) / data.limit) * 100)}%`, background: p.color, animationDelay: `${i * 60}ms` } }))),
-      h('ul', { class: 'cm-rows' }, ...data.parts.map((p) => h('li', {}, h('i', { style: { background: p.color } }), h('span', { text: p.label }), h('b', { text: fmtK(tok(p.chars)) })))),
-      h('div', { class: 'cm-foot', text: used >= data.limit ? T('La discussion dépasse ce que l\'IA peut lire d\'un coup : les plus vieux messages seront oubliés.') : T('Il reste ≈ {left} tokens. Estimation : 4 caractères ≈ 1 token.', { left: fmtK(data.limit - used) }) }));
+    pop.style.setProperty('--cm-c', color);
+    big.querySelector('.fg').setAttribute('stroke-dashoffset', String(100 - r * 100));
+    bigPct.textContent = pc(r);
+    sub.textContent = T('Contexte · {used} sur {max} tokens', { used: fmtK(used), max: fmtK(data.limit) });
+    chip.textContent = data.model || T('Modèle inconnu');
+    chip.title = data.model || '';
+    const shown = data.parts.map((p, i) => ({ ...p, i, t: tok(p.chars) }));
+    const last = shown.reduce((k, p) => (p.t ? p.i : k), -1);
+    bar.replaceChildren(...shown.map((p) => h('i', { class: `${hot && p.i === last ? 'over' : ''}${compacting && p.compactable ? ' hatch' : ''}`, 'data-i': String(p.i), style: { flexGrow: String(p.t), minWidth: p.t ? '4px' : '0', background: hot && p.i === last ? 'var(--warn, #f59e0b)' : p.color } })),
+      h('i', { class: 'rest', style: { flexGrow: String(Math.max(0, data.limit - used)) } }));
+    rows.replaceChildren(...shown.map((p) => h('li', { class: `cm-row${hot && p.i === last ? ' over' : ''}`, 'data-i': String(p.i), 'data-cm-row': p.label },
+      h('i', { class: 'cm-dot', style: { background: p.color } }), h('span', { class: 'cm-name', text: p.label }),
+      h('span', { class: 'cm-mini' }, h('i', { style: { width: `${Math.min(100, (p.t / data.limit) * 100)}%`, background: p.color } })),
+      h('b', { class: 'cm-val' }, fmtK(p.t), h('small', { text: ` · ${pc(used ? p.t / used : 0)}` })))));
+    [...rows.children, ...bar.children].forEach((el) => { if (el.dataset.i == null) return; el.onpointerenter = () => focus(Number(el.dataset.i)); el.onpointerleave = () => focus(null); });
+    const free = Math.max(0, data.limit - used);
+    left.textContent = used >= data.limit ? T('Plein : les plus vieux messages seront oubliés.') : hot ? T('Bientôt plein · il reste ≈ {left} tokens', { left: fmtK(free) }) : T('Il reste ≈ {left} tokens', { left: fmtK(free) });
+    const conv = data.parts.filter((p) => p.compactable).reduce((a, p) => a + tok(p.chars), 0);
+    compact.hidden = !onCompact;
+    compact.disabled = compacting || conv < 200;
+    compact.classList.toggle('on', hot || compacting);
+    compact.querySelector('small').textContent = conv >= 200 ? `−${fmtK(Math.round(conv * 0.8))}` : '';
+    compact.querySelector('span').textContent = compacting ? T('Compactage…') : T('Compacter');
   };
   btn.addEventListener('click', () => { pop.hidden = !pop.hidden; root.classList.toggle('open', !pop.hidden); btn.setAttribute('aria-expanded', String(!pop.hidden)); draw(); });
   document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !root.contains(e.target)) { pop.hidden = true; root.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });
@@ -752,51 +806,112 @@ export function installSparks() {
     document.body.append(cv);
     ctx = cv.getContext('2d');
   };
-  const size = () => { const d = devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; };
-  const color = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#888';
+  const size = () => { const d = devicePixelRatio || 1; const w = Math.round(innerWidth * d); const hh = Math.round(innerHeight * d); if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; } };
+  // v0.17.6 : couleur (accent, or, arc-en-ciel, couleur du texte) et force choisies dans Apparence
+  const SPARK_FORCE = { leger: 0.6, normal: 1, fort: 1.6 };
+  let hue = 0;
+  const color = () => {
+    const c = LS.get('abm-look', {})?.sparkColor;
+    if (c === 'or') return '#f5b301';
+    if (c === 'arcenciel') { hue = (hue + 37) % 360; return `hsl(${hue} 95% 58%)`; }
+    return getComputedStyle(document.documentElement).getPropertyValue(c === 'texte' ? '--text' : '--accent').trim() || '#888';
+  };
   function burst(x, y, power) {
+    power *= SPARK_FORCE[LS.get('abm-look', {})?.sparkPower] || 1;
+    const col = color();
     const n = 9 + Math.round(Math.random() * 6 * power);
-    for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2; const sp = (70 + Math.random() * 210) * power; sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 0.22 + Math.random() * 0.28, age: 0, len: 2.5 + Math.random() * 4.5, w: Math.random() < 0.3 ? 1.6 : 1 }); }
-    if (Math.random() < 0.35) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6; sparks.push({ x, y, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, life: 0.5, age: 0, len: 3, w: 1.4 }); }
+    for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2; const sp = (70 + Math.random() * 210) * power; sparks.push({ x, y, col, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 0.22 + Math.random() * 0.28, age: 0, len: 2.5 + Math.random() * 4.5, w: Math.random() < 0.3 ? 1.6 : 1 }); }
+    if (Math.random() < 0.35) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6; sparks.push({ x, y, col, vx: Math.cos(a) * 520, vy: Math.sin(a) * 520, life: 0.5, age: 0, len: 3, w: 1.4 }); }
     if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); }
+    return { n, color: col, power };
   }
   function step(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const d = devicePixelRatio || 1;
     ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.strokeStyle = color(); ctx.lineCap = 'round';
+    ctx.lineCap = 'round';
     for (const s of sparks) {
       s.age += dt; s.vy += 520 * dt; s.vx *= 0.985; s.x += s.vx * dt; s.y += s.vy * dt;
       const k = s.age / s.life; if (k >= 1) continue;
       const v = Math.hypot(s.vx, s.vy) || 1;
-      ctx.globalAlpha = (1 - k) ** 1.3; ctx.lineWidth = s.w;
+      ctx.globalAlpha = (1 - k) ** 1.3; ctx.lineWidth = s.w; ctx.strokeStyle = s.col;
       ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - (s.vx / v) * s.len, s.y - (s.vy / v) * s.len); ctx.stroke();
     }
     sparks = sparks.filter((s) => s.age < s.life);
     raf = sparks.length ? requestAnimationFrame(step) : (ctx.clearRect(0, 0, cv.width, cv.height), 0);
   }
-  // position du curseur dans un champ : un miroir invisible du texte jusqu'au curseur
-  const mirror = h('span', { 'aria-hidden': 'true', style: { position: 'fixed', visibility: 'hidden', whiteSpace: 'pre', left: '-9999px', top: '0' } });
-  document.addEventListener('input', (e) => {
-    const el = e.target;
-    if (!on() || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || !/^(text|search|email|url|)$|textarea/.test(el.type || 'textarea')) return;
-    if (e.inputType && !e.inputType.startsWith('insert')) return;
-    ensure(); size();
-    if (!mirror.isConnected) document.body.append(mirror);
+  // Où est le curseur, en pixels de l'écran ?
+  // - champ ou zone de texte : un miroir invisible qui recopie la boîte (largeur, marges, police,
+  //   retours à la ligne) et le texte jusqu'au curseur, avec un repère au bout ;
+  // - éditeur riche (contenteditable : éditeur visuel, Markdown, code, docs) : la sélection du navigateur.
+  const COPY = ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderStyle',
+    'fontStyle', 'fontVariant', 'fontWeight', 'fontStretch', 'fontSize', 'lineHeight', 'fontFamily', 'fontFeatureSettings', 'textAlign', 'textTransform', 'textIndent', 'letterSpacing', 'wordSpacing', 'tabSize', 'direction'];
+  let mirror = null;
+  function fieldCaret(el) {
     const cs = getComputedStyle(el);
-    mirror.style.font = cs.font; mirror.style.letterSpacing = cs.letterSpacing;
-    const caret = el.selectionStart ?? el.value.length;
-    const before = el.value.slice(0, caret);
-    const lineText = before.split('\n').pop();
-    mirror.textContent = lineText;
+    const area = el instanceof HTMLTextAreaElement;
+    if (!mirror) { mirror = h('div', { 'aria-hidden': 'true' }); document.body.append(mirror); }
+    const m = mirror.style;
+    m.position = 'absolute'; m.visibility = 'hidden'; m.top = '0'; m.left = '-9999px'; m.overflow = 'hidden';
+    for (const k of COPY) m[k] = cs[k];
+    m.whiteSpace = area ? 'pre-wrap' : 'pre'; m.overflowWrap = area ? 'break-word' : 'normal';
+    m.height = 'auto';
+    const caret = el.selectionEnd ?? el.value.length;
+    mirror.textContent = el.value.slice(0, caret);
+    const mark = h('span', { text: el.value.slice(caret, caret + 1) || '.' });
+    mirror.append(mark);
     const r = el.getBoundingClientRect();
-    const lines = before.split('\n').length - 1;
-    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
-    const x = Math.min(r.right - 6, r.left + parseFloat(cs.paddingLeft) + mirror.offsetWidth - el.scrollLeft);
-    const y = el instanceof HTMLTextAreaElement ? Math.min(r.bottom - 8, r.top + parseFloat(cs.paddingTop) + lines * lh + lh / 2 - el.scrollTop) : r.top + r.height / 2;
-    const ch = el.value[caret - 1] || '';
-    burst(x, y, /[A-ZÀ-Ý!?.]/.test(ch) ? 1.35 : ch === ' ' ? 0.6 : 1);
-  }, true);
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
+    let x = r.left + mark.offsetLeft - el.scrollLeft;
+    let y = r.top + mark.offsetTop - el.scrollTop + Math.min(lh, mark.offsetHeight || lh) / 2;
+    // un champ d'une ligne : le texte est centré verticalement dans la boîte
+    if (!area) y = r.top + r.height / 2;
+    x = Math.max(r.left + 2, Math.min(r.right - 2, x));
+    y = Math.max(r.top + 2, Math.min(r.bottom - 2, y));
+    return { x, y };
+  }
+  function richCaret() {
+    const sel = getSelection();
+    if (!sel?.rangeCount) return null;
+    const rg = sel.getRangeAt(0).cloneRange();
+    rg.collapse(false);
+    let rect = [...rg.getClientRects()].pop();
+    if (!rect || (!rect.width && !rect.height)) {
+      // ligne vide ou début de bloc : pas de rectangle ; on prend le début de la ligne qui contient le curseur
+      // (sans rien insérer dans l'éditeur, qui surveille ses changements)
+      let n = rg.startContainer;
+      if (n.nodeType !== 1) n = n.parentElement;
+      else if (n.childNodes[rg.startOffset]?.nodeType === 1) n = n.childNodes[rg.startOffset];
+      if (!n?.getBoundingClientRect) return null;
+      const b = n.getBoundingClientRect(); const cs = getComputedStyle(n);
+      const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
+      return { x: b.left + (parseFloat(cs.paddingLeft) || 0) + 1, y: b.top + (parseFloat(cs.paddingTop) || 0) + Math.min(lh, b.height || lh) / 2 };
+    }
+    if (!rect || (!rect.height && !rect.top)) return null;
+    return { x: rect.right, y: rect.top + rect.height / 2 };
+  }
+  const typable = (el) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && /^(text|search|email|url|tel|)$/.test(el.type));
+  // Les éditeurs riches (CodeMirror sur Android, par ex.) gèrent la frappe eux-mêmes et annulent l'événement :
+  // aucun « input » n'arrive. On écoute donc « beforeinput » pour eux (toujours envoyé), « input » pour les champs.
+  const onType = (e) => {
+    if (!on()) return;
+    if (e.inputType && !/^insert/.test(e.inputType)) return;
+    const el = e.target;
+    const rich = !typable(el) && (el.isContentEditable || el.closest?.('[contenteditable="true"], [contenteditable=""]'));
+    if (!typable(el) && !rich) return;
+    if (rich !== (e.type === 'beforeinput')) return;
+    const ch = e.data ? e.data.slice(-1) : (typable(el) ? el.value[(el.selectionEnd ?? 1) - 1] : '') || '';
+    // l'éditeur met parfois sa page à jour juste après l'événement : on mesure à l'image suivante
+    requestAnimationFrame(() => {
+      const p = rich ? richCaret() : fieldCaret(el);
+      if (!p) return;
+      ensure(); size();
+      const b = burst(p.x, p.y, /[A-ZÀ-Ý!?.]/.test(ch) ? 1.35 : ch === ' ' ? 0.6 : 1);
+      dispatchEvent(new CustomEvent('abm:spark', { detail: { ...p, ...b } })); // pour les tests : où, combien, quelle couleur
+    });
+  };
+  document.addEventListener('beforeinput', onType, true);
+  document.addEventListener('input', onType, true);
 }
 
 // ---------- sélecteur à pastille glissante ----------
@@ -828,4 +943,47 @@ export function toggleRow({ label, hint = '', checked = false, onchange = () => 
     h('span', {}, h('span', { text: label }), hint ? h('small', { text: hint }) : null), h('span', { class: 'sw', 'aria-hidden': 'true' }));
   b.addEventListener('click', () => { checked = !checked; b.setAttribute('aria-checked', String(checked)); onchange(checked); });
   return b;
+}
+
+// Maintenir Ctrl (⌘ sur Mac) seul un instant, n'importe où : une feuille montre tous les raccourcis.
+// Elle se ferme quand on lâche la touche ; taper un raccourci pendant qu'elle est ouverte le lance
+// comme d'habitude (et ses touches s'enfoncent dans la feuille).
+export function installShortcutSheet(list = () => []) {
+  if (installShortcutSheet.done) return;
+  installShortcutSheet.done = true;
+  const HOLD = 550;
+  let timer = 0; let sheet = null; let combo = false;
+  const modKey = (k) => (mac ? k === 'Meta' : k === 'Control');
+  const close = () => {
+    clearTimeout(timer); timer = 0;
+    if (!sheet) return;
+    const s = sheet; sheet = null;
+    if (calm()) { s.remove(); return; }
+    s.classList.add('out');
+    setTimeout(() => s.remove(), 160);
+  };
+  const open = () => {
+    timer = 0;
+    const items = list().filter((x) => !x.when || x.when());
+    if (!items.length || sheet) return;
+    sheet = h('div', { class: 'kbd-sheet', role: 'dialog', 'aria-label': T('Raccourcis clavier'), 'data-shortcut-sheet': '' },
+      h('div', { class: 'kbd-sheet-in' },
+        h('div', { class: 'kbd-sheet-h' }, h('b', { text: T('Raccourcis clavier') }), h('small', { text: T('Lâche {key} pour fermer', { key: keyGlyph(mac ? 'meta' : 'control') }) })),
+        h('div', { class: 'kbd-sheet-list' }, ...items.map((x, i) => { const r = liveKbd(x); r.style.animationDelay = `${i * 22}ms`; r.addEventListener('click', close); return r; }))));
+    document.body.append(sheet);
+  };
+  document.addEventListener('keydown', (e) => {
+    if (modKey(e.key) && !e.repeat && !e.shiftKey && !e.altKey) {
+      combo = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!combo) open(); }, HOLD);
+    } else if (!modKey(e.key)) {
+      combo = true;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      if (e.key === 'Escape') close();
+    }
+  }, true);
+  document.addEventListener('keyup', (e) => { if (modKey(e.key)) close(); }, true);
+  addEventListener('blur', close);
+  document.addEventListener('pointerdown', (e) => { if (timer) { clearTimeout(timer); timer = 0; } if (sheet && !sheet.contains(e.target)) close(); }, true);
 }

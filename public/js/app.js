@@ -7,6 +7,8 @@ import { kindOf, KINDS, TEXT_KINDS, join as joinPath } from './editors/common.js
 import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md.js';
 import { shareModal, sharesSection } from './shares-ui.js';
 import { grantModal, withMeModal, grantsSection } from './grants-ui.js';
+import { visibilityToggle } from './visibility.js';
+import { autoSummaryPanel, autoSummaryTick } from './autosum-ui.js';
 import { membersPanel, fmtSize as fmtSpace } from './accounts-ui.js';
 import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
@@ -20,7 +22,7 @@ import { keepViewport } from './viewport.js';
 import { loader, loaderNames } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
 import { profileSection } from './profile-ui.js';
-import { installTooltips, installSparks, holdToConfirm, archiveButton, bookmarkButton, liveKbd, npsStrip, passwordStrength, areaChart, calm } from './fx.js';
+import { installTooltips, installShortcutSheet, installSparks, holdToConfirm, deleteButton, archiveButton, expandButton, bookmarkButton, liveKbd, npsStrip, passwordStrength, areaChart, calm } from './fx.js';
 import { appearanceSection } from './look.js';
 
 // ---------- petits outils ----------
@@ -188,13 +190,13 @@ function renderLogin() {
     e.preventDefault();
     btn.disabled = true;
     try {
-      await api('POST', '/api/auth/login', { body: { username: userIn.value.trim(), password: passIn.value, code: code.value.trim(), remember: remember.checked } });
+      await codeBox.verify(api('POST', '/api/auth/login', { body: { username: userIn.value.trim(), password: passIn.value, code: code.value.trim(), remember: remember.checked } }));
       try { localStorage.setItem('abm.remember', remember.checked ? '1' : '0'); } catch {}
       // Connexion demandée par un client MCP (OAuth) : on retourne sur sa page de validation.
       const next = new URLSearchParams(location.search).get('next');
       if (next && /^\/oauth\/authorize\?/.test(next)) { location.replace(next); return; }
       await startApp();
-    } catch (ex) { showErr(err, ex); code.value = ''; } finally { btn.disabled = false; }
+    } catch (ex) { showErr(err, ex); } finally { btn.disabled = false; }
   });
 }
 
@@ -216,7 +218,7 @@ async function renderInvite() {
     h('p', { class: 'sub', text: T('Tu as été invité dans Agent Base Memory. Tu auras ta propre base, et l\'espace « Partagé » en commun.') }),
     err,
     h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
-    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Choisis ton mot de passe (10 caractères minimum)') }), passwordField(passIn)),
+    h('div', { class: 'field' }, h('label', { for: 'password', text: T('Choisis ton mot de passe (10 caractères minimum)') }), passwordField(passIn), passwordStrength(passIn, { min: 10 })),
     btn);
   passIn.focus();
   form.addEventListener('submit', async (e) => {
@@ -251,10 +253,10 @@ function inviteTwofa(token, setup) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      await api('POST', '/api/auth/invite/confirm', { body: { token, code: code.value.trim() } });
+      await codeBox.verify(api('POST', '/api/auth/invite/confirm', { body: { token, code: code.value.trim() } }));
       history.replaceState({}, '', '/');
       await startApp();
-    } catch (ex) { showErr(err, ex); code.value = ''; } finally { btn.disabled = false; }
+    } catch (ex) { showErr(err, ex); } finally { btn.disabled = false; }
   });
 }
 
@@ -343,6 +345,8 @@ async function startApp() {
   state.poll = setInterval(pollStatus, 5000);
   startLive();
   route();
+  // v0.17.6 : résumés automatiques (si activés), un peu après l'ouverture
+  if (state.me?.ai !== false) setTimeout(() => autoSummaryTick(), 8000);
   checkUpdate();
   clearInterval(state.updPoll);
   state.updPoll = setInterval(checkUpdate, 3 * 3600000);
@@ -695,8 +699,27 @@ function renderNoteShell() {
   const linksBtn = iconBtn('link', T('Liens et rétroliens'), () => toggleRight());
   const pinBtn = bookmarkButton({ saved: pins().includes(c.path), onchange: (on) => setPin(c.path, on) });
   pinBtn.classList.add('note-pin');
-  setView(topbar(crumbs, saveState, pinBtn, modeBtn, linksBtn, more), h('div', { class: 'view', id: 'note-view' }));
+  // v0.17.6 : qui voit la note (Privé / Équipe / Lien public) et « Archiver » (5 s pour annuler)
+  const vis = canShare() || canGrant() ? visibilityToggle({ path: c.path, modal, canShare, canGrant, shareModal, grantModal }) : null;
+  const archived = /^Archives\//.test(c.path);
+  const archBtn = archived
+    ? h('button', { class: 'btn ghost small note-unarchive', type: 'button', 'data-unarchive': '', onclick: () => archiveNote(c.path, false) }, ico('archive', 'ic-s'), T('Désarchiver'))
+    : archiveButton({ label: T('Archiver'), pending: T('Archivée'), undo: T('Annuler'), tone: '#d97706', commit: () => archiveNote(c.path, true) });
+  archBtn.classList.add('note-archive');
+  setView(topbar(crumbs, saveState, vis, pinBtn, archBtn, modeBtn, linksBtn, more), h('div', { class: 'view', id: 'note-view' }));
   renderNoteBody();
+}
+
+// Archiver : la note part dans « Archives/ » (même chemin dessous), ses liens suivent ; Désarchiver la remet.
+async function archiveNote(path, on) {
+  const to = on ? `Archives/${path}` : path.replace(/^Archives\//, '');
+  try {
+    if (state.current?.path === path) await saveNow();
+    const r = await notesApi.move(path, to);
+    await loadIndex();
+    if (state.current?.path === path) go(noteUrl(r.to || to), { replace: true });
+    toast(on ? T('Note archivée dans Archives') : T('Note désarchivée'), on ? { action: { label: T('Annuler'), run: () => archiveNote(r.to || to, false) } } : {});
+  } catch (e) { toast(T(e.message), { err: true }); }
 }
 
 function toggleMode() {
@@ -1140,7 +1163,7 @@ function deleteNoteModal(path) {
   modal(T('Supprimer cette note ?'), (close) => [
     h('p', { text: T('« {name} » ira dans la corbeille. Tu pourras la restaurer pendant {n} jours.', { name: stripMd(path), n: state.trashDays || 30 }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+      deleteButton({ run: async () => {
         try {
           const r = await notesApi.remove(path);
           const here = state.current?.path === path;
@@ -1149,7 +1172,7 @@ function deleteNoteModal(path) {
           if (here) go('/');
           undoToast(T('Note mise à la corbeille'), r);
         } catch (e) { toast(T(e.message), { err: true }); }
-      } }, ico('trash'), T('Supprimer'))),
+      } })),
   ]);
 }
 async function historyModal(path, load = notesApi.history) {
@@ -1267,14 +1290,14 @@ function deleteFileModal(path) {
   modal(T('Supprimer ce fichier ?'), (close) => [
     h('p', { text: T('« {path} » ira dans la corbeille. Tu pourras le restaurer pendant {n} jours.', { path, n: state.trashDays || 30 }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+      deleteButton({ run: async () => {
         try {
           if (state.file?.path === path) { state.file.view?.saver?.schedule.cancel(); if (state.file.view?.saver) state.file.view.saver.dirty = false; }
           const r = await filesApi.remove(path); await loadIndex(); close();
           if (state.file?.path === path) go('/');
           undoToast(T('Fichier mis à la corbeille'), r);
         } catch (e) { toast(T(e.message), { err: true }); }
-      } }, ico('trash'), T('Supprimer'))),
+      } })),
   ]);
 }
 
@@ -1491,10 +1514,13 @@ function showExplorer(dir) {
     iconBtn('arrow-up', T('Dossier parent (Retour arrière)'), () => go(browseUrl(parentOf(dir))), { disabled: !dir || null }),
     crumbs,
     filterIn,
-    iconBtn('filter', T('Trier'), (e) => sortMenu(e.currentTarget)),
-    iconBtn(view === 'grid' ? 'dot-list' : 'grid', view === 'grid' ? T('Afficher en liste') : T('Afficher en grandes icônes'), () => { LS.set('abm-exp-view', view === 'grid' ? 'list' : 'grid'); showExplorer(exp.dir); }, { id: 'exp-view-btn' }),
+    // v0.17.6 : boutons qui s'ouvrent au survol (icône → icône + texte), groupés sur leur ligne pour avoir la place de s'ouvrir
+    h('div', { class: 'exp-actions' },
+    expandButton({ icon: 'filter', label: T('Trier'), onclick: (e) => sortMenu(e.currentTarget), attrs: { 'data-exp-sort': '' } }),
+    expandButton({ icon: view === 'grid' ? 'dot-list' : 'grid', label: view === 'grid' ? T('Afficher en liste') : T('Afficher en grandes icônes'), onclick: () => { LS.set('abm-exp-view', view === 'grid' ? 'list' : 'grid'); showExplorer(exp.dir); }, attrs: { id: 'exp-view-btn' } }),
+    expandButton({ icon: 'folder', label: T('Nouveau dossier'), onclick: () => newFolderHere(exp.dir), attrs: { 'data-exp-new-folder': '' } }),
     h('button', { class: 'btn primary small exp-new', type: 'button', onclick: (e) => explorerNewMenu(e.currentTarget) }, ico('plus', 'ic-s'), h('span', { text: T('Nouveau') })),
-    iconBtn('upload', T('Importer des fichiers ici'), () => importFiles(exp.dir, { open: false }), { class: 'icon-btn exp-upload' }));
+    expandButton({ icon: 'upload', label: T('Importer des fichiers ici'), onclick: () => importFiles(exp.dir, { open: false }), attrs: { class: 'eb exp-upload' } })));
   const body = h('div', { class: `exp-body ${view}`, id: 'exp-body', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': T('Contenu du dossier'), 'data-ctx-folder': dir, 'data-drop-folder': dir });
   const status = h('footer', { class: 'exp-status', id: 'exp-status', 'aria-live': 'polite' });
   setView(topbar(h('div', { class: 'crumbs' }, h('b', { text: T('Explorateur') }))),
@@ -1546,13 +1572,13 @@ function deleteFolderModal(dir) {
   modal(T('Supprimer ce dossier ?'), (close) => [
     h('p', { text: empty ? T('Le dossier vide « {name} » sera supprimé.', { name: dir }) : T('Le dossier « {name} » et ses {n} éléments iront dans la corbeille. Tu pourras tout restaurer pendant {d} jours.', { name: dir, n, d: state.trashDays || 30 }) }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+      deleteButton({ run: async () => {
         try {
           const r = await foldersApi.remove(dir, { all: !empty }); await loadIndex(); close();
           if (state.route === 'explorer' && (exp.dir === dir || exp.dir.startsWith(`${dir}/`))) go(browseUrl(parentOf(dir)));
           if (r.trashId) undoToast(T('Dossier mis à la corbeille'), r); else toast(T('Dossier supprimé'));
         } catch (e) { toast(T(e.message), { err: true }); }
-      } }, ico('trash'), T('Supprimer'))),
+      } })),
   ]);
 }
 // Après une suppression : « Annuler » remet l'élément à sa place depuis la corbeille.
@@ -1760,7 +1786,7 @@ function deleteSelection() {
     h('p', { text: T('Ils iront dans la corbeille. Tu pourras les restaurer pendant {n} jours.', { n: state.trashDays || 30 }) }),
     h('ul', { class: 'exp-del-list' }, paths.slice(0, 8).map((p) => h('li', { text: p.split('/').pop() })), paths.length > 8 ? h('li', { text: '…' }) : null),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
+      deleteButton({ run: async () => {
         let ok = 0;
         for (const p of paths) {
           try {
@@ -1771,7 +1797,7 @@ function deleteSelection() {
         }
         exp.sel.clear(); close(); await loadIndex();
         toast(T('Éléments mis à la corbeille : {n}', { n: ok }), { action: { label: T('Voir la corbeille'), run: () => go('/trash') } });
-      } }, ico('trash'), T('Supprimer'))),
+      } })),
   ]);
 }
 
@@ -2487,6 +2513,13 @@ function settingsSection(id) {
     h('h2', { text: T('Chatbot IA') }),
     note(T('L\'écran Assistant (bouton ✨ ou Ctrl+J) : tes discussions rangées dans des dossiers, et l\'IA peut lire un dossier ou une note de ta base. Dans un fichier de code, l\'assistant lit le dossier et modifie un ou plusieurs fichiers pour toi.')),
     isOwner() ? chatAiPanel({ onOpen: () => go('/chat') }) : state.me?.ai === false ? note(T('Le propriétaire ne t\'a pas donné accès à l\'IA.')) : h('button', { class: 'btn', type: 'button', onclick: () => go('/chat') }, ico('sparkles'), T('Ouvrir l\'assistant')),
+    h('h2', { text: T('Résumés automatiques') }),
+    note(T('Choisis des dossiers : l\'IA écrit un petit résumé en bas de chaque note, et le refait quand la note change.')),
+    autoSummaryPanel({ state, modal, folderPicker }),
+    // v0.17.6 : l'avis porte sur l'IA (et plus sur l'appli), donc il vit ici
+    h('h2', { text: T('Ton avis sur l\'IA') }),
+    note(T('Une note de 0 à 10 sur l\'assistant IA et un mot : le propriétaire du serveur les voit dans Réglages › Stats.')),
+    npsStrip({ question: T('Tu recommanderais l\'assistant IA à un ami ?'), send: (b) => api('POST', '/api/v1/feedback', { body: b }) })
   ];
   if (id === 'comptes') return [h('h2', { text: T('Plusieurs comptes') }), membersPanel({ modal })];
   if (id === 'memoire') {
@@ -2584,7 +2617,7 @@ function settingsSection(id) {
       h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
     pwForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await api('POST', '/api/auth/password', { body: { currentPassword: pw.cur.value, newPassword: pw.nw.value, code: pw.code.value.trim() } }); toast(T('Mot de passe changé')); pwForm.reset(); pwErr.classList.add('hidden'); } catch (ex) { showErr(pwErr, ex); }
+      try { await pwCode.verify(api('POST', '/api/auth/password', { body: { currentPassword: pw.cur.value, newPassword: pw.nw.value, code: pw.code.value.trim() } })); toast(T('Mot de passe changé')); pwForm.reset(); pwErr.classList.add('hidden'); } catch (ex) { showErr(pwErr, ex); }
     });
     return [h('h2', { text: T('Mot de passe') }), pwForm,
       h('h2', { text: T('Appareils connectés') }),
@@ -2595,18 +2628,13 @@ function settingsSection(id) {
   }
   return [
     h('h2', { text: T('Version') }), versionBox(),
-    h('h2', { text: T('Ton avis') }),
-    note(T('Une note de 0 à 10 et un mot : le propriétaire du serveur les voit dans Réglages › Stats.')),
-    npsStrip({ send: (b) => api('POST', '/api/v1/feedback', { body: b }) }),
+    // v0.17.6 : l'avis porte sur l'IA (aussi dans Réglages › IA et chatbot, et en bas du chat)
+    h('h2', { text: T('Ton avis sur l\'IA') }),
+    npsStrip({ question: T('Tu recommanderais l\'assistant IA à un ami ?'), send: (b) => api('POST', '/api/v1/feedback', { body: b }) }),
     h('h2', { text: T('Raccourcis clavier') }),
     note(T('Les touches s\'enfoncent quand tu tapes le raccourci. Clique sur une ligne pour le lancer.')),
     h('div', { class: 'shortcuts', 'data-shortcuts': '' },
-      liveKbd({ keys: ['mod', 'k'], label: T('Rechercher'), run: () => palette() }),
-      liveKbd({ keys: ['mod', 'n'], label: T('Nouvelle note'), run: () => newNoteModal() }),
-      liveKbd({ keys: ['mod', 'j'], label: T('Assistant IA'), run: () => assistant() }),
-      liveKbd({ keys: ['mod', 'g'], label: T('Vue graphe'), run: () => go('/graph') }),
-      liveKbd({ keys: ['mod', 'b'], label: T('Afficher/masquer les fichiers'), run: () => toggleLeft() }),
-      liveKbd({ keys: ['mod', 'shift', 'e'], label: T('Explorateur de fichiers'), run: () => go('/browse') })),
+      ...SHORTCUTS().filter((x) => !x.when).map((x) => liveKbd(x))),
     h('h2', { text: T('Aide') }),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
       h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true, me: state.me, go, newNote: () => newNoteModal() }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
@@ -2660,6 +2688,21 @@ async function logout() {
 }
 
 // ---------- raccourcis clavier ----------
+// les raccourcis de l'appli : Réglages › À propos, et la feuille qui s'ouvre en maintenant Ctrl (⌘ sur Mac)
+function SHORTCUTS() {
+  return [
+    { keys: ['mod', 'k'], label: T('Rechercher'), run: () => palette() },
+    { keys: ['mod', 'n'], label: T('Nouvelle note'), run: () => newNoteModal() },
+    { keys: ['mod', 'j'], label: T('Assistant IA'), run: () => assistant() },
+    { keys: ['mod', 'g'], label: T('Vue graphe'), run: () => go('/graph') },
+    { keys: ['mod', 'b'], label: T('Afficher/masquer les fichiers'), run: () => toggleLeft() },
+    { keys: ['mod', 'shift', 'e'], label: T('Explorateur de fichiers'), run: () => go('/browse') },
+    { keys: ['mod', 'e'], label: T('Lecture ou modification de la note'), run: () => { if (state.current) toggleMode(); }, when: () => Boolean(state.current) },
+    { keys: ['mod', 's'], label: T('Enregistrer tout de suite'), run: () => saveNow(), when: () => Boolean(state.current) },
+  ];
+}
+installShortcutSheet(() => (els.app && document.body.contains(els.app) ? SHORTCUTS() : []));
+
 document.addEventListener('keydown', (e) => {
   if (!els.app || !document.body.contains(els.app)) return;
   const mod = e.ctrlKey || e.metaKey;

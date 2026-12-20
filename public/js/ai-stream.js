@@ -48,6 +48,7 @@ export async function streamLines(url, body, { signal, on = {} }) {
       else if (o.type === 'search') on.search?.(o);
       else if (o.type === 'done') on.done?.(o);
       else if (o.type === 'error') throw Object.assign(new Error(o.message), { code: o.error, detail: o.detail });
+      else if (typeof o.type === 'string' && typeof on[o.type] === 'function') on[o.type](o);
     }
   }
 }
@@ -61,7 +62,7 @@ export function codeBlocks(markdown) {
   while ((m = re.exec(String(markdown || '')))) {
     const info = m[2].trim();
     const file = info.match(/(?:^|\s)(?:file|path)=["']?([^\s"']+)["']?/i);
-    out.push({ lang: info.split(/\s+/)[0] || '', path: file ? file[1].replace(/^\.?\/+/, '') : null, code: m[3] });
+    out.push({ lang: info.split(/\s+/)[0] || '', info, path: file ? file[1].replace(/^\.?\/+/, '') : null, code: m[3] });
   }
   return out;
 }

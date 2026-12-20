@@ -2,6 +2,31 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.17.6] - 2026-12-20
+
+### Ajouté
+- **L'IA pose ses questions** : quand elle hésite, elle envoie un petit questionnaire (choix à cliquer, une ou plusieurs réponses, « Autre ») ; tes réponses partent comme ton message suivant.
+- **Mini pages de l'IA** : elle peut montrer une petite page web en direct dans le chat (graphique, tableau, maquette), isolée de l'appli, qu'on agrandit, dont on voit le code et qu'on garde dans la base (`Pages/<titre>.html`).
+- **Jauge du contexte complète** : pourcentage, tokens utilisés sur le total, modèle utilisé, une ligne par part (consignes, discussion, fichiers, ton message) avec sa barre et son %, tout passe à l'orange quand c'est presque plein, et **« Compacter »** : l'IA résume les anciens messages, grisés dans la discussion, et ne lit plus que ce résumé.
+- **Avis sur l'IA de 0 à 10** : en bas du chat après quelques réponses (une fois par mois au plus), dans Réglages › À propos et dans Réglages › IA et chatbot. Stats : « Avis sur l'IA ».
+- **Résumés automatiques** (Réglages › IA et chatbot) : choisis des dossiers, l'IA écrit un petit résumé en bas de chaque note et le refait quand la note change (pendant que l'appli est ouverte, toutes les 30 minutes, ou « Lancer maintenant »).
+- **Qui voit la note** : bouton Privé / Équipe / Lien en haut de chaque note (repasser en privé retire les liens et les partages).
+- **Archiver une note** (rangée dans `Archives/`, « Annuler » dans la notification, « Désarchiver » ensuite).
+- **Maintenir Ctrl** n'importe où : une feuille avec tous les raccourcis clavier.
+- **Option « Rester appuyé pour supprimer »** (Apparence › Gestes) : les boutons Supprimer se remplissent pendant qu'on appuie ; « Annuler » reste proposé après.
+- **Mon profil** : statut avec emoji, couleur de bandeau, langues, centres d'intérêt, et comment l'IA doit te répondre (ton, longueur, tu ou vous, emojis). Le chat en tient compte.
+- **Apparence rangée par catégories** (Couleurs, Texte, Mise en page, Animations, IA, Gestes, Langue) avec un menu qui suit, et de nouvelles options : contraste, interligne, largeur du texte, ombres, défilement du chat, réflexion dépliée, vitesse et jauge affichées ou non, couleur et force des étincelles, animation de réflexion (points qui sautent, égaliseur, pulsation, orbite…).
+- **Supprimer un tableau d'un coup** dans l'éditeur : Retour arrière juste après (ou Suppr juste avant) l'efface en entier, et un bouton 🗑 dans sa barre.
+- **Code à 6 chiffres animé** (connexion, invitation, mot de passe) : les chiffres se brouillent, se soudent, puis VALIDE en vert ou ERREUR en rouge. **Solidité du mot de passe** aussi à l'invitation.
+- **Boutons qui s'ouvrent au survol** dans l'explorateur (Trier, Affichage, Nouveau dossier, Importer).
+
+### Corrigé
+- **Réponse de l'IA coupée en plein milieu** : la réflexion mangeait la place de la réponse. La réflexion a sa propre réserve, et une réponse coupée est reprise toute seule là où elle s'arrêtait.
+- **Résumé IA d'une note** : il affichait « (rien) » et « Liens proposés · 0 » quand le modèle passait tout son temps à réfléchir ; il est relancé sans réflexion et une vraie erreur s'affiche sinon.
+- **Étincelles en tapant** : elles partent au bout du texte (champs, chat, éditeurs), partout, et aussi sur Android.
+- **Éditeur** : un clic sous un tableau tombait une ligne trop bas.
+- **Avis** : il porte sur l'IA et plus sur l'appli.
+
 ## [0.17.5] - 2026-12-20
 
 ### Ajouté

@@ -200,6 +200,18 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
         const m = read(); m.aligns[last.c] = ALIGNS[(ALIGNS.indexOf(m.aligns[last.c]) + 1) % ALIGNS.length];
         commit(m, { r: last.r, c: last.c });
       });
+      const del = btn('🗑', T('Supprimer le tableau'), () => {
+        const rg = range(); if (!rg) return;
+        const doc = view.state.doc;
+        // le tableau et la ligne vide qui le suit (pas de trou dans la note)
+        let to = rg[1];
+        if (to < doc.length && doc.sliceString(to, to + 1) === '\n') to++;
+        if (to < doc.length && doc.lineAt(to).text.trim() === '' && doc.lineAt(to).to < doc.length) to = doc.lineAt(to).to + 1;
+        view.dispatch({ changes: { from: rg[0], to, insert: '' }, selection: { anchor: rg[0] }, userEvent: 'delete.table' });
+        view.focus();
+      });
+      del.classList.add('cm-lv-tabledel');
+      del.dataset.tableDelete = '';
       btn('MD', T('Modifier le tableau en Markdown'), () => {
         const rg = range(); if (!rg) return;
         view.dispatch({ effects: rawTable.of(rg[0]), selection: { anchor: rg[0] } });
@@ -236,7 +248,9 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
       if (!tr.docChanged && raw === v.raw && !tr.effects.length) return v;
       return { raw, decos: tableDecos(tr.state, raw) };
     },
-    provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
+    // v0.17.6 : un tableau compte comme un seul bloc : Retour arrière juste après (ou Suppr juste avant,
+    // ou une sélection qui le touche) l'efface d'un coup, au lieu de grignoter ses | et - un par un.
+    provide: (f) => [EditorView.decorations.from(f, (v) => v.decos), EditorView.atomicRanges.of((view) => view.state.field(f).decos)],
   });
   function tableDecos(state, raw) {
     const out = [];
@@ -426,8 +440,8 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
 
   const theme = EditorView.theme({
     '&': { height: '100%', fontSize: '16px', background: 'transparent', color: 'var(--text)' },
-    '.cm-scroller': { fontFamily: 'var(--font)', lineHeight: '1.65', overflow: 'auto' },
-    '.cm-content': { maxWidth: '780px', margin: '0 auto', padding: '28px 28px 160px', caretColor: 'var(--accent)' },
+    '.cm-scroller': { fontFamily: 'var(--font)', lineHeight: 'var(--leading, 1.65)', overflow: 'auto' },
+    '.cm-content': { maxWidth: 'var(--doc-width, 780px)', margin: '0 auto', padding: '28px 28px 160px', caretColor: 'var(--accent)' },
     '&.cm-focused': { outline: 'none' },
     '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { background: 'var(--accent-soft) !important' },

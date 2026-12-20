@@ -2,6 +2,7 @@
 // v0.10 : le thème « Studio » (clair/sombre auto) devient celui de tout le monde, une fois ;
 // on peut ensuite rechoisir n'importe quel thème dans les Réglages.
 // v0.17.5 : et la personnalisation d'Apparence (accent, taille, densité, arrondi, police, animations).
+// v0.17.6 : contraste, interligne, largeur de lecture, ombres, barres de défilement, réglages du chat.
 (function () {
   try {
     var t = localStorage.getItem('abm-theme');
@@ -43,6 +44,16 @@
     set('density', look.density, 'normal');
     set('font', look.font, 'theme');
     set('motion', look.motion, 'normal');
+    // v0.17.6
+    set('contrast', look.contrast, 'normal');
+    set('leading', look.leading, 'normal');
+    set('width', look.width, 'normal');
+    set('shadow', look.shadow, 'normal');
+    set('scroll', look.scroll === true ? 'fin' : '', '');
+    set('think-open', look.thinkOpen === true ? 'oui' : '', '');
+    set('speed', look.speed === false ? 'non' : '', '');
+    set('meter', look.meter === false ? 'non' : '', '');
+    set('hold-delete', look.holdDelete === true ? 'oui' : '', '');
   };
   try { window.abmApplyLook(JSON.parse(localStorage.getItem('abm-look') || '{}')); } catch (e) { /* réglages illisibles : par défaut */ }
 })();
