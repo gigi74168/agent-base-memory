@@ -113,6 +113,7 @@ export function noteAiSection({ path, resolve, onEdit, onOpen }) {
         signal: ctrl.signal,
         on: {
           delta: (t) => { r.text += t; if (Date.now() - last > 80) { last = Date.now(); refresh(); } },
+          reset: () => { r.text = ''; refresh(); },
           done: (o) => { r.summary = o.summary || ''; r.links = o.links || []; },
         },
       });

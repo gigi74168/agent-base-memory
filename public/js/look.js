@@ -6,7 +6,9 @@ import { T } from './i18n.js';
 import { h, ico, LS, toast } from './ui.js';
 import { segmented, toggleRow, calm } from './fx.js';
 
-export const LOOK_DEFAULTS = { accent: null, scale: 1, density: 'normal', radius: null, font: 'theme', motion: 'normal', tips: true, sparks: false };
+export const LOOK_DEFAULTS = { accent: null, scale: 1, density: 'normal', radius: null, font: 'theme', motion: 'normal', tips: true, sparks: false,
+  // v0.17.6
+  contrast: 'normal', leading: 'normal', width: 'normal', shadow: 'normal', scroll: 'normal', sparkColor: 'accent', sparkPower: 'normal', thinkOpen: false, speed: true, meter: true, holdDelete: false };
 export const ACCENTS = ['#6d5dfc', '#3b6ef5', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#a855f7'];
 export const getLook = () => ({ ...LOOK_DEFAULTS, ...(LS.get('abm-look', {}) || {}) });
 export function setLook(patch) {
@@ -52,24 +54,68 @@ export function appearanceSection({ themeGrid, thinkIconPicker, langPicker, setT
     location.reload();
   } }, ico('refresh', 'ic-s'), T('Tout remettre par défaut'));
 
-  const sec = (title, desc, ...body) => h('section', { class: 'ap-section' }, h('h2', { text: title }), desc ? h('p', { class: 'muted', text: desc }) : null, ...body);
+  // v0.17.6 : les options rangées par catégorie, avec un menu collant qui suit la lecture
+  const field = (label, el, hint) => h('div', { class: 'field' }, h('label', { text: label }), el, hint ? h('small', { class: 'ap-hint', text: hint }) : null);
+  const seg = (key, label, opts) => segmented({ label, value: look[key], attrs: { [`data-look-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`]: '' }, opts, onchange: (v) => apply({ [key]: v }) });
+  const tog = (key, label, hint, inverse = false) => toggleRow({ label, hint, checked: inverse ? look[key] !== false : look[key] === true, attrs: { [`data-look-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`]: '' }, onchange: (v) => apply({ [key]: v }) });
+  const sub = (title, desc, ...body) => h('div', { class: 'ap-sub' }, h('h3', { text: title }), desc ? h('p', { class: 'muted', text: desc }) : null, ...body);
+  const CATS = [
+    { id: 'couleurs', icon: 'palette', title: T('Couleurs'), body: () => [
+      sub(T('Thème'), T('Les couleurs de toute l\'appli. « Auto » suit le clair ou le sombre de ton appareil.'), themeGrid({ setTheme })),
+      sub(T('Couleur d\'accent'), T('Boutons, liens et sélection. Par défaut, celle du thème.'), swatches),
+      sub(T('Contraste'), null, seg('contrast', T('Contraste'), [{ value: 'normal', label: T('Normal') }, { value: 'fort', label: T('Renforcé') }])),
+    ] },
+    { id: 'texte', icon: 'paper', title: T('Texte'), body: () => [
+      field(T('Taille du texte des notes et du chat'), h('div', { class: 'ap-range' }, scale, scaleOut)),
+      field(T('Police'), seg('font', T('Police'), [{ value: 'theme', label: T('Thème') }, { value: 'system', label: T('Système') }, { value: 'arrondie', label: T('Arrondie') }, { value: 'serif', label: T('Serif') }, { value: 'mono', label: T('Mono') }])),
+      field(T('Interligne'), seg('leading', T('Interligne'), [{ value: 'serre', label: T('Serré') }, { value: 'normal', label: T('Normal') }, { value: 'aere', label: T('Aéré') }])),
+      field(T('Largeur de lecture des notes'), seg('width', T('Largeur de lecture des notes'), [{ value: 'etroite', label: T('Étroite') }, { value: 'normal', label: T('Normale') }, { value: 'large', label: T('Large') }, { value: 'pleine', label: T('Pleine') }])),
+    ] },
+    { id: 'mise-en-page', icon: 'grid', title: T('Mise en page'), body: () => [
+      field(T('Densité'), seg('density', T('Densité'), [{ value: 'compact', label: T('Compacte') }, { value: 'normal', label: T('Normale') }, { value: 'aere', label: T('Aérée') }])),
+      field(T('Arrondi des coins'), h('div', { class: 'ap-range' }, radius, radiusOut)),
+      field(T('Ombres'), seg('shadow', T('Ombres'), [{ value: 'aucune', label: T('Aucune') }, { value: 'normal', label: T('Douces') }, { value: 'fortes', label: T('Marquées') }])),
+      h('div', { class: 'ap-toggles' }, tog('scroll', T('Barres de défilement fines'), T('Plus discrètes sur ordinateur.'))),
+    ] },
+    { id: 'animations', icon: 'sparkles', title: T('Animations et effets'), body: () => [
+      field(T('Animations'), seg('motion', T('Animations'), [{ value: 'vif', label: T('Vives') }, { value: 'normal', label: T('Normales') }, { value: 'calme', label: T('Calmes') }, { value: 'aucune', label: T('Aucune') }]),
+        T('« Calmes » ralentit tout, « Aucune » coupe les mouvements (comme le réglage d\'accessibilité de ton appareil).')),
+      h('div', { class: 'ap-toggles' },
+        tog('tips', T('Info-bulles'), T('Le nom d\'un bouton et son raccourci quand la souris passe dessus.'), true),
+        tog('sparks', T('Étincelles en tapant'), T('Chaque touche fait jaillir quelques étincelles au bout du texte, partout où tu écris.'))),
+      field(T('Couleur des étincelles'), seg('sparkColor', T('Couleur des étincelles'), [{ value: 'accent', label: T('Accent') }, { value: 'or', label: T('Or') }, { value: 'arcenciel', label: T('Arc-en-ciel') }, { value: 'texte', label: T('Texte') }])),
+      field(T('Force des étincelles'), seg('sparkPower', T('Force des étincelles'), [{ value: 'leger', label: T('Légères') }, { value: 'normal', label: T('Normales') }, { value: 'fort', label: T('Fortes') }])),
+      h('div', { class: 'ap-try' }, h('input', { class: 'input', type: 'text', placeholder: T('Essaie ici : tape quelque chose…'), 'aria-label': T('Essayer les étincelles'), 'data-look-try': '' })),
+    ] },
+    { id: 'ia', icon: 'bolt', title: T('IA et chat'), body: () => [
+      sub(T('Icône de réflexion de l\'IA'), T('Ce qui tourne pendant que l\'IA réfléchit.'), thinkIconPicker()),
+      h('div', { class: 'ap-toggles' },
+        tog('thinkOpen', T('Réflexion dépliée'), T('Voir toutes les étapes de l\'IA sans cliquer.')),
+        tog('speed', T('Vitesse sous les réponses'), T('« 33 tok/s · 75 tokens · 2,3 s »'), true),
+        tog('meter', T('Jauge du contexte'), T('Le petit cercle à côté du bouton Envoyer.'), true)),
+    ] },
+    { id: 'gestes', icon: 'stop', title: T('Gestes'), body: () => [
+      h('div', { class: 'ap-toggles' },
+        tog('holdDelete', T('Rester appuyé pour supprimer'), T('Supprimer une note, un fichier, un dossier ou une discussion demande de garder le bouton enfoncé un instant. « Annuler » reste possible ensuite.'))),
+    ] },
+    { id: 'langue', icon: 'globe', title: T('Langue'), body: () => [langPicker()] },
+  ];
+  const cards = CATS.map((c) => h('section', { class: 'ap-cat', id: `ap-${c.id}`, 'data-look-cat': c.id },
+    h('h2', { class: 'ap-cat-h' }, h('span', { class: 'ap-cat-ic' }, ico(c.icon, 'ic-s')), c.title), ...c.body()));
+  const nav = segmented({ label: T('Catégories'), value: 'couleurs', attrs: { 'data-look-nav': '', class: 'seg ap-nav' },
+    opts: CATS.map((c) => ({ value: c.id, label: c.title, icon: c.icon })),
+    onchange: (v) => { const el = cards.find((x) => x.dataset.lookCat === v); el?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); flash(el); } });
+  const flash = (el) => { if (!el || calm()) return; el.classList.remove('ap-flash'); void el.offsetWidth; el.classList.add('ap-flash'); };
+  // le menu suit la catégorie qu'on est en train de lire
+  const spy = new IntersectionObserver((ents) => {
+    const vis = ents.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+    if (vis) nav.set?.(vis.target.dataset.lookCat);
+  }, { rootMargin: '-30% 0px -60% 0px' });
+  requestAnimationFrame(() => cards.forEach((c) => spy.observe(c)));
   return [
     preview,
-    sec(T('Thème'), T('Les couleurs de toute l\'appli. « Auto » suit le clair ou le sombre de ton appareil.'), themeGrid({ setTheme })),
-    sec(T('Couleur d\'accent'), T('Boutons, liens et sélection. Par défaut, celle du thème.'), swatches),
-    sec(T('Texte'), null,
-      h('div', { class: 'field' }, h('label', { text: T('Taille du texte des notes et du chat') }), h('div', { class: 'ap-range' }, scale, scaleOut)),
-      h('div', { class: 'field' }, h('label', { text: T('Police') }), segmented({ label: T('Police'), value: look.font, attrs: { 'data-look-font': '' }, opts: [{ value: 'theme', label: T('Thème') }, { value: 'system', label: T('Système') }, { value: 'arrondie', label: T('Arrondie') }, { value: 'serif', label: T('Serif') }, { value: 'mono', label: T('Mono') }], onchange: (v) => apply({ font: v }) }))),
-    sec(T('Mise en page'), null,
-      h('div', { class: 'field' }, h('label', { text: T('Densité') }), segmented({ label: T('Densité'), value: look.density, attrs: { 'data-look-density': '' }, opts: [{ value: 'compact', label: T('Compacte') }, { value: 'normal', label: T('Normale') }, { value: 'aere', label: T('Aérée') }], onchange: (v) => apply({ density: v }) })),
-      h('div', { class: 'field' }, h('label', { text: T('Arrondi des coins') }), h('div', { class: 'ap-range' }, radius, radiusOut))),
-    sec(T('Animations'), T('« Calmes » ralentit tout, « Aucune » coupe les mouvements (comme le réglage d\'accessibilité de ton appareil).'),
-      segmented({ label: T('Animations'), value: look.motion, attrs: { 'data-look-motion': '' }, opts: [{ value: 'vif', label: T('Vives') }, { value: 'normal', label: T('Normales') }, { value: 'calme', label: T('Calmes') }, { value: 'aucune', label: T('Aucune') }], onchange: (v) => apply({ motion: v }) }),
-      h('div', { class: 'ap-toggles', style: { marginTop: '12px' } },
-        toggleRow({ label: T('Info-bulles'), hint: T('Le nom d\'un bouton et son raccourci quand la souris passe dessus.'), checked: look.tips !== false, attrs: { 'data-look-tips': '' }, onchange: (v) => apply({ tips: v }) }),
-        toggleRow({ label: T('Étincelles en tapant'), hint: T('Chaque touche fait jaillir quelques étincelles de la couleur d\'accent.'), checked: look.sparks === true, attrs: { 'data-look-sparks': '' }, onchange: (v) => apply({ sparks: v }) }))),
-    sec(T('Icône de réflexion de l\'IA'), T('Ce qui tourne pendant que l\'IA réfléchit.'), thinkIconPicker()),
-    sec(T('Langue'), null, langPicker()),
+    h('div', { class: 'ap-nav-wrap' }, nav),
+    ...cards,
     h('div', {}, reset),
   ];
 }

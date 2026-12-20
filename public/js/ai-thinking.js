@@ -10,14 +10,16 @@ import { revealWords } from './ai-reveal.js';
 const fmt = (ms) => (ms / 1000).toLocaleString(document.documentElement.lang || 'fr', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 // ---------- icônes « réfléchit » ----------
-export const LOADERS = ['wave', 'spin', 'stars', 'infinity'];
-export const loaderNames = () => ({ auto: T('Selon le thème'), wave: T('Vague de points'), spin: T('Points qui tournent'), stars: T('Étoiles'), infinity: T('Infini') });
+export const LOADERS = ['wave', 'spin', 'stars', 'infinity', 'bounce', 'bars', 'pulse', 'orbit'];
+export const loaderNames = () => ({ auto: T('Selon le thème'), wave: T('Vague de points'), spin: T('Points qui tournent'), stars: T('Étoiles'), infinity: T('Infini'),
+  bounce: T('Points qui sautent'), bars: T('Égaliseur'), pulse: T('Pulsation'), orbit: T('Orbite') });
 // « auto » : les étoiles dans les thèmes Studio, la vague de points ailleurs
 export function loaderKind() {
   const v = localStorage.getItem('abm-think-icon') || 'auto';
   if (LOADERS.includes(v)) return v;
   return String(document.documentElement.dataset.theme || 'studio').startsWith('studio') ? 'stars' : 'wave';
 }
+const thinkOpenPref = () => document.documentElement.dataset.thinkOpen === 'oui';
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, ...kids) => {
   const el = document.createElementNS(SVG, tag);
@@ -51,6 +53,11 @@ export function loader(kind = loaderKind()) {
       svg('path', { d, class: 'run', pathLength: '100' })));
     return box;
   }
+  // v0.17.6 : trois points qui sautent l'un après l'autre (« ta-ta-ta »), égaliseur, pulsation, orbite
+  if (kind === 'bounce') return h('span', { class: 'ai-loader ai-loader-bounce', 'aria-hidden': 'true', 'data-loader': 'bounce' }, ...[0, 1, 2].map((i) => h('i', { style: { '--i': i } })));
+  if (kind === 'bars') return h('span', { class: 'ai-loader ai-loader-bars', 'aria-hidden': 'true', 'data-loader': 'bars' }, ...[0, 1, 2, 3].map((i) => h('i', { style: { '--i': i } })));
+  if (kind === 'pulse') return h('span', { class: 'ai-loader ai-loader-pulse', 'aria-hidden': 'true', 'data-loader': 'pulse' }, h('i'), h('i'));
+  if (kind === 'orbit') return h('span', { class: 'ai-loader ai-loader-orbit', 'aria-hidden': 'true', 'data-loader': 'orbit' }, h('i'), h('b'));
   // vague : 3 × 3 points, du coin haut-gauche au coin bas-droit (délai = ligne + colonne)
   return h('span', { class: 'ai-dots ai-loader ai-loader-wave', 'aria-hidden': 'true', 'data-loader': 'wave' },
     ...Array.from({ length: 9 }, (_, i) => h('i', { style: { '--d': (i % 3) + Math.floor(i / 3) } })));
@@ -118,7 +125,9 @@ export function thinking({ label = T('Réfléchit') } = {}) {
   const list = h('ol', { class: 'ai-think-steps ai-tasks peek' });
   const head = h('button', { class: 'ai-think-head', type: 'button', 'aria-expanded': 'false', title: T('Voir toutes les étapes') }, loader(), lab, dots, time, ico('chevron-down', 'ic-s ai-think-chev'));
   const el = h('div', { class: 'ai-think running', role: 'status', 'aria-live': 'polite' }, head, h('div', { class: 'ai-think-body' }, list));
-  let open = false;
+  // v0.17.6 : Réglages › Apparence › « Réflexion dépliée »
+  let open = thinkOpenPref();
+  if (open) { el.classList.add('open'); list.classList.remove('peek'); head.setAttribute('aria-expanded', 'true'); }
   head.addEventListener('click', () => {
     open = !open;
     el.classList.toggle('open', open);
@@ -261,7 +270,9 @@ export function thoughtView(th) {
     h('span', { class: 'ai-think-label', text: T('Réfléchi pendant {s} s', { s: fmt(th.ms || 0) }) }),
     h('span', { class: 'ai-think-dots', 'aria-hidden': 'true' }, ...steps.slice(-14).map(dotEl)),
     ico('chevron-down', 'ic-s ai-think-chev'));
-  const el = h('div', { class: 'ai-think finished collapsed' }, head,
+  const startOpen = thinkOpenPref();
+  if (startOpen) head.setAttribute('aria-expanded', 'true');
+  const el = h('div', { class: `ai-think finished ${startOpen ? 'open' : 'collapsed'}` }, head,
     h('div', { class: 'ai-think-body' }, h('ol', { class: 'ai-think-steps ai-tasks' }, ...steps.map((s) => stepEl(s)))),
     th.text && !inline ? h('details', { class: 'ai-model-thought-saved' }, h('summary', { text: T('Réflexion du modèle') }), h('div', { class: 'ai-model-thought md', 'data-model-thought': '' })) : null);
   const saved = el.querySelector('.ai-model-thought-saved .ai-model-thought');

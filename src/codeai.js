@@ -71,6 +71,7 @@ const MAX_OUT = 2000;
 const TIMEOUT_MS = 20_000;
 const CHAT_IDLE_MS = 90_000;
 const MAX_CHAT_OUT = 200_000;
+const THINK_BUDGET = 6144; // tokens en plus pour la réflexion du modèle (v0.17.6)
 
 const SYSTEM_PROMPT = [
   'You are a code completion engine inside a code editor.',
@@ -368,7 +369,7 @@ export class CodeAI {
     if (!this.settings.chatEnabled || !this.configured(s)) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
     const base = this.baseUrl(s);
     const ollama = this.provider(s).kind === 'ollama';
-    const max = Math.min(8192, maxTokens || s.chatMaxTokens || 2048);
+    let max = Math.min(8192, maxTokens || s.chatMaxTokens || 2048);
     const url = ollama ? `${base}/api/chat` : `${base}/chat/completions`;
     const thinkKey = `${base}|${s.model}`;
     // « Tester » redemande la réflexion même si le modèle l'a refusée avant
@@ -378,7 +379,9 @@ export class CodeAI {
     // passerelle qui n'accepte que chat_template_kwargs (retenu au 2e essai) : on n'envoie plus que lui
     this.thinkLight ||= new Set();
     if (retryThink) this.thinkLight.delete(thinkKey);
-    const thinkExtra = askThink ? (ollama ? { think: true } : this.thinkLight.has(thinkKey) ? { ...THINK_LIGHT } : THINK_PARAMS[s.provider] || {}) : {};
+    // Ollama : « think: false » dit explicitement au modèle de ne pas réfléchir (sans ce champ, les modèles
+    // qui réfléchissent le font quand même et mangent la place de la réponse)
+    const thinkExtra = askThink ? (ollama ? { think: true } : this.thinkLight.has(thinkKey) ? { ...THINK_LIGHT } : THINK_PARAMS[s.provider] || {}) : (ollama && !think && !this.noThink.has(thinkKey) ? { think: false } : {});
     // Gemma 4 hors Ollama : balise <|think|> dans le message système, si « Tester » l'essaie ou si elle a déjà marché
     this.data.thinkTag ||= {};
     const tagState = this.data.thinkTag[thinkKey] || null;
@@ -389,10 +392,13 @@ export class CodeAI {
         : messages.map((m, j) => (j === i && typeof m.content === 'string' && !m.content.startsWith(GEMMA_THINK) ? { ...m, content: `${GEMMA_THINK}\n${m.content}` } : m));
     }
     // ce qui s'est passé pour la réflexion, pour expliquer « pas de réflexion »
-    const thinkInfo = { on: think && this.settings.chatThink !== false, asked: Object.keys(thinkExtra).length > 0, cached, params: Object.keys(thinkExtra), refused: null, got: false, fields: [], tag: useTag ? 'tried' : tagState, ignored: [], caps: null };
+    const thinkInfo = { on: think && this.settings.chatThink !== false, asked: askThink && Object.keys(thinkExtra).length > 0, cached, params: askThink ? Object.keys(thinkExtra) : [], refused: null, got: false, fields: [], tag: useTag ? 'tried' : tagState, ignored: [], caps: null };
     if (retryThink) thinkInfo.caps = await this.reasoningCaps(s).catch(() => null);
     const seen = new Set();
     const note = (o) => { if (o && typeof o === 'object') for (const k of Object.keys(o)) if (seen.size < 12) seen.add(k); };
+    // v0.17.6 : la réflexion compte dans la limite de tokens ; avec 2 048 au total, un modèle qui
+    // réfléchit longtemps n'avait plus de place pour finir sa réponse (coupée en plein milieu)
+    if (!maxTokens && (askThink || useTag)) max = Math.min(16384, max + THINK_BUDGET);
     const body = ollama
       ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max }, ...thinkExtra }
       : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
@@ -404,6 +410,7 @@ export class CodeAI {
     }
     // appels d'outils reçus (en morceaux chez OpenAI : on recolle les arguments par index)
     const calls = [];
+    let stop = null; // pourquoi le fournisseur s'est arrêté (« length » = limite de tokens)
     const callAt = (i) => (calls[i] ||= { id: '', name: '', raw: '', args: null });
     const ctrl = new AbortController();
     let timer = null;
@@ -537,6 +544,7 @@ export class CodeAI {
               calls.push({ id: c.id || '', name: c.function?.name || '', raw: typeof a === 'string' ? a : '', args: a && typeof a === 'object' ? a : null });
             }
             push(j.message?.content || '');
+            if (j.done_reason) stop = j.done_reason;
             if (j.done) { use.out = Number(j.eval_count) || 0; use.in = Number(j.prompt_eval_count) || 0; use.genNs = Number(j.eval_duration) || 0; }
             return;
           }
@@ -546,6 +554,7 @@ export class CodeAI {
           let j; try { j = JSON.parse(data); } catch { return; }
           if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error.message || j.error).slice(0, 300) });
           if (j.usage) { use.out = Number(j.usage.completion_tokens) || use.out; use.in = Number(j.usage.prompt_tokens) || use.in; }
+          if (j.choices?.[0]?.finish_reason) stop = j.choices[0].finish_reason;
           const d = j.choices?.[0]?.delta || j.choices?.[0]?.message || {};
           note(d);
           const why = d.reasoning_content ?? d.reasoning;
@@ -596,7 +605,9 @@ export class CodeAI {
         if (!args) { try { args = JSON.parse(c.raw || '{}'); } catch { args = {}; } }
         return { id: c.id || `call_${i + 1}`, name: c.name, args: args && typeof args === 'object' ? args : {} };
       });
-      return { text, thought, ms, model: s.model, provider: s.provider, usage, thinkInfo, toolCalls, toolsRefused };
+      // coupée par la limite de tokens (ou par la taille max du texte) : l'appelant peut demander la suite
+      const truncated = !toolCalls.length && (stop === 'length' || stop === 'max_tokens' || text.length > MAX_CHAT_OUT);
+      return { text, thought, ms, model: s.model, provider: s.provider, usage, thinkInfo, toolCalls, toolsRefused, truncated, stop };
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);

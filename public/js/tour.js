@@ -13,7 +13,7 @@ const STEPS = [
   { target: 'graph', icon: 'compass', title: () => T('Graphe'), text: () => T('La carte de tes notes : chaque lien [[…]] devient un trait.') },
   { target: 'ai', icon: 'sparkles', title: () => T('Assistant IA'), text: () => T('Il lit tes notes, réfléchit à voix haute et lance lui-même plusieurs recherches web avant de répondre. Il peut aussi créer des documents, des tableurs ou des diapos.') },
   { target: 'profile', icon: 'user', title: () => T('Ton profil'), text: () => T('Ton avatar animé ou ta photo, et quelques infos sur toi (métier, ville, ce que l\'IA doit savoir) que le chat utilise pour mieux te répondre.') },
-  { target: 'settings', icon: 'gears', title: () => T('Réglages'), text: () => T('Thème, couleur, taille du texte, animations, langue, comptes et jetons pour tes agents IA. Ton avis se donne dans Réglages › À propos.') },
+  { target: 'settings', icon: 'gears', title: () => T('Réglages'), text: () => T('Thème, couleur, taille du texte, animations, langue, comptes et jetons pour tes agents IA. Ton avis sur l\'IA se donne dans Réglages › IA et chatbot.') },
   { target: null, icon: 'check-circle', pick: true, title: () => T('C\'est parti !'), text: () => T('Par quoi tu veux commencer ? (tu peux aussi juste fermer)') },
 ];
 

@@ -217,11 +217,11 @@ export function renderOnboarding(ctx) {
       if (btn.disabled) return;
       btn.disabled = true;
       try {
-        await api('POST', '/api/auth/setup/confirm', { body: { code: code.value.trim() } });
+        await codeBox.verify(api('POST', '/api/auth/setup/confirm', { body: { code: code.value.trim() } }));
         save({ phase: 'remote', step: null });
         try { await applyTemplate(template); } catch (ex) { toast(T(ex.message), { err: true }); }
         show('remote');
-      } catch (ex) { showErr(err, ex); code.select(); btn.disabled = false; }
+      } catch (ex) { showErr(err, ex); code.focus(); btn.disabled = false; }
     });
   }
 

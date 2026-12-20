@@ -12,7 +12,7 @@ import { streamChat, codeBlocks, lineDiff } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 import { webRun, webView, favicon } from './ai-web.js';
 import { popover } from './editors/common.js';
-import { contextMeter, calm } from './fx.js';
+import { contextMeter, deleteButton, questionnaire, npsStrip, calm } from './fx.js';
 import { docKind, docPreview, docSummary, docEditPrompt, codeFirst, DOC_LABEL, DOC_ICON } from './doc-preview.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
@@ -37,6 +37,10 @@ export function usageText(u) {
   if (u.ms > 0) parts.push(`${fmt1(u.ms / 1000)} s`);
   return parts.join(' · ');
 }
+// ce que l'IA reçoit : sans les erreurs ni les messages déjà résumés (« Compacter »), le résumé à leur place
+const forAi = (list) => list.filter((m) => !m.error && !m.compacted).map((m) => (m.compact
+  ? { role: 'user', content: `(Summary of our earlier conversation, written by you — continue from it:)\n${m.content}` }
+  : { role: m.role, content: withFiles(m) }));
 const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.board\.json$/i.test(p) ? 'board' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
 const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.board\.json$/i.test(p) ? T('Tableau de projet') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
 const noteTitle = (p) => nameOf(p).replace(/\.md$/i, '');
@@ -134,14 +138,15 @@ function buildPage(ctx) {
     setTimeout(drawPending, 190);
   }
   // jauge du contexte : la part de ce que l'IA peut lire d'un coup qu'occupe la discussion
-  const meter = contextMeter();
+  const meter = contextMeter({ onCompact: () => compactChat() });
   meter.classList.add('composer-meter');
+  let aiModel = '';
   function meterUpdate() {
     if (!cur) return;
-    const hist = (cur.messages || []).reduce((a, m) => a + String(m.content || '').length + (m.attach || []).reduce((b, f) => b + (f.text?.length || f.size || 0), 0), 0);
-    meter.update({ parts: [
+    const hist = (cur.messages || []).filter((m) => !m.compacted).reduce((a, m) => a + String(m.content || '').length + (m.attach || []).reduce((b, f) => b + (f.text?.length || f.size || 0), 0), 0);
+    meter.update({ model: aiModel, parts: [
       { label: T('Consignes et notes lues'), chars: 6000, color: 'var(--text-3)' },
-      { label: T('Discussion'), chars: hist, color: 'var(--accent)' },
+      { label: T('Discussion'), chars: hist, color: 'var(--accent)', compactable: true },
       { label: T('Fichiers et document joints'), chars: attach.reduce((a, f) => a + f.text.length, 0) + (editDoc?.text?.length || 0), color: 'var(--ai, #8b5cf6)' },
       { label: T('Ton message'), chars: input.value.length, color: 'var(--ok, #16a34a)' },
     ] });
@@ -269,7 +274,7 @@ function buildPage(ctx) {
     ctx.modal(T('Supprimer cette discussion ?'), (close) => [
       h('p', { text: T('« {title} » sera supprimée pour de bon.', { title: c.title || T('Nouvelle discussion') }) }),
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')),
-        h('button', { class: 'btn danger', type: 'button', 'data-confirm-delete': '', onclick: async () => {
+        deleteButton({ attrs: { 'data-confirm-delete': '' }, run: async () => {
           close();
           try {
             await api('DELETE', `/api/v1/chats/${c.id}`);
@@ -277,7 +282,7 @@ function buildPage(ctx) {
             toast(T('Discussion supprimée'));
             if (cur?.id === c.id) go('/chat'); else drawList();
           } catch (e) { toast(T(e.message), { err: true }); }
-        } }, T('Supprimer'))),
+        } })),
     ]);
   }
   function fmtWhen(iso) {
@@ -403,7 +408,13 @@ function buildPage(ctx) {
 
   const SUGGEST = [T('Résume ce que j\'ai noté cette semaine'), T('Fais une liste des choses à faire à partir de mes notes'), T('Qu\'est-ce que j\'ai écrit sur ce sujet ?')];
   function bubble(m, i) {
-    const el = h('div', { class: `chat-msg ${m.role}${m.error ? ' err' : ''}`, 'data-i': i });
+    if (m.compact) {
+      const body = h('div', { class: 'md' });
+      body.append(renderMarkdown(m.content, { path: '', resolve: state.resolve || (() => null) }).fragment);
+      return h('details', { class: 'chat-compact-note', 'data-i': i, 'data-compact-note': '' },
+        h('summary', {}, ico('sparkles', 'ic-s'), T('Discussion compactée : {n} messages résumés', { n: m.compact })), body);
+    }
+    const el = h('div', { class: `chat-msg ${m.role}${m.error ? ' err' : ''}${m.compacted ? ' compacted' : ''}`, 'data-i': i });
     if (m.role === 'user') {
       el.append(h('div', { class: 'chat-text', text: m.content }));
       if (m.doc?.path) el.append(h('div', { class: 'chat-attach' }, h('span', { class: 'composer-chip make doc', title: m.doc.path, 'data-msg-doc': m.doc.path }, ico('pen', 'ic-s'), h('span', { class: 'composer-chip-name', text: T('Modifier : {name}', { name: nameOf(m.doc.path) }) }))));
@@ -522,7 +533,68 @@ function buildPage(ctx) {
     body.querySelectorAll('pre').forEach((pre, k) => {
       const blk = blocks[k];
       if (blk?.path) pre.replaceWith(docCard(m, blk, pre));
+      else if (blk?.lang === 'artifact') pre.replaceWith(artifactCard(m, blk, pre));
+      else if (blk?.lang === 'questionnaire') { const q = askCard(m, blk); if (q) pre.replaceWith(q); }
     });
+  }
+  // v0.17.6 : mini page web de l'IA (statistiques, graphique, petite appli), en direct dans un cadre
+  // isolé : pas d'accès à l'appli ni à tes cookies. Sa hauteur suit son contenu.
+  function artifactCard(m, blk, pre) {
+    const title = blk.info?.match(/title=["']?([^"'\n]+)/)?.[1]?.trim() || T('Mini page');
+    const sizer = '<script>(()=>{const s=()=>parent.postMessage({abmArtifact:1,h:Math.ceil(document.documentElement.scrollHeight)},"*");addEventListener("load",s);new ResizeObserver(s).observe(document.documentElement);setTimeout(s,50)})()</' + 'script>';
+    const frame = h('iframe', { class: 'ai-artifact-frame', title, sandbox: 'allow-scripts allow-modals allow-forms allow-pointer-lock allow-popups', referrerpolicy: 'no-referrer', 'data-artifact-frame': '' });
+    frame.srcdoc = /<\/body>/i.test(blk.code) ? blk.code.replace(/<\/body>/i, `${sizer}</body>`) : `${blk.code}${sizer}`;
+    const onMsg = (e) => {
+      if (!frame.isConnected) { removeEventListener('message', onMsg); return; }
+      if (e.source !== frame.contentWindow || !e.data?.abmArtifact) return;
+      frame.style.height = `${Math.max(120, Math.min(Number(e.data.h) || 0, card.classList.contains('big') ? 4000 : 640))}px`;
+    };
+    addEventListener('message', onMsg);
+    pre.classList.add('ai-doc-code');
+    let showCode = false;
+    const panel = h('div', { class: 'ai-artifact-panel' }, frame);
+    const codeBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-code': '', onclick: () => { showCode = !showCode; panel.replaceChildren(showCode ? pre : frame); codeBtn.classList.toggle('on', showCode); } }, ico('code', 'ic-s'), T('Code'));
+    const bigBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-artifact-big': '', onclick: () => { card.classList.toggle('big'); frame.contentWindow?.postMessage('resize', '*'); } }, ico('multiples-screens', 'ic-s'), T('Agrandir'));
+    const target = `Pages/${title.replace(/[\\/:*?"<>|#[\]]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Page'}.html`;
+    const made = (m.created || []).includes(target);
+    const saveBtn = h('button', { class: `btn ${made ? 'ghost' : 'primary'} small`, type: 'button', 'data-artifact-save': '', disabled: made }, ico(made ? 'check' : 'globe', 'ic-s'), made ? T('Enregistrée') : T('Garder dans ta base'));
+    saveBtn.onclick = () => createFile(m, target, blk.code, saveBtn);
+    const card = h('div', { class: 'ai-artifact', 'data-artifact': title },
+      h('div', { class: 'ai-artifact-head' }, h('span', { class: 'ai-doc-ico' }, ico('globe', 'ic-s')), h('b', { text: title }), h('span', { class: 'ai-file-kind', text: T('Mini page') })),
+      panel,
+      h('div', { class: 'ai-code-tools' }, saveBtn, bigBtn, codeBtn,
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), T('Copier'))));
+    return card;
+  }
+  // v0.17.6 : questionnaire envoyé par l'IA quand elle hésite ; les réponses partent comme ton message suivant
+  function askCard(m, blk) {
+    let q = null;
+    try { q = JSON.parse(blk.code); } catch { return null; }
+    const qs = (Array.isArray(q?.questions) ? q.questions : []).filter((x) => x?.q && Array.isArray(x.options) && x.options.length).slice(0, 4);
+    if (!qs.length) return null;
+    const at = cur.messages.indexOf(m);
+    const answered = at >= 0 && at < cur.messages.length - 1;
+    if (answered) {
+      const next = cur.messages[at + 1];
+      return h('div', { class: 'ai-ask done', 'data-ask': 'done' }, ico('check-circle', 'ic-s'), h('span', { text: q.title || qs[0].q }),
+        next?.role === 'user' ? h('small', { class: 'muted', text: T('Répondu') }) : '');
+    }
+    const steps = qs.map((x, k) => ({ id: `q${k}`, q: String(x.q), multi: x.multi === true, other: true, options: x.options.map((o) => ({ value: String(o), label: String(o) })) }));
+    const card = questionnaire({
+      title: q.title || '', steps, submitLabel: T('Envoyer mes réponses'), doneTitle: T('Réponses envoyées'),
+      finish: async (ans) => {
+        if (busy) throw new Error('busy');
+        const lines = steps.map((s) => {
+          const picked = (ans[s.id] || []).filter((v) => v !== '__other');
+          if (ans[`${s.id}_other`]) picked.push(ans[`${s.id}_other`]);
+          return `- ${s.q} ${picked.length ? picked.join(', ') : T('(pas de réponse)')}`;
+        });
+        setTimeout(() => ask(`${T('Mes réponses :')}\n${lines.join('\n')}`), 350);
+      },
+    });
+    card.classList.add('ai-ask');
+    card.dataset.ask = 'open';
+    return card;
   }
   // la version précédente d'un document dans la discussion (pour « +3 −1 lignes »)
   function previousVersion(m, path) {
@@ -610,8 +682,46 @@ function buildPage(ctx) {
       return;
     }
     cur.messages.forEach((m, i) => msgsEl.append(bubble(m, i)));
+    const nps = npsCard();
+    if (nps) msgsEl.append(nps);
     msgsEl.scrollTop = msgsEl.scrollHeight;
     meterUpdate();
+  }
+  // v0.17.6 : « Tu recommanderais l'assistant IA ? » de 0 à 10, en bas d'une discussion qui a déjà
+  // 3 réponses ; une fois par mois au plus (ou jamais si on ferme la carte).
+  let npsHidden = false;
+  function npsCard() {
+    const answers = cur.messages.filter((m) => m.role === 'assistant' && !m.error && m.done !== false && !m.compact).length;
+    const last = Number(localStorage.getItem('abm-nps-ai-at') || 0);
+    if (busy || npsHidden || answers < 3 || Date.now() - last < 30 * 864e5) return null;
+    const strip = npsStrip({ question: T('Tu recommanderais l\'assistant IA à un ami ?'), send: async (b) => {
+      await api('POST', '/api/v1/feedback', { body: b });
+      localStorage.setItem('abm-nps-ai-at', String(Date.now()));
+    } });
+    const box = h('div', { class: 'chat-nps', 'data-chat-nps': '' },
+      h('button', { class: 'icon-btn small np-x', type: 'button', title: T('Plus tard'), 'aria-label': T('Plus tard'), 'data-chat-nps-close': '', onclick: () => {
+        npsHidden = true; localStorage.setItem('abm-nps-ai-at', String(Date.now() - 23 * 864e5)); // on redemande dans une semaine
+        box.remove();
+      } }, ico('cross', 'ic-s')), strip);
+    return box;
+  }
+  // v0.17.6 : « Compacter » (jauge du contexte) : l'IA résume les anciens messages ; ils restent
+  // affichés (grisés) mais elle ne lit plus que le résumé et les derniers échanges.
+  async function compactChat() {
+    if (busy || !cur) return;
+    const live = cur.messages.filter((m) => !m.compacted && !m.compact && !m.error);
+    const keep = 2; // le dernier échange reste tel quel
+    const old = live.slice(0, Math.max(0, live.length - keep));
+    if (old.length < 2) { toast(T('Pas encore assez de messages à résumer')); return; }
+    const prev = cur.messages.find((m) => m.compact && !m.compacted);
+    const r = await api('POST', '/api/v1/ai/compact', { body: { messages: forAi([...(prev ? [prev] : []), ...old]) } });
+    for (const m of old) m.compacted = true;
+    if (prev) prev.compacted = true;
+    const at = cur.messages.indexOf(live[live.length - keep] || live.at(-1));
+    cur.messages.splice(at < 0 ? cur.messages.length : at, 0, { role: 'assistant', content: r.summary, compact: old.length + (prev ? prev.compact : 0), at: new Date().toISOString() });
+    drawMsgs();
+    if (cur.id) await save({ messages: cur.messages.map(({ done, live: l, run, ...x }) => x) });
+    toast(T('Discussion compactée'));
   }
 
   // modifier un message déjà envoyé : la suite de la discussion est refaite à partir de lui
@@ -694,7 +804,7 @@ function buildPage(ctx) {
     try {
       await streamChat({
         mode: 'notes', context: cur.context, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined,
-        messages: cur.messages.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: withFiles(m) })),
+        messages: forAi(cur.messages.filter((m) => m !== answer)),
         on: {
           meta: (o) => {
             answer.sources = [];
@@ -793,6 +903,7 @@ function buildPage(ctx) {
     if (st.denied) return showBlocked('denied');
     if (!st.chat) return showBlocked('off');
     webBtn.hidden = !st.web;
+    aiModel = st.model || '';
     side.hidden = false; main.hidden = false; blocked.hidden = true;
     try { await reload(); } catch (e) { if (e.code === 'ai_denied') return showBlocked('denied'); toast(T(e.message), { err: true }); }
     await open(id);

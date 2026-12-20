@@ -53,7 +53,7 @@ for (const theme of ['studio-sombre', 'studio-clair', 'paul-clair', 'paul-sombre
   test(`réflexion visible et en Markdown, deux recherches web par l'outil (${theme})`, async ({ page, request }, ti) => {
     test.skip(ti.project.name !== 'ordinateur' && !['studio-sombre', 'paul-clair'].includes(theme), 'tous les thèmes sur ordinateur, deux sur téléphone');
     calls = [];
-    await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'qwen3', webUrl: fakeUrl } });
+    await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'qwen3', webUrl: fakeUrl, webOff: false } });
     await useTheme(page, theme);
     await page.goto('/chat/new');
     await page.locator('.chat-input').fill('Combien rapporte le Livret A ?');
@@ -98,7 +98,7 @@ for (const theme of ['studio-sombre', 'studio-clair', 'paul-clair', 'paul-sombre
 // ---------- chat : jauge du contexte, 👎 avec raisons, pastille qui part en glissant ----------
 test('chat : jauge du contexte, avis 👎 avec raisons à cocher', async ({ page, request }) => {
   calls = [];
-  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'qwen3', webUrl: fakeUrl } });
+  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'qwen3', webUrl: fakeUrl, webOff: false } });
   await useTheme(page, 'studio-sombre');
   await page.goto('/chat/new');
   const meter = page.locator('[data-context-meter]');
@@ -297,7 +297,7 @@ test('à propos : avis de 0 à 10, raccourcis clavier animés ; stats : avis et 
   await page.goto('/settings/stats');
   await expect(page.locator('[data-area-chart]')).toBeVisible();
   await expect(page.locator('[data-area-chart] path').first()).toBeVisible();
-  await expect(page.getByText('Avis sur l\'appli (note de 0 à 10)')).toBeVisible();
+  await expect(page.getByText('Avis sur l\'IA (note de 0 à 10)')).toBeVisible();
   await expect(page.getByText(`trop bien ${ti.project.name}`)).toBeVisible();
   const s = await (await request.get('/api/v1/stats/ai?days=7')).json();
   expect(JSON.stringify(s)).toContain('"nps"');

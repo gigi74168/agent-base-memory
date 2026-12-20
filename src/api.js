@@ -7,9 +7,10 @@ import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
 import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose, favicon } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint, WEB_TOOL, READ_TOOL, toolList } from './assistant.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint, WEB_TOOL, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
+import { AutoSummary, AUTO_BATCH, stripAuto } from './autosum.js';
 import { baseKey } from './bases.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -284,7 +285,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const eff = EFFORT[effort];
       const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false });
       const about = mode === 'notes' && auth?.profilePrompt ? auth.profilePrompt(req.principal?.user) : '';
-      const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', about].filter(Boolean).join('\n');
+      const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', mode === 'notes' ? INTERACTIVE_HINT : '', about].filter(Boolean).join('\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
       const ctrl = new AbortController();
       res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
@@ -363,6 +364,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const list = [];
           if (webOk && searches < eff.searches && left > 0) list.push(WEB_TOOL);
           if (reads < eff.reads) list.push(READ_TOOL);
+          if (mode === 'notes') list.push(ASK_TOOL, ARTIFACT_TOOL);
           return list.length ? list : null;
         };
         for (let round = 0; ; round++) {
@@ -370,6 +372,20 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const last = round >= eff.reads + eff.searches;
           out = await codeAI.chat(msgs, { signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
+          // v0.17.6 : réponse coupée par la limite de tokens → on demande la suite (2 fois au plus),
+          // qui arrive à la suite du texte déjà affiché
+          for (let more = 0; out.truncated && more < 2 && !ctrl.signal.aborted; more++) {
+            const next = await codeAI.chat([...msgs, { role: 'assistant', content: text }, { role: 'user', content: 'Your answer was cut off by the length limit. Continue exactly where you stopped, without repeating anything and without any preamble.' }],
+              { signal: ctrl.signal, think: false, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+            if (next.usage) { total.out += next.usage.out; total.genMs += next.usage.genMs; total.ms += next.usage.ms; total.estimated ||= next.usage.estimated; }
+            out = { ...next, thinkInfo: out.thinkInfo, toolCalls: [] };
+          }
+          // v0.17.6 : questionnaire ou mini page web : le bloc s'ajoute à la réponse, qui s'arrête là
+          const shown = (out.toolCalls || []).map((c) => (c.name === 'ask_user' ? askBlock(c.args) : c.name === 'show_artifact' ? artifactBlock(c.args) : null)).filter(Boolean);
+          if (shown.length) {
+            for (const blk of shown.slice(0, 2)) { text += blk; send({ type: 'delta', text: blk }); }
+            break;
+          }
           if (out.toolCalls?.length && !last) {
             // ce que le modèle a écrit avant d'appeler ses outils n'est pas la réponse
             send({ type: 'search', queries: [], tool: true, said: text.trim().slice(0, 2000) || undefined });
@@ -445,6 +461,43 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       res.end();
     }));
 
+    // v0.17.6 : résumés automatiques en bas des notes des dossiers choisis
+    const autoSums = new WeakMap();
+    const autoOf = (store) => { if (!autoSums.has(store)) autoSums.set(store, new AutoSummary(store)); return autoSums.get(store); };
+    r.get('/ai/auto-summary', session, needAi, ah(async (req, res) => {
+      const a = autoOf(req.store);
+      const cfg = await a.get();
+      res.json({ ...cfg, pending: cfg.folders.length ? (await a.pending(cfg.folders)).length : 0 });
+    }));
+    r.put('/ai/auto-summary', session, needAi, requireScope('write'), small, ah(async (req, res) => res.json(await autoOf(req.store).set(req.body || {}))));
+    r.post('/ai/auto-summary/run', session, needAi, requireScope('write'), small, ah(async (req, res) => {
+      if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+      const limit = Math.max(1, Math.min(Number(req.body?.limit) || AUTO_BATCH, 50));
+      const out = await autoOf(req.store).run(async (note) => {
+        const o = await codeAI.chat(summaryConversation({ ...note, content: stripAuto(note.content) }, []), { think: false, maxTokens: 900 });
+        let { summary } = parseSummary(o.text, []);
+        if (!summary && o.truncated && o.thought) summary = o.thought.trim().split('\n\n').pop();
+        return summary;
+      }, { limit, author: 'IA (résumé auto)' });
+      res.json(out);
+    }));
+
+    // v0.17.6 : « Compacter » une discussion : l'IA résume les anciens messages (sans réfléchir).
+    r.post('/ai/compact', session, needAi, express.json({ limit: '2mb' }), ah(async (req, res) => {
+      if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+      const list = (Array.isArray(req.body?.messages) ? req.body.messages : [])
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-200);
+      if (list.length < 2) throw badRequest('Pas assez de messages à résumer.', 'too_short');
+      const convo = list.map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${m.content.slice(0, 8000)}`).join('\n\n').slice(-120000);
+      const out = await codeAI.chat([
+        { role: 'system', content: 'You compress chat histories. Write a compact summary of the conversation below so it can continue later without the full text: the user\'s goals, facts and figures given, decisions, files or notes mentioned, preferences, and open questions. Use short Markdown bullet points, in the language of the conversation, 250 words at most. No preamble.' },
+        { role: 'user', content: convo },
+      ], { think: false, maxTokens: 1200 });
+      const summary = String(out.text || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      if (!summary) throw new HttpError(502, 'ai_empty', 'L\'IA n\'a rien répondu. Réessaie, ou change de modèle.', { expose: true });
+      res.json({ summary: summary.slice(0, 6000), model: out.model, messages: list.length });
+    }));
+
     // Note d'une réponse de l'IA (👍 / 👎 + commentaire) : comptée dans Réglages › Stats.
     r.post('/ai/rating', session, needAi, express.json({ limit: '20kb' }), ah(async (req, res) => {
       const b = req.body || {};
@@ -482,7 +535,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (typeof req.body?.path !== 'string' || !req.body.path.trim()) throw badRequest('Note manquante.', 'missing_path');
       const note = await req.store.get(req.body.path);
       const candidates = await relatedNotes(req.store, note.path);
-      const messages = summaryConversation(note, candidates);
+      const messages = summaryConversation({ ...note, content: stripAuto(note.content) }, candidates);
       const ctrl = new AbortController();
       res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
       res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
@@ -491,8 +544,17 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       send({ type: 'meta', model: codeAI.status().chatModel || codeAI.status().model, candidates: candidates.length });
       try {
         let text = '';
-        const out = await codeAI.chat(messages, { signal: ctrl.signal, think: false, maxTokens: 900, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+        let out = await codeAI.chat(messages, { signal: ctrl.signal, think: false, maxTokens: 900, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+        // v0.17.6 : un modèle qui réfléchit quand même (ou qui est coupé) répondait « (rien) » :
+        // on relance une fois avec plus de place, et l'appli efface ce qui était arrivé
+        if (!parseSummary(text, candidates).summary && !ctrl.signal.aborted) {
+          send({ type: 'reset' });
+          text = '';
+          out = await codeAI.chat(messages, { signal: ctrl.signal, think: false, maxTokens: 4000, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          if (out.truncated && !parseSummary(text, candidates).summary && out.thought) text = out.thought.trim().split('\n\n').pop();
+        }
         const { summary, links } = parseSummary(text, candidates);
+        if (!summary) throw new HttpError(502, 'ai_empty', 'L\'IA n\'a rien répondu. Essaie un autre modèle, ou coupe sa réflexion dans Réglages › IA et chatbot.', { expose: true });
         send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage: out.usage ? { tokens: out.usage.out, ms: out.usage.ms, genMs: out.usage.genMs, tps: out.usage.tps, estimated: out.usage.estimated } : undefined, summary, links: links.map((l) => ({ ...l, link: linkText(req.store, l) })) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });

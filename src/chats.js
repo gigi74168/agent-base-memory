@@ -101,6 +101,9 @@ function cleanMessages(v) {
         if (p && !p.split('/').includes('..')) out.doc = { path: p, text: typeof m.doc.text === 'string' ? m.doc.text.slice(0, MAX_MSG) : '' };
       }
       if (typeof m.make === 'string' && /^[a-z]{2,10}$/.test(m.make)) out.make = m.make;
+      // v0.17.6 : « Compacter » : messages résumés, et le résumé qui les remplace pour l'IA
+      if (m.compacted === true) out.compacted = true;
+      if (m.role === 'assistant' && Number.isInteger(m.compact) && m.compact > 0) out.compact = Math.min(m.compact, MAX_MESSAGES * 10);
       return out;
     });
 }

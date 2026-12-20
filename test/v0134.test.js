@@ -47,7 +47,8 @@ test('Ollama : think demandé, réflexion à part, réglage et modèle sans réf
     assert.deepEqual(th, ['Paul veut ', 'un bonjour.']);
     // petit appel sans réflexion (plan des recherches)
     out = await ai.chat([{ role: 'user', content: 'hey' }], { think: false });
-    assert.equal(seen.at(-1).think, undefined);
+    // v0.17.6 : on le dit à Ollama (sinon un modèle qui réfléchit par défaut le fait quand même)
+    assert.equal(seen.at(-1).think, false);
     assert.equal(out.thought, '');
     // coupé dans les réglages
     await ai.update({ chatThink: false });
