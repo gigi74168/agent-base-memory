@@ -472,7 +472,7 @@ test('résumé IA d\'une note : relancé tout seul, le résumé s\'affiche (plus
 // ---------- résumés automatiques par dossier ----------
 test('résumés automatiques : dossier choisi, « Lancer maintenant », résumé en bas de la note', async ({ page, request }) => {
   await aiOn(request);
-  summaryCalls = 1; // le faux modèle répond du premier coup
+  summaryCalls = -1000; // le faux modèle répond à chaque appel (même si l'appli lance aussi son passage automatique)
   const path = 'Voyages auto/Rome.md';
   await request.put(`/api/v1/notes/${enc(path)}`, { headers: H, data: { content: `# Rome\n\n${LONG}` } });
   await request.put('/api/v1/ai/auto-summary', { headers: H, data: { enabled: false, folders: [] } });

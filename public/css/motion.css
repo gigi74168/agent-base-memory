@@ -518,6 +518,8 @@ article.md, .chat-msg .chat-text { font-size: calc(15px * var(--ui-scale, 1)); }
 .ai-artifact-frame { display: block; width: 100%; height: 320px; border: 0; background: #fff; transition: height .35s var(--m-out); }
 .ai-artifact .ai-code-tools { padding: 8px 10px; border-top: 1px solid var(--border); margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ai-artifact .ai-code-tools > .btn { flex: none; }
+/* téléphone : Agrandir, Code et Copier en icônes, pour que tout tienne sur une ligne sans défiler */
+@media (max-width: 520px) { .ai-artifact .ai-code-tools .lbl-x { display: none; } }
 .ai-artifact .btn.on { background: var(--accent-soft); color: var(--accent); }
 .ai-artifact.big { position: fixed; inset: 3vh 3vw; z-index: 60; margin: 0; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgb(0 0 0 / .45); animation: artBig .32s var(--m-out) both; }
 .ai-artifact.big .ai-artifact-panel { flex: 1; min-height: 0; overflow: auto; }
