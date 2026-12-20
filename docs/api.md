@@ -67,6 +67,14 @@ Routes réservées au compte administrateur (session web, pas les jetons d'agent
 | `GET /stats?days=7` | Requêtes API et MCP par jour (1 à 90 jours), par agent et par action, avec les erreurs. |
 | `DELETE /stats` | Remet les statistiques à zéro. |
 
+Routes de la session web seulement (les jetons d'agents reçoivent `403`) :
+
+| Méthode et route | Rôle |
+|---|---|
+| `GET /api/auth/profile` | Les infos du profil de la personne connectée : `{ profile: { displayName, pronouns, job, location, website, bio, forAi } }` (seulement les champs remplis). |
+| `PUT /api/auth/profile` | Modifie une ou plusieurs infos : `{ "profile": { "job": "Développeur" } }`. Une valeur vide efface le champ. `400` pour un champ inconnu, trop long ou un site qui n'est pas une adresse web. Le chat de l'appli lit ces infos. |
+| `POST /api/v1/feedback` | Avis sur l'appli : `{ "score": 0-10, "comment": "…" }` (un avis gardé par compte, le dernier compte). Visible dans Réglages › Stats. |
+
 Les fichiers bruts (images, PDF, Office…) se lisent à `/files/{chemin}` avec la session ou le jeton. Les présentations `.slides.md` sont des notes : elles passent par `/notes`. Détails des éditeurs : [editeurs.md](editeurs.md).
 
 ## Conflits entre agents

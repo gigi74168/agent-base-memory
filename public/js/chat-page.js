@@ -12,6 +12,7 @@ import { streamChat, codeBlocks, lineDiff } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 import { webRun, webView, favicon } from './ai-web.js';
 import { popover } from './editors/common.js';
+import { contextMeter, calm } from './fx.js';
 import { docKind, docPreview, docSummary, docEditPrompt, codeFirst, DOC_LABEL, DOC_ICON } from './doc-preview.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
@@ -110,18 +111,40 @@ function buildPage(ctx) {
     const chips = [];
     if (make) {
       chips.push(h('span', { class: 'composer-chip make', 'data-make': make }, ico(MAKES[make][0], 'ic-s'), h('span', { text: T('Créer : {kind}', { kind: MAKES[make][1].toLowerCase() }) }),
-        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer'), onclick: () => { make = null; drawPending(); } }, ico('cross', 'ic-s'))));
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer'), onclick: (e) => leave(e, () => { make = null; }) }, ico('cross', 'ic-s'))));
     }
     if (editDoc) {
       chips.push(h('span', { class: 'composer-chip make doc', 'data-edit-doc': editDoc.path }, ico('pen', 'ic-s'), h('span', { class: 'composer-chip-name', text: T('Modifier : {name}', { name: nameOf(editDoc.path) }) }),
-        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Ne plus modifier ce document'), onclick: () => { editDoc = null; drawPending(); } }, ico('cross', 'ic-s'))));
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Ne plus modifier ce document'), onclick: (e) => leave(e, () => { editDoc = null; }) }, ico('cross', 'ic-s'))));
     }
     for (const f of attach) {
       chips.push(h('span', { class: 'composer-chip file', 'data-attach': f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size) }),
-        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer {name}', { name: f.name }), onclick: () => { attach = attach.filter((x) => x !== f); drawPending(); } }, ico('cross', 'ic-s'))));
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer {name}', { name: f.name }), onclick: (e) => leave(e, () => { attach = attach.filter((x) => x !== f); }) }, ico('cross', 'ic-s'))));
     }
     pending.hidden = !chips.length;
     pending.replaceChildren(...chips);
+    meterUpdate();
+  }
+  // une pastille retirée s'efface en glissant avant de disparaître
+  function leave(e, fn) {
+    const chip = e.currentTarget.closest('.composer-chip');
+    fn();
+    if (!chip || calm()) { drawPending(); return; }
+    chip.classList.add('leaving');
+    setTimeout(drawPending, 190);
+  }
+  // jauge du contexte : la part de ce que l'IA peut lire d'un coup qu'occupe la discussion
+  const meter = contextMeter();
+  meter.classList.add('composer-meter');
+  function meterUpdate() {
+    if (!cur) return;
+    const hist = (cur.messages || []).reduce((a, m) => a + String(m.content || '').length + (m.attach || []).reduce((b, f) => b + (f.text?.length || f.size || 0), 0), 0);
+    meter.update({ parts: [
+      { label: T('Consignes et notes lues'), chars: 6000, color: 'var(--text-3)' },
+      { label: T('Discussion'), chars: hist, color: 'var(--accent)' },
+      { label: T('Fichiers et document joints'), chars: attach.reduce((a, f) => a + f.text.length, 0) + (editDoc?.text?.length || 0), color: 'var(--ai, #8b5cf6)' },
+      { label: T('Ton message'), chars: input.value.length, color: 'var(--ok, #16a34a)' },
+    ] });
   }
   const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-input': '', accept: '.txt,.md,.csv,.tsv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.css,.sql,.sh,.log,.ini,.toml,text/*' });
   fileIn.addEventListener('change', async () => { await addFiles([...fileIn.files]); fileIn.value = ''; });
@@ -146,7 +169,7 @@ function buildPage(ctx) {
     ...Object.entries(MAKES).map(([k, [icon, label, hint]]) => ({ label: T('Créer : {kind}', { kind: label.toLowerCase() }), icon, hint, run: () => { make = k; drawPending(); input.focus(); } })),
   ], { label: T('Ajouter') }));
   const composer = h('div', { class: 'composer', 'data-composer': '' }, pending, input,
-    h('div', { class: 'composer-bar' }, plus, notesBtn, webBtn, effortBox, h('span', { class: 'composer-space' }), send, stop), fileIn);
+    h('div', { class: 'composer-bar' }, plus, notesBtn, webBtn, effortBox, h('span', { class: 'composer-space' }), meter, send, stop), fileIn);
   // glisser-déposer des fichiers sur la barre de saisie
   composer.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); composer.classList.add('drop'); } });
   composer.addEventListener('dragleave', () => composer.classList.remove('drop'));
@@ -453,19 +476,30 @@ function buildPage(ctx) {
     if (v === 'down' && comment == null) askComment(m, i, el);
     else if (v) toast(v === 'up' ? T('Merci, c\'est noté 👍') : T('Merci, c\'est noté'));
   }
+  // 👎 : on demande ce qui n'allait pas, en quelques touches (raisons à cocher) et un mot facultatif
+  const REASONS = () => [['faux', T('C\'est faux')], ['vieux', T('Pas à jour')], ['hors', T('Hors sujet')], ['incomplet', T('Incomplet')], ['long', T('Trop long')], ['sources', T('Mauvaises sources')]];
   function askComment(m, i, el) {
     el.querySelector('.answer-feedback')?.remove();
-    const ta = h('textarea', { class: 'input answer-feedback-in', rows: 2, maxlength: 1000, placeholder: T('Qu\'est-ce qui n\'allait pas ? (facultatif)'), 'aria-label': T('Commentaire sur la réponse') });
+    const picked = new Set();
+    const ta = h('textarea', { class: 'input answer-feedback-in', rows: 2, maxlength: 1000, placeholder: T('Un mot de plus ? (facultatif)'), 'aria-label': T('Commentaire sur la réponse') });
     ta.value = m.comment || '';
-    const box = h('div', { class: 'answer-feedback', 'data-answer-feedback': '' }, ta, h('div', { class: 'chat-edit-actions' },
-      h('button', { class: 'btn ghost small', type: 'button', onclick: () => { box.remove(); toast(T('Merci, c\'est noté')); } }, T('Passer')),
-      h('button', { class: 'btn primary small', type: 'button', 'data-feedback-send': '', onclick: () => { box.remove(); rate(m, i, el, 'down', ta.value.trim()); } }, T('Envoyer'))));
+    const reasons = h('div', { class: 'fb-reasons', role: 'group', 'aria-label': T('Qu\'est-ce qui n\'allait pas ?') }, ...REASONS().map(([id, label], k) => {
+      const b = h('button', { type: 'button', class: 'fb-reason', 'aria-pressed': 'false', 'data-feedback-reason': id, style: { animationDelay: `${k * 35}ms` } }, h('i', { class: 'qn-cb' }), h('span', { text: label }));
+      b.addEventListener('click', () => { if (picked.has(label)) picked.delete(label); else picked.add(label); b.classList.toggle('on', picked.has(label)); b.setAttribute('aria-pressed', String(picked.has(label))); });
+      return b;
+    }));
+    const text = () => [picked.size ? `[${[...picked].join(', ')}]` : '', ta.value.trim()].filter(Boolean).join(' ');
+    const sendIt = () => { box.classList.add('leaving'); setTimeout(() => box.remove(), calm() ? 0 : 180); rate(m, i, el, 'down', text()); };
+    const box = h('div', { class: 'answer-feedback', 'data-answer-feedback': '' },
+      h('b', { class: 'fb-q', text: T('Qu\'est-ce qui n\'allait pas ?') }), reasons, ta, h('div', { class: 'chat-edit-actions' },
+        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { box.remove(); toast(T('Merci, c\'est noté')); } }, T('Passer')),
+        h('button', { class: 'btn primary small', type: 'button', 'data-feedback-send': '', onclick: sendIt }, T('Envoyer'))));
     ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); box.remove(); rate(m, i, el, 'down', ta.value.trim()); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendIt(); }
       else if (e.key === 'Escape') { e.preventDefault(); box.remove(); }
     });
     el.querySelector('[data-answer-bar]')?.after(box);
-    ta.focus();
+    ta.focus({ preventScroll: true });
   }
   // relancer : la dernière réponse est refaite à partir du même message
   function regenerate(i) {
@@ -572,10 +606,12 @@ function buildPage(ctx) {
         h('h2', { text: T('Pose ta question') }),
         h('p', { class: 'muted', text: T('Je réponds à partir de tes notes. Ajoute un dossier ou une note au-dessus pour que je lise seulement ça.') }),
         h('div', { class: 'ai-suggest' }, ...SUGGEST.map((s) => h('button', { class: 'chip', type: 'button', onclick: () => { input.value = s; ask(); } }, s)))));
+      meterUpdate();
       return;
     }
     cur.messages.forEach((m, i) => msgsEl.append(bubble(m, i)));
     msgsEl.scrollTop = msgsEl.scrollHeight;
+    meterUpdate();
   }
 
   // modifier un message déjà envoyé : la suite de la discussion est refaite à partir de lui
@@ -675,15 +711,25 @@ function buildPage(ctx) {
             const run = webCard();
             if (o.queries?.length && !o.results) run.start(o.queries);
             else run.results(o);
-            const s = st.web(o); if (s) think.step(s, { id: 'web' });
+            // une recherche qui démarre est un appel d'outil (point bleu) ; ses résultats, une étape normale
+            const s = st.web(o); if (s) think.step(s, { id: 'web', ...(o.queries?.length && !o.results ? { tool: 'web_search' } : {}) });
             // pendant l'écriture, les [1], [2]… deviennent déjà des liens
             if (o.results?.length) answer.web = o.results.map(({ title, url, n }) => ({ title, url, n }));
           },
           think: (t) => think.thought(t),
-          delta: (t) => { if (!wrote) { wrote = true; think.step(st.write(), { id: 'write' }); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
-          read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o), { chips: st.chips(o.paths || o.notes || []) }); },
-          // l'IA relance elle-même une recherche : on efface sa ligne « @search … »
-          search: () => { answer.content = ''; wrote = false; },
+          // « Écrit la réponse » seulement pour du vrai texte (pas une ligne « @search … » ou « @read … »)
+          delta: (t) => { answer.content += t; if (!wrote && /\S/.test(answer.content) && !/^\s*@/.test(answer.content)) { wrote = true; think.step(st.write(), { id: 'write' }); } if (!raf) raf = requestAnimationFrame(paint); },
+          read: (o) => { if (wrote) think.retract('write'); answer.content = ''; wrote = false; think.step(st.read(o), { tool: 'read_file', chips: st.chips(o.paths || o.notes || []) }); },
+          // l'IA relance elle-même une recherche : on efface sa ligne « @search … » ; ce qu'elle a écrit
+          // avant d'appeler un outil rejoint sa réflexion
+          search: (o) => {
+            if (wrote) think.retract('write');
+            const said = o?.said || (/^\s*@/.test(answer.content) ? '' : answer.content.trim());
+            answer.content = ''; wrote = false;
+            if (said) think.thought(said);
+            if (raf) { cancelAnimationFrame(raf); raf = 0; }
+            paint();
+          },
         },
       });
       if (!answer.content.trim()) answer.content = T('(pas de réponse)');
@@ -702,7 +748,7 @@ function buildPage(ctx) {
     }
   }
   const grow = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 200)}px`; };
-  input.addEventListener('input', grow);
+  input.addEventListener('input', () => { grow(); meterUpdate(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } });
   send.addEventListener('click', ask);
   search.addEventListener('input', () => { filter = search.value; drawList(); });

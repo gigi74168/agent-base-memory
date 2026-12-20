@@ -901,17 +901,17 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 @keyframes aiShimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 .ai-think-steps { list-style: none; margin: 8px 0 2px 14px; padding: 0 0 0 14px; border-left: 1px dashed var(--border); display: grid; gap: 6px; }
 .ai-think.collapsed .ai-think-steps { display: none; }
-.ai-think-steps li { display: flex; align-items: center; gap: 8px; animation: aiStepIn .3s var(--ease) both; }
+.ai-think-steps > li { display: flex; align-items: center; gap: 8px; animation: aiStepIn .3s var(--ease) both; }
 .ai-step-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-left: -18px; background: var(--surface); box-shadow: 0 0 0 1.5px var(--text-3); }
-.ai-think-steps li.now { color: var(--text); }
-.ai-think-steps li.now .ai-step-dot { box-shadow: 0 0 0 1.5px var(--ai-c); background: var(--ai-c); animation: aiPulse 1s var(--ease) infinite; }
-.ai-think-steps li.ok .ai-step-dot { background: var(--ok); box-shadow: 0 0 0 1.5px var(--ok); }
-.ai-think-steps li.stop .ai-step-dot { background: var(--warn); box-shadow: 0 0 0 1.5px var(--warn); }
+.ai-think-steps > li.now { color: var(--text); }
+.ai-think-steps > li.now .ai-step-dot { box-shadow: 0 0 0 1.5px var(--ai-c); background: var(--ai-c); animation: aiPulse 1s var(--ease) infinite; }
+.ai-think-steps > li.ok .ai-step-dot { background: var(--ok); box-shadow: 0 0 0 1.5px var(--ok); }
+.ai-think-steps > li.stop .ai-step-dot { background: var(--warn); box-shadow: 0 0 0 1.5px var(--warn); }
 @keyframes aiStepIn { from { opacity: 0; transform: translateY(-3px); } }
 @keyframes aiPulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ai-c) 25%, transparent); } }
 .chat-text[hidden], .ai-text[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .ai-dots i, .ai-think-label.shimmer, .ai-think-steps li, .ai-think-steps li.now .ai-step-dot { animation: none; }
+  .ai-dots i, .ai-think-label.shimmer, .ai-think-steps > li, .ai-think-steps > li.now .ai-step-dot { animation: none; }
   .ai-dots i { opacity: .7; }
   .ai-think-label.shimmer, .ai-ed-status.shimmer { color: var(--text-2); background: none; }
 }
@@ -1102,13 +1102,13 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 @keyframes aiInf { to { stroke-dashoffset: -100; } }
 .ai-think.finished .ai-loader { display: none; }
 /* ---------- liste des tâches (fait + prévu) ---------- */
-.ai-tasks li { align-items: flex-start; }
+.ai-tasks > li { align-items: flex-start; }
 .ai-tasks .ai-step-dot { margin-top: 6px; }
 .ai-step-body { display: grid; gap: 4px; min-width: 0; }
 .ai-step-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .ai-step-plan { color: var(--text-3); font-size: 11.5px; padding: 0 6px; border: 1px dashed var(--border); border-radius: 999px; }
-.ai-tasks li.todo { color: var(--text-3); }
-.ai-tasks li.todo .ai-step-dot { background: transparent; box-shadow: 0 0 0 1.5px var(--border); }
+.ai-tasks > li.todo { color: var(--text-3); }
+.ai-tasks > li.todo .ai-step-dot { background: transparent; box-shadow: 0 0 0 1.5px var(--border); }
 .ai-step-detail { display: grid; gap: 4px; }
 .ai-step-sub { margin: 0; padding: 0; list-style: none; color: var(--text-3); font-size: 12.5px; }
 .ai-task-chips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -1366,8 +1366,8 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent); 
 @keyframes av-wink { 0%, 100% { transform: scaleY(1); } 40%, 60% { transform: scaleY(.1); } }
 @keyframes av-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 :is(button, a):hover > .avatar .av-wink, .avatar:hover .av-wink { animation: av-wink .5s ease-in-out; }
-.avatar.pop { animation: av-pop .4s var(--ease-spring) both; }
-@media (prefers-reduced-motion: reduce) { .avatar *, .avatar.pop { animation: none !important; } }
+.avatar.av-in { animation: av-pop .4s var(--ease-spring) both; }
+@media (prefers-reduced-motion: reduce) { .avatar *, .avatar.av-in { animation: none !important; } }
 .ribbon-avatar { padding: 0; }
 .ribbon-avatar .avatar { transition: transform var(--dur) var(--ease-spring); }
 .ribbon-avatar:hover .avatar { transform: scale(1.08); }

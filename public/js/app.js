@@ -20,6 +20,8 @@ import { keepViewport } from './viewport.js';
 import { loader, loaderNames } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
 import { profileSection } from './profile-ui.js';
+import { installTooltips, installSparks, holdToConfirm, archiveButton, bookmarkButton, liveKbd, npsStrip, passwordStrength, areaChart, calm } from './fx.js';
+import { appearanceSection } from './look.js';
 
 // ---------- petits outils ----------
 import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
@@ -43,6 +45,11 @@ export const THEMES = [
   { id: 'github', name: 'GitHub', c: ['#010409', '#0d1117', '#2f81f7', '#e6edf3'] },
   { id: 'galet', name: 'Galet', c: ['#161816', '#1b1d1b', '#a3c498', '#e7e9e3'] },
 ];
+// v0.17.5 : le changement de thème se fait en fondu (View Transitions) quand le navigateur sait
+function setThemeSmooth(id) {
+  if (document.startViewTransition && !calm() && document.documentElement.dataset.theme !== id) document.startViewTransition(() => setTheme(id));
+  else setTheme(id);
+}
 function setTheme(id) {
   document.documentElement.dataset.theme = id;
   try { localStorage.setItem('abm-theme', id); } catch { /* rien */ }
@@ -126,6 +133,8 @@ async function boot() {
   // page de rendu pour les captures d'écran des agents : seulement le contenu
   if (location.pathname === '/render') return (await import('./render.js')).renderPage();
   setTheme(document.documentElement.dataset.theme || 'studio');
+  installTooltips();
+  installSparks();
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
   if (!st) return renderFatal();
@@ -137,7 +146,7 @@ async function boot() {
   await startApp();
 }
 function onboardingCtx(extra) {
-  return { THEMES, setTheme, themeGrid, startApp, startTour: () => startTour({ force: true, me: state.me }), ...extra };
+  return { THEMES, setTheme, themeGrid, startApp, startTour: () => startTour({ force: true, me: state.me, go, newNote: () => newNoteModal() }), ...extra };
 }
 function renderFatal() {
   $('#root').replaceChildren(h('div', { class: 'auth-screen' }, h('div', { class: 'auth-card' },
@@ -390,7 +399,7 @@ function cycleTheme() {
   const cur = document.documentElement.dataset.theme;
   const i = THEMES.findIndex((t) => t.id === cur);
   const next = THEMES[(i + 1) % THEMES.length];
-  setTheme(next.id);
+  setThemeSmooth(next.id);
   toast(T('Thème {name}', { name: next.name }));
 }
 // glisser depuis le bord gauche (mobile) pour ouvrir les fichiers
@@ -606,6 +615,14 @@ function setView(...nodes) {
   els.main.replaceChildren(...nodes);
 }
 
+// notes épinglées (sur cet appareil) : en haut de l'accueil
+const pins = () => { try { const v = JSON.parse(localStorage.getItem('abm-pins') || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+function setPin(path, on) {
+  const list = pins().filter((p) => p !== path);
+  if (on) list.unshift(path);
+  try { localStorage.setItem('abm-pins', JSON.stringify(list.slice(0, 24))); } catch { /* stockage plein */ }
+}
+
 function showHome() {
   state.route = 'home'; setNav('home'); document.title = 'Agent Base Memory';
   renderRightPanel();
@@ -619,6 +636,7 @@ function showHome() {
       h('div', { class: 'stat' }, h('b', { text: state.tags.length }), h('span', { text: T('tags') }))),
     h('div', { class: 'search-box', style: { marginBottom: '22px' } }, ico('search'),
       h('input', { class: 'input', placeholder: T('Rechercher dans les notes…'), type: 'search', onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) go(`/search?q=${encodeURIComponent(e.target.value.trim())}`); } })),
+    ...pinnedBlock(),
     recent.length ? h('h3', { text: T('Modifiées récemment') }) : h('div', { class: 'empty' }, T('Commence par créer une note, ou demande à un agent d\'en écrire une.')),
     h('div', { class: 'grid-cards' }, recent.map((n) => h('button', { class: 'result', type: 'button', 'data-ctx-path': n.path, onclick: () => openPath(n.path) },
       h('b', {}, ico(KINDS[n.isFile ? n.kind : (isSlides(n.path) ? 'slides' : 'note')]?.icon || 'paper', 'ic-s'), ` ${n.title}`), h('div', { class: 'path', text: `${n.folder || T('racine')} · ${fmtDate(n.mtime)}` })))),
@@ -634,6 +652,14 @@ function showHome() {
 }
 
 // ---------- note ----------
+function pinnedBlock() {
+  const known = new Map([...state.notes.map((n) => [n.path, { ...n }]), ...state.files.map((f) => [f.path, { ...f, title: f.name, isFile: true }])]);
+  const list = pins().map((p) => known.get(p)).filter(Boolean);
+  if (!list.length) return [];
+  return [h('h3', { text: T('Épinglées') }), h('div', { class: 'grid-cards pinned', 'data-pinned': '' }, list.map((n) => h('button', { class: 'result', type: 'button', 'data-ctx-path': n.path, onclick: () => openPath(n.path) },
+    h('b', {}, ico('bookmark', 'ic-s'), ` ${n.title}`), h('div', { class: 'path', text: n.folder || T('racine') }))))];
+}
+
 async function openNote(path) {
   state.route = 'note'; setNav('');
   const p = state.resolve(stripMd(path), '') || path;
@@ -667,7 +693,9 @@ function renderNoteShell() {
   const modeBtn = iconBtn(c.mode === 'edit' ? 'eye' : 'pen', c.mode === 'edit' ? T('Lecture (Ctrl+E)') : T('Modifier (Ctrl+E)'), () => toggleMode(), { id: 'mode-btn' });
   const more = iconBtn('dots-horizontal', T('Plus d\'actions'), (e) => noteMenu(e.currentTarget));
   const linksBtn = iconBtn('link', T('Liens et rétroliens'), () => toggleRight());
-  setView(topbar(crumbs, saveState, modeBtn, linksBtn, more), h('div', { class: 'view', id: 'note-view' }));
+  const pinBtn = bookmarkButton({ saved: pins().includes(c.path), onchange: (on) => setPin(c.path, on) });
+  pinBtn.classList.add('note-pin');
+  setView(topbar(crumbs, saveState, pinBtn, modeBtn, linksBtn, more), h('div', { class: 'view', id: 'note-view' }));
   renderNoteBody();
 }
 
@@ -2179,22 +2207,21 @@ async function showTrash() {
               setTimeout(draw, 260);
             } catch (err) { e.currentTarget.disabled = false; toast(T(err.message), { err: true }); }
           } }, ico('archive', 'ic-s'), h('span', { text: T('Restaurer') })),
-          iconBtn('cross', T('Supprimer pour de bon'), () => modal(T('Supprimer pour de bon ?'), (close) => [
-            h('p', { text: T('« {name} » sera effacé définitivement. Impossible de revenir en arrière.', { name }) }),
-            h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-              h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
-                try { await trashApi.remove(it.id); close(); row.classList.add('leaving'); setTimeout(draw, 260); toast(T('Supprimé pour de bon')); } catch (err) { toast(T(err.message), { err: true }); }
-              } }, ico('trash'), T('Supprimer'))),
-          ]), { class: 'icon-btn trash-del' })));
+          // v0.17.5 : effacer pour de bon = la boîte d'archive, avec 5 s pour se raviser
+          archiveButton({ label: T('Effacer'), pending: T('Effacé'), undo: T('Annuler'), tone: '#dc2626',
+            onArchive: () => row.classList.add('pending-del'), onUndo: () => row.classList.remove('pending-del'),
+            commit: async () => {
+              try { await trashApi.remove(it.id); row.classList.add('leaving'); setTimeout(draw, 260); toast(T('Supprimé pour de bon')); } catch (err) { row.classList.remove('pending-del'); toast(T(err.message), { err: true }); }
+            } })));
       return row;
     }));
   };
   const emptyTrashModal = () => modal(T('Vider la corbeille ?'), (close) => [
     h('p', { text: T('Tout ce qui est dans la corbeille sera effacé définitivement.') }),
     h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-      h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => {
-        try { const r = await trashApi.empty(); close(); toast(T('Corbeille vidée : {n} élément(s)', { n: r.removed })); draw(); } catch (err) { toast(T(err.message), { err: true }); }
-      } }, ico('trash'), T('Vider'))),
+      holdToConfirm({ label: T('Maintenir pour vider'), done: T('Vidée'), cls: 'btn primary', run: async () => {
+        try { const r = await trashApi.empty(); setTimeout(close, 450); toast(T('Corbeille vidée : {n} élément(s)', { n: r.removed })); draw(); } catch (err) { toast(T(err.message), { err: true }); throw err; }
+      } })),
   ]);
   state.onIndex = () => { if (state.route === 'trash') draw(); };
   await draw();
@@ -2212,6 +2239,9 @@ function statsSection() {
   const aiCard = aiStatsCard();
   const latCard = latencyCard();
   const agentsBox = h('div', { class: 'stats-agents' }, h('p', { class: 'empty', text: T('Chargement…') }));
+  // v0.17.5 : courbe d'activité (agents et appli, jour par jour) qui se dessine
+  const activity = h('div', { class: 'stats-activity', 'data-stats-activity': '' });
+  let actSig = '';
   const periods = [7, 30, 90].map((d) => h('button', { type: 'button', role: 'radio', class: 'lang-chip', 'data-days': String(d), onclick: () => { days = d; LS.set('abm-stats-days', d); sync(); load(); } }, T('{n} jours', { n: d })));
   const sync = () => periods.forEach((b) => { const on = Number(b.dataset.days) === days; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
   sync();
@@ -2235,6 +2265,18 @@ function statsSection() {
     const totalAgents = agents.reduce((n, a) => n + a.total, 0);
     cols.replaceChildren(...[[totalAgents, T('requêtes des agents')], [agents.length, T('agents actifs')], [errors, T('erreurs')]].map(([n, l]) => h('div', {}, h('b', { class: 'count', text: fmtN(n) }), h('small', { text: l }))));
     const labels = st.days.map((d) => shortDay(d.day));
+    const agentDays = st.days.map((_, i) => agents.reduce((n, a) => n + (a.perDay[i] || 0), 0));
+    const webDays = st.days.map((_, i) => web?.perDay[i] || 0);
+    const sigA = JSON.stringify([agentDays, webDays]);
+    if (sigA !== actSig) {
+      actSig = sigA;
+      const half = Math.floor(st.days.length / 2);
+      const sum = (a, from, to) => a.slice(from, to).reduce((x, y) => x + y, 0);
+      const before = sum(agentDays, 0, half) + sum(webDays, 0, half);
+      const after = sum(agentDays, half) + sum(webDays, half);
+      activity.replaceChildren(areaChart({ title: T('Activité sur {n} jours', { n: days }), total: fmtN(st.total), delta: before ? Math.round(((after - before) / before) * 100) : null, labels,
+        series: [{ label: T('Agents'), color: '#8b5cf6', values: agentDays }, { label: T('Toi (appli)'), color: '#3b82f6', values: webDays }] }));
+    }
     // le diagramme ne se redessine que si les flux ont changé (pas d'animation toutes les 15 s)
     const sig = JSON.stringify(st.flows || []);
     if (sig !== flows.sig) { flows = st.flows || []; flows.sig = sig; sankey.draw(); }
@@ -2262,7 +2304,7 @@ function statsSection() {
   const timer = setInterval(() => { if (!document.contains(agentsBox)) return clearInterval(timer); if (!document.hidden) load(); }, 15000);
   return [
     h('div', { class: 'field' }, h('label', { text: T('Période') }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': T('Période') }, periods)),
-    cols, latCard.el, aiCard.el, sankey.el, tokens.el,
+    cols, activity, latCard.el, aiCard.el, sankey.el, tokens.el,
     h('h2', { text: T('Par agent') }),
     note(T('Chaque agent est reconnu par le nom de son jeton API ou de sa connexion MCP. Le contenu des requêtes n\'est jamais gardé.')),
     agentsBox, reset];
@@ -2287,7 +2329,7 @@ function thinkIconPicker() {
 function themeGrid() {
   const themes = h('div', { class: 'themes' }, THEMES.map((t) => {
     const card = h('button', { class: `theme-card${document.documentElement.dataset.theme === t.id ? ' on' : ''}`, type: 'button', 'data-theme-id': t.id, 'aria-pressed': String(document.documentElement.dataset.theme === t.id), onclick: () => {
-      setTheme(t.id); themes.querySelectorAll('.theme-card').forEach((x) => { x.classList.toggle('on', x === card); x.setAttribute('aria-pressed', String(x === card)); });
+      setThemeSmooth(t.id); themes.querySelectorAll('.theme-card').forEach((x) => { x.classList.toggle('on', x === card); x.setAttribute('aria-pressed', String(x === card)); });
     } },
     h('div', { class: 'preview' }, h('i', { style: { background: t.c[0] } }), h('div', { class: 'pv-main', style: { background: t.c[1] } },
       h('b', { style: { background: t.c[3], width: '70%', opacity: '.85' } }), h('b', { style: { background: t.c[3], width: '45%', opacity: '.4' } }), h('b', { style: { background: t.c[2], width: '30%' } }))),
@@ -2306,8 +2348,8 @@ const SETTINGS_GROUPS = [
   ['aide', () => T('Aide')],
 ];
 const SETTINGS = [
-  { id: 'apparence', group: 'moi', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème et langue'), keys: () => 'thème couleur sombre clair langue icône' },
-  { id: 'profil', group: 'moi', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar : une tête animée ou ta photo'), keys: () => 'avatar photo tête' },
+  { id: 'apparence', group: 'moi', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème, couleurs, texte, animations et langue'), keys: () => 'thème couleur accent sombre clair langue icône police taille densité arrondi animations info-bulles étincelles' },
+  { id: 'profil', group: 'moi', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar, ton nom et ce que l\'IA doit savoir de toi'), keys: () => 'avatar photo tête nom bio pronoms métier ville site ia' },
   { id: 'editeur', group: 'moi', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes'), keys: () => 'markdown visuel lecture modification aperçu' },
   { id: 'securite', group: 'moi', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés'), keys: () => 'mot de passe appareils déconnecter code' },
   { id: 'plus', group: 'ia', icon: 'sparkles', title: () => T('IA et chatbot'), desc: () => T('Fournisseur d\'IA, chatbot et prédiction de code'), keys: () => 'ollama openai openrouter elephantpool opencode modèle clé recherche web tavily prédiction chatbot' },
@@ -2321,8 +2363,8 @@ const SETTINGS = [
   { id: 'apropos', group: 'aide', icon: 'info', title: () => T('À propos'), desc: () => T('Version, mises à jour et aide'), keys: () => 'version mise à jour visite guidée' },
 ];
 async function showSettings(sub = '') {
+  const was = state.route === 'settings';
   state.route = 'settings'; setNav('settings');
-  renderRightPanel();
   const LIST = SETTINGS.filter((x) => (!x.owner || isOwner()) && (!x.multi || state.me?.multi));
   const found = LIST.find((x) => x.id === sub);
   if (sub && !found) return go('/settings', { replace: true });
@@ -2330,6 +2372,10 @@ async function showSettings(sub = '') {
   const listOnly = !found && isMobile();
   const sec = found || LIST[0];
   document.title = `${listOnly ? T('Réglages') : sec.title()} · ${T('Mémoire')}`;
+  // v0.17.5 : on reste dans les réglages : seule la rubrique change (le menu ne se recharge pas)
+  const layout = was && !listOnly ? els.main.querySelector('.settings-layout:not(.list-only)') : null;
+  if (layout) return swapSettings(layout, sec);
+  renderRightPanel();
   const link = (x) => h('a', {
     href: `/settings/${x.id}`, class: `settings-link${!listOnly && x.id === sec.id ? ' on' : ''}`, 'data-section': x.id,
     'aria-current': !listOnly && x.id === sec.id ? 'page' : null,
@@ -2373,6 +2419,41 @@ async function showSettings(sub = '') {
     h('p', { class: 'settings-desc', text: sec.desc() }),
     ...settingsSection(sec.id));
   setView(topbar(back, crumbs), h('div', { class: 'view' }, h('div', { class: `settings-layout${listOnly ? ' list-only' : ''}` }, nav, body)));
+  if (body) body.classList.add('sec-in');
+  if (!listOnly) requestAnimationFrame(() => settingsPill(nav, false));
+}
+// La pastille du menu glisse jusqu'à la rubrique choisie.
+function settingsPill(nav, anim = true) {
+  const on = nav.querySelector('.settings-link.on');
+  let pill = nav.querySelector('.settings-pill');
+  if (!on) { pill?.remove(); nav.classList.remove('has-pill'); return; }
+  if (!pill) { pill = h('span', { class: 'settings-pill', 'aria-hidden': 'true' }); nav.prepend(pill); anim = false; }
+  nav.classList.add('has-pill');
+  const nr = nav.getBoundingClientRect(); const r = on.getBoundingClientRect();
+  if (!anim) pill.style.transition = 'none';
+  pill.style.left = `${r.left - nr.left}px`; pill.style.right = 'auto'; pill.style.width = `${r.width}px`;
+  pill.style.height = `${r.height}px`;
+  pill.style.transform = `translateY(${r.top - nr.top + nav.scrollTop}px)`;
+  if (!anim) { void pill.offsetWidth; pill.style.transition = ''; }
+}
+function swapSettings(layout, sec) {
+  const nav = layout.querySelector('.settings-nav');
+  nav.querySelectorAll('.settings-link').forEach((a) => {
+    const on = a.dataset.section === sec.id;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  settingsPill(nav, true);
+  const crumbB = els.main.querySelector('.topbar .crumbs > b');
+  if (crumbB) crumbB.textContent = sec.title();
+  const old = layout.querySelector('section.settings');
+  const body = h('section', { class: 'doc settings sec-in', 'data-settings': sec.id, 'aria-labelledby': 'settings-title' },
+    h('h1', { id: 'settings-title', text: sec.title() }),
+    h('p', { class: 'settings-desc', text: sec.desc() }),
+    ...settingsSection(sec.id));
+  if (old) old.replaceWith(body); else layout.append(body);
+  const view = layout.closest('.view');
+  if (view) view.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
 }
 function settingsSection(id) {
   const origin = location.origin;
@@ -2386,7 +2467,7 @@ function settingsSection(id) {
     return h('div', { class: 'field' }, h('label', { text: label }), h('div', { class: 'lang-picker', role: 'radiogroup', 'aria-label': label }, chips));
   };
   if (id === 'profil') return profileSection({ me: state.me, onSaved: (avatar) => { state.me.avatar = avatar; refreshMyAvatar(); } });
-  if (id === 'apparence') return [h('h2', { text: T('Thème') }), themeGrid(), h('h2', { text: T('Icône de réflexion de l\'IA') }), thinkIconPicker(), h('h2', { text: T('Langue') }), langPicker()];
+  if (id === 'apparence') return appearanceSection({ themeGrid, thinkIconPicker, langPicker, setTheme: setThemeSmooth });
   if (id === 'editeur') return [
     choice(T('Quand j\'ouvre une note'), 'abm-mode', 'read', [{ value: 'read', label: T('Lecture') }, { value: 'edit', label: T('Modification') }]),
     choice(T('Éditeur de notes'), 'abm-editor', 'visual', [{ value: 'visual', label: T('Visuel (titres, tableaux…)') }, { value: 'markdown', label: T('Markdown brut') }]),
@@ -2448,7 +2529,7 @@ function settingsSection(id) {
         iconBtn('trash', T('Révoquer {name}', { name: t.name }), () => modal(T('Révoquer ce jeton ?'), (close) => [
           h('p', { text: T('L\'agent « {name} » n\'aura plus accès.', { name: t.name }) }),
           h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, T('Annuler')),
-            h('button', { class: 'btn primary', style: { background: 'var(--danger)' }, onclick: async () => { await api('DELETE', `/api/v1/tokens/${encodeURIComponent(t.id)}`); close(); loadTokens(); toast(T('Jeton révoqué')); } }, T('Révoquer'))),
+            holdToConfirm({ label: T('Révoquer'), done: T('Révoqué'), cls: 'btn primary', run: async () => { await api('DELETE', `/api/v1/tokens/${encodeURIComponent(t.id)}`); setTimeout(close, 450); loadTokens(); toast(T('Jeton révoqué')); } })),
         ])))) : [h('div', { class: 'empty', text: T('Aucun jeton. Crée-en un par agent (Claude, ChatGPT, Open WebUI…).') })]));
     };
     const showSecret = (t) => {
@@ -2498,7 +2579,7 @@ function settingsSection(id) {
     const pwErr = errBox();
     const pwForm = h('form', { style: { maxWidth: '420px' } }, pwErr,
       h('div', { class: 'field' }, h('label', { for: 'pw-cur', text: T('Mot de passe actuel') }), passwordField(pw.cur)),
-      h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), passwordField(pw.nw)),
+      h('div', { class: 'field' }, h('label', { for: 'pw-new', text: T('Nouveau mot de passe') }), passwordField(pw.nw), passwordStrength(pw.nw, { min: 10 })),
       h('div', { class: 'field' }, h('label', { for: 'pw-code', text: T('Code à 6 chiffres') }), pwCode),
       h('button', { class: 'btn', type: 'submit' }, ico('password'), T('Changer le mot de passe')));
     pwForm.addEventListener('submit', async (e) => {
@@ -2510,13 +2591,25 @@ function settingsSection(id) {
       note(T('« Déconnecter tous les appareils » ferme aussi la session de cet appareil.')),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: logout }, ico('logout'), T('Se déconnecter')),
-        h('button', { class: 'btn danger', onclick: async () => { await api('POST', '/api/auth/logout-all'); location.href = '/'; } }, T('Déconnecter tous les appareils')))];
+        holdToConfirm({ label: T('Déconnecter tous les appareils'), done: T('Déconnecté'), icon: 'logout', cls: 'btn danger', run: async () => { await api('POST', '/api/auth/logout-all'); setTimeout(() => { location.href = '/'; }, 500); } }))];
   }
   return [
     h('h2', { text: T('Version') }), versionBox(),
+    h('h2', { text: T('Ton avis') }),
+    note(T('Une note de 0 à 10 et un mot : le propriétaire du serveur les voit dans Réglages › Stats.')),
+    npsStrip({ send: (b) => api('POST', '/api/v1/feedback', { body: b }) }),
+    h('h2', { text: T('Raccourcis clavier') }),
+    note(T('Les touches s\'enfoncent quand tu tapes le raccourci. Clique sur une ligne pour le lancer.')),
+    h('div', { class: 'shortcuts', 'data-shortcuts': '' },
+      liveKbd({ keys: ['mod', 'k'], label: T('Rechercher'), run: () => palette() }),
+      liveKbd({ keys: ['mod', 'n'], label: T('Nouvelle note'), run: () => newNoteModal() }),
+      liveKbd({ keys: ['mod', 'j'], label: T('Assistant IA'), run: () => assistant() }),
+      liveKbd({ keys: ['mod', 'g'], label: T('Vue graphe'), run: () => go('/graph') }),
+      liveKbd({ keys: ['mod', 'b'], label: T('Afficher/masquer les fichiers'), run: () => toggleLeft() }),
+      liveKbd({ keys: ['mod', 'shift', 'e'], label: T('Explorateur de fichiers'), run: () => go('/browse') })),
     h('h2', { text: T('Aide') }),
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
-      h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true, me: state.me }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
+      h('button', { class: 'btn', onclick: () => { go('/'); setTimeout(() => startTour({ force: true, me: state.me, go, newNote: () => newNoteModal() }), 300); } }, ico('compass'), T('Revoir la visite guidée')),
       h('a', { class: 'btn', href: 'https://github.com/gigi74168/agent-base-memory#readme', target: '_blank', rel: 'noopener' }, ico('books'), T('Documentation'))),
     h('h2', { text: T('À propos') }),
     note(T('Agent Base Memory. Icônes Papicons (MIT), police SN Pro (OFL). Tes notes sont de simples fichiers .md dans ton dossier de données.')),

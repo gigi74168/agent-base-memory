@@ -5,6 +5,7 @@ import { T, LANG, LANGS, setLang } from './i18n.js';
 import { api } from './api.js';
 import { $, h, ico, toast, passwordField } from './ui.js';
 import { otpField } from './otp.js';
+import { passwordStrength } from './fx.js';
 
 const KEY = 'abm-onboarding';
 const load = () => { try { return JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch { return {}; } };
@@ -143,6 +144,8 @@ export function renderOnboarding(ctx) {
           feat('books', T('Notes en Markdown'), T('De simples fichiers .md dans ton dossier, reliés par des [[liens]].')),
           feat('compass', T('Graphe'), T('La carte de tes idées et de leurs liens.')),
           feat('sparkles', T('Agents IA'), T('Claude, ChatGPT… lisent et écrivent par MCP ou API, chacun avec son jeton.')),
+          feat('lightbulb', T('Assistant qui réfléchit'), T('Tu vois sa réflexion, et il enchaîne seul plusieurs recherches web.')),
+          feat('palette', T('À ton goût'), T('Thèmes, couleur, taille du texte, animations : tout se règle.')),
           feat('pen', T('Éditeurs intégrés'), T('Documents, tableurs, présentations et code, sans quitter l\'appli.')),
           feat('lock', T('Sécurisée'), T('Mot de passe + code à 6 chiffres, et tout reste sur ton serveur.')),
           feat('cloud', T('Partout'), T('Ordinateur, iPhone, Android, et depuis Internet avec Cloudflare.'))),
@@ -178,7 +181,7 @@ export function renderOnboarding(ctx) {
       h('div', {}, err,
         h('div', { class: 'field' }, h('label', { for: 'setup-token', text: T('Code d\'installation') }), tokenIn),
         h('div', { class: 'field' }, h('label', { for: 'username', text: T('Identifiant') }), userIn),
-        h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe (10 caractères min.)') }), passwordField(passIn)),
+        h('div', { class: 'field' }, h('label', { for: 'password', text: T('Mot de passe (10 caractères min.)') }), passwordField(passIn), passwordStrength(passIn, { min: 10 })),
         h('div', { class: 'field' }, h('label', { for: 'password2', text: T('Confirme le mot de passe') }), passwordField(pass2))),
       [back('structure'), btn]);
     tokenIn.focus();

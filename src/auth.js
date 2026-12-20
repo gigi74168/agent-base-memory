@@ -85,6 +85,31 @@ export function cleanAvatar(b) {
   return out;
 }
 
+// Réglages › Mon profil (v0.17.5) : ce que la personne dit d'elle. Chaque champ est facultatif ;
+// « forAi » est ajouté aux consignes du chatbot pour qu'il la connaisse.
+export const PROFILE_FIELDS = { displayName: 60, pronouns: 30, job: 80, location: 80, website: 200, bio: 500, forAi: 1000 };
+export function cleanProfile(patch, before = {}) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw badRequest('Profil attendu : un objet { champ: texte }.', 'bad_profile');
+  const out = { ...before };
+  for (const [k, v] of Object.entries(patch)) {
+    if (!(k in PROFILE_FIELDS)) throw badRequest(`Champ de profil inconnu : ${k}`, 'bad_profile');
+    if (v != null && typeof v !== 'string') throw badRequest('Un champ de profil est un texte.', 'bad_profile');
+    // une seule ligne, sauf la bio et le texte pour l'IA ; pas de caractères de contrôle
+    const multi = k === 'bio' || k === 'forAi';
+    let t = String(v ?? '').replace(multi ? /[\u0000-\u0009\u000b-\u001f\u007f]/g : /[\u0000-\u001f\u007f]/g, ' ').trim();
+    if (t.length > PROFILE_FIELDS[k]) throw badRequest(`Texte trop long (${PROFILE_FIELDS[k]} caractères au plus).`, 'profile_too_long');
+    if (k === 'website' && t) {
+      if (!/^https?:\/\//i.test(t)) t = `https://${t}`;
+      let u = null;
+      try { u = new URL(t); } catch { /* invalide */ }
+      if (!u || !/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) throw badRequest('Adresse de site invalide.', 'bad_profile');
+      t = u.href;
+    }
+    if (t) out[k] = t; else delete out[k];
+  }
+  return out;
+}
+
 export class AuthStore {
   constructor(root, { setupToken = null, sessionDays = 30, log = console } = {}) {
     this.file = path.join(root, APP_DIR, 'auth.json');
@@ -391,6 +416,29 @@ export class AuthStore {
     if (!u.avatar) delete u.avatar;
     await this.save();
     return u.avatar || null;
+  }
+
+  // Profil (nom affiché, bio, ce que l'IA doit savoir…), modifiable champ par champ.
+  profileOf(id) { return { ...(this.userRecord(id)?.profile || {}) }; }
+
+  async setProfile(id, patch) {
+    const u = this.userRecord(id);
+    if (!u) throw new HttpError(404, 'not_found', 'Compte introuvable.');
+    const p = cleanProfile(patch, u.profile || {});
+    if (Object.keys(p).length) u.profile = p; else delete u.profile;
+    await this.save();
+    return { ...p };
+  }
+
+  // Ce que le chatbot sait de la personne (ajouté à ses consignes), ou '' si rien.
+  profilePrompt(id) {
+    const p = this.userRecord(id)?.profile;
+    if (!p) return '';
+    const lines = [
+      p.displayName && `Name: ${p.displayName}`, p.pronouns && `Pronouns: ${p.pronouns}`, p.job && `Job: ${p.job}`,
+      p.location && `Location: ${p.location}`, p.bio && `About: ${p.bio}`, p.forAi && `What they want you to know: ${p.forAi}`,
+    ].filter(Boolean);
+    return lines.length ? `About the user (from their profile; use it when it helps, do not repeat it back):\n${lines.join('\n')}` : '';
   }
 
   // L'IA (chatbot, assistant et prédiction de code) : toujours pour le propriétaire,

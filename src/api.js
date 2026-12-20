@@ -7,7 +7,7 @@ import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
 import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose, favicon } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint } from './assistant.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint, WEB_TOOL, READ_TOOL, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { baseKey } from './bases.js';
@@ -283,7 +283,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const effort = effortOf(b.effort);
       const eff = EFFORT[effort];
       const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false });
-      const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : ''].filter(Boolean).join('\n');
+      const about = mode === 'notes' && auth?.profilePrompt ? auth.profilePrompt(req.principal?.user) : '';
+      const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', about].filter(Boolean).join('\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
       const ctrl = new AbortController();
       res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
@@ -356,11 +357,54 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         let repeats = 0;
         let reads = 0;
         const total = { out: 0, genMs: 0, ms: 0, estimated: false };
+        // outils natifs (v0.17.5) : le modèle appelle web_search / read_file lui-même ; s'il ne sait
+        // pas (le fournisseur refuse les outils), on garde les lignes « @search » / « @read »
+        const toolsFor = () => {
+          const list = [];
+          if (webOk && searches < eff.searches && left > 0) list.push(WEB_TOOL);
+          if (reads < eff.reads) list.push(READ_TOOL);
+          return list.length ? list : null;
+        };
         for (let round = 0; ; round++) {
           text = '';
-          out = await codeAI.chat(msgs, { signal: ctrl.signal, retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          const last = round >= eff.reads + eff.searches;
+          out = await codeAI.chat(msgs, { signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
-          if (round >= eff.reads + eff.searches) break;
+          if (out.toolCalls?.length && !last) {
+            // ce que le modèle a écrit avant d'appeler ses outils n'est pas la réponse
+            send({ type: 'search', queries: [], tool: true, said: text.trim().slice(0, 2000) || undefined });
+            const calls = out.toolCalls.slice(0, 4);
+            msgs.push(codeAI.toolTurn(text, calls));
+            for (const call of calls) {
+              let content = '';
+              if (call.name === 'web_search' && webOk) {
+                const want = [...new Set(toolList(call.args, 'queries', 'query', 'q'))].slice(0, Math.max(1, Math.min(eff.lines, left)));
+                const fresh = want.filter((q) => !asked.has(q.toLowerCase()));
+                if (searches >= eff.searches || left <= 0) content = 'Search limit reached for this answer: answer now with what you have.';
+                else if (!want.length) content = 'Give at least one query.';
+                else if (!fresh.length) { content = 'You already did this search: its results are above. Answer now, or search something else.'; if (++repeats >= 2) searches = eff.searches; } else {
+                  searches++; repeats = 0;
+                  for (const q of fresh) asked.add(q.toLowerCase());
+                  left -= fresh.length;
+                  const { found, failed } = await runSearch(fresh);
+                  content = `${webContext(found, fresh.join(' · '), { failed }).trim()}\n\n${left > 0 && searches < eff.searches ? `You may search again (${left} searches left) if facts are still missing; otherwise answer.` : 'No searches left: answer now.'}`;
+                }
+              } else if (call.name === 'read_file') {
+                const want = toolList(call.args, 'paths', 'path').slice(0, 6);
+                if (reads >= eff.reads || !want.length) content = want.length ? 'Read limit reached: answer now.' : 'Give at least one path.';
+                else {
+                  reads++;
+                  const rep = await readReply(req.store, want);
+                  readPaths.push(...rep.read);
+                  send({ type: 'read', paths: want, read: rep.read, tool: true });
+                  content = rep.message;
+                }
+              } else content = `Unknown tool: ${call.name}.`;
+              msgs.push(codeAI.toolResult(call, content));
+            }
+            continue;
+          }
+          if (last) break;
           const ask = webOk && searches < eff.searches && left > 0 ? searchRequest(text, Math.min(eff.lines, left)) : null;
           if (ask) {
             searches++;

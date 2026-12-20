@@ -132,11 +132,41 @@ export async function readReply(store, paths) {
 export const MAX_SEARCH_ROUNDS = 8;
 export const searchTool = (lines = 3, total = 0) => [
   'You have a web search tool, and you can use it as many times as you need' + (total ? ` (up to ${total} searches for this answer)` : '') + '.',
+  'Work like an agent: think, call web_search, read the results, think again, search again if something is missing, then answer.',
+  'When the web_search function is offered to you, call it (queries: short keywords, one subject each).',
   `If you need facts you are not sure about (a person, a recent event, a place, a price, a figure) and the question has no web search block, or its results do not answer, reply ONLY with one line per search: @search keywords (nothing else, at most ${lines} lines, short keywords, one subject per line, names exactly as the user wrote them), and you will get the results.`,
   'After reading results, you may search again with other keywords (@search) if facts are still missing, outdated or contradictory; when you have enough, answer.',
   'Never search the whole question as one sentence. Never repeat a search you already did. Never make up facts about real people.',
 ].join(' ');
 export const SEARCH_TOOL = searchTool(3);
+
+// Les mêmes outils, au format « function calling » (v0.17.5) : le modèle les appelle lui-même,
+// sans écrire de ligne @search / @read (repli sur ces lignes si le fournisseur refuse les outils).
+export const WEB_TOOL = {
+  type: 'function',
+  function: {
+    name: 'web_search',
+    description: 'Search the web. Use it for facts you are not sure about (people, recent events, places, prices, figures). You can call it several times: search, read the results, then search again with other keywords if facts are missing or contradictory.',
+    parameters: { type: 'object', properties: { queries: { type: 'array', items: { type: 'string' }, description: 'Short keyword searches, one subject each (1 to 3).' } }, required: ['queries'] },
+  },
+};
+export const READ_TOOL = {
+  type: 'function',
+  function: {
+    name: 'read_file',
+    description: 'Read files of the user\'s base (notes .md, code, csv…) by path, when a listed file may help.',
+    parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' }, description: 'Paths of the files to read (1 to 6).' } }, required: ['paths'] },
+  },
+};
+// Arguments d'un appel d'outil → liste de textes propres (« queries » ou « query », « paths » ou « path »).
+export function toolList(args, ...keys) {
+  for (const k of keys) {
+    const v = args?.[k];
+    if (Array.isArray(v)) return v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 200));
+    if (typeof v === 'string' && v.trim()) return [v.trim().slice(0, 200)];
+  }
+  return [];
+}
 
 // Effort choisi dans la barre de saisie : « Rapide » répond vite (une recherche au plus),
 // « Poussé » cherche partout (base + web, plusieurs fois) et lit plus de fichiers avant de répondre.
