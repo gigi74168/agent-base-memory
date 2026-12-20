@@ -566,6 +566,8 @@ function buildPage(ctx) {
       panel,
       h('div', { class: 'ai-code-tools' }, saveBtn, bigBtn, codeBtn,
         h('button', { class: 'btn ghost small', type: 'button', title: T('Copier'), 'aria-label': T('Copier'), onclick: () => { navigator.clipboard?.writeText(blk.code); toast(T('Copié')); } }, ico('copy', 'ic-s'), h('span', { class: 'lbl-x', text: T('Copier') }))));
+    // une fois arrivée, la carte ne rejoue plus son entrée (sinon « Réduire » la refaisait apparaître en glissant)
+    card.addEventListener('animationend', () => card.classList.add('settled'), { once: true });
     return card;
   }
   // v0.17.6 : questionnaire envoyé par l'IA quand elle hésite ; les réponses partent comme ton message suivant

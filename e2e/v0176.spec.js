@@ -342,6 +342,8 @@ test('chat : questionnaire de l\'IA (réponses envoyées), mini page en direct (
   step(23);
   await expect(art.locator('pre')).toContainText('<h1 id="t">');
   step(24);
+  // repère : ce qui se trouve sous le centre du bouton « Code » (diagnostic WebKit)
+  console.log(`[mini page ${ti.project.name}] sous Code :`, await art.locator('[data-artifact-code]').evaluate((b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return `${Math.round(r.x)},${Math.round(r.y)} ${innerWidth}x${innerHeight} → ${e?.tagName}.${e?.className} ${b.contains(e)}`; }, null, { timeout: 5000 }));
   await art.locator('[data-artifact-code]').click();
   // la page revient telle quelle, sans se recharger
   await expect(frame.locator('#t')).toBeVisible();
