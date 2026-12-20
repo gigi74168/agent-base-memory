@@ -441,7 +441,9 @@ textarea.ie-input { height: auto; min-height: 72px; padding: 8px 10px; line-heig
 /* Apparence : catégories */
 .ap-nav-wrap { position: sticky; top: 136px; z-index: 3; margin: 0 0 14px; padding: 6px 0; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); overflow-x: auto; scrollbar-width: none; }
 .ap-nav-wrap::-webkit-scrollbar { display: none; }
-.ap-nav { flex-wrap: nowrap; }
+.ap-nav { flex-wrap: wrap; max-width: 100%; }
+/* v0.17.8 : les onglets passent à la ligne au lieu d'être coupés à droite ; sur téléphone ils défilent, avec un fondu au bord */
+@media (max-width: 760px) { .ap-nav { flex-wrap: nowrap; } .ap-nav-wrap { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); } }
 .ap-nav button { white-space: nowrap; }
 .ap-cat { scroll-margin-top: 196px; margin: 0 0 18px; padding: 18px 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-l, 16px); background: var(--surface); display: grid; gap: 16px; }
 .ap-cat .field { margin: 0; }

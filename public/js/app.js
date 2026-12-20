@@ -8,7 +8,7 @@ import { renderMarkdown, makeResolver, toggleTask, splitFrontmatter } from './md
 import { shareModal, sharesSection } from './shares-ui.js';
 import { grantModal, withMeModal, grantsSection } from './grants-ui.js';
 import { visibilityToggle } from './visibility.js';
-import { autoSummaryPanel, autoSummaryTick } from './autosum-ui.js';
+import { autoSummaryPanel, autoSummaryWake } from './autosum-ui.js';
 import { membersPanel, fmtSize as fmtSpace } from './accounts-ui.js';
 import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
@@ -21,8 +21,9 @@ import { sankeyCard, tokensCard, aiStatsCard, latencyCard } from './stats-ui.js'
 import { keepViewport } from './viewport.js';
 import { loader, loaderNames } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
-import { profileSection } from './profile-ui.js';
-import { installTooltips, installShortcutSheet, installSparks, holdToConfirm, deleteButton, archiveButton, expandButton, bookmarkButton, liveKbd, npsStrip, passwordStrength, areaChart, calm } from './fx.js';
+import { profileSection, aiProfileSection } from './profile-ui.js';
+import { installSounds, soundPrefs, setSoundPrefs, playSound, PACKS, SOUNDS } from './sound.js';
+import { toggleRow, installTooltips, installShortcutSheet, installSparks, holdToConfirm, deleteButton, archiveButton, expandButton, bookmarkButton, liveKbd, passwordStrength, areaChart, calm } from './fx.js';
 import { appearanceSection } from './look.js';
 
 // ---------- petits outils ----------
@@ -106,7 +107,8 @@ function assistant(extra = {}) {
   const code = extra.code || state.file?.view?.assistantTarget || null;
   if (!code) return go('/chat');
   const known = new Set([...state.notes.map((n) => n.path), ...state.files.map((f) => f.path)]);
-  openAssistant({ resolve: state.resolve, go, code, exists: (p) => known.has(p), onChanged: () => loadIndex().catch(() => {}), ...extra });
+  const listFolder = (f) => [...known].filter((p) => (f ? p.startsWith(`${f}/`) : true)).sort();
+  openAssistant({ resolve: state.resolve, go, code, exists: (p) => known.has(p), listFolder, onChanged: () => loadIndex().catch(() => {}), ...extra });
 }
 function chatCtx() {
   return { setView, topbar, setNav, renderRightPanel, go, state, modal, folderPicker, openPath, isOwner, refresh: () => loadIndex().catch(() => {}) };
@@ -137,6 +139,7 @@ async function boot() {
   setTheme(document.documentElement.dataset.theme || 'studio');
   installTooltips();
   installSparks();
+  installSounds();
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
   if (!st) return renderFatal();
@@ -345,8 +348,8 @@ async function startApp() {
   state.poll = setInterval(pollStatus, 5000);
   startLive();
   route();
-  // v0.17.6 : résumés automatiques (si activés), un peu après l'ouverture
-  if (state.me?.ai !== false) setTimeout(() => autoSummaryTick(), 8000);
+  // v0.17.8 : résumés automatiques (si activés) : le serveur rattrape tout de suite les notes en attente
+  if (state.me?.ai !== false) setTimeout(() => autoSummaryWake(), 3000);
   checkUpdate();
   clearInterval(state.updPoll);
   state.updPoll = setInterval(checkUpdate, 3 * 3600000);
@@ -1946,7 +1949,8 @@ async function renderRightPanel() {
   const byPath = new Map(state.notes.map((n) => [n.path, n]));
   const mini = h('div', { class: 'mini-graph' });
   els.right.replaceChildren(...[
-    noteAiSection({ path, resolve: state.resolve, onEdit: (fn) => editCurrentNote(path, fn), onOpen: (p) => go(noteUrl(p)) }),
+    noteAiSection({ path, resolve: state.resolve, onEdit: (fn) => editCurrentNote(path, fn), onOpen: (p) => go(noteUrl(p)),
+      content: () => (state.current?.path === path ? state.current.content : ''), onSaved: () => pollStatus({ force: true }) }),
     h('div', { class: 'panel-section' }, h('h3', { text: T('Carte locale') }), mini),
     h('div', { class: 'panel-section' }, h('h3', { text: `${T('Rétroliens')} · ${back.length}` }),
       back.length ? back.map((b) => h('button', { class: 'link-card', type: 'button', onclick: () => go(noteUrl(b.path)) }, h('span', { text: b.title }), b.context ? h('small', { text: b.context }) : null))
@@ -2379,9 +2383,10 @@ const SETTINGS_GROUPS = [
 const SETTINGS = [
   { id: 'apparence', group: 'moi', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème, couleurs, texte, animations et langue'), keys: () => 'thème couleur accent sombre clair langue icône police taille densité arrondi animations info-bulles étincelles' },
   { id: 'profil', group: 'moi', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar, ton nom et ce que l\'IA doit savoir de toi'), keys: () => 'avatar photo tête nom bio pronoms métier ville site ia' },
+  { id: 'son', group: 'moi', icon: 'volume', title: () => T('Son'), desc: () => T('Bruitages des boutons, volume et ambiance'), keys: () => 'son bruitages bruit clic volume muet sons ambiance rétro machine à écrire' },
   { id: 'editeur', group: 'moi', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes'), keys: () => 'markdown visuel lecture modification aperçu' },
   { id: 'securite', group: 'moi', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés'), keys: () => 'mot de passe appareils déconnecter code' },
-  { id: 'plus', group: 'ia', icon: 'sparkles', title: () => T('IA et chatbot'), desc: () => T('Fournisseur d\'IA, chatbot et prédiction de code'), keys: () => 'ollama openai openrouter elephantpool opencode modèle clé recherche web tavily prédiction chatbot' },
+  { id: 'plus', group: 'ia', icon: 'sparkles', title: () => T('IA et chatbot'), desc: () => T('Fournisseur, chatbot, ce que l\'IA sait de toi, résumés'), keys: () => 'ollama openai openrouter elephantpool opencode modèle clé recherche web tavily prédiction chatbot résumés automatiques profil pour l\'ia ton tutoiement emojis assistant de code' },
   { id: 'agents', group: 'ia', icon: 'bolt', title: () => T('Agents IA'), desc: () => T('MCP, jetons API et captures d\'écran'), keys: () => 'mcp jeton api claude chatgpt captures' },
   { id: 'memoire', group: 'base', icon: 'books', title: () => T('Mémoire'), desc: () => T('Structure de départ et chiffres de ta base'), keys: () => 'dossiers notes espace' },
   { id: 'partages', group: 'base', owner: true, icon: 'link', title: () => T('Partages'), desc: () => T('Liens envoyés à d\'autres personnes'), keys: () => 'lien partage' },
@@ -2497,33 +2502,59 @@ function settingsSection(id) {
   };
   if (id === 'profil') return profileSection({ me: state.me, onSaved: (avatar) => { state.me.avatar = avatar; refreshMyAvatar(); } });
   if (id === 'apparence') return appearanceSection({ themeGrid, thinkIconPicker, langPicker, setTheme: setThemeSmooth });
+  // v0.17.8 : Réglages › Son
+  if (id === 'son') {
+    const p = soundPrefs();
+    const PACK_LABEL = { doux: [T('Doux'), T('petits clics feutrés')], retro: [T('Rétro'), T('bips 8-bit de jeu vidéo')], machine: [T('Machine à écrire'), T('frappes et clochette')] };
+    const SOUND_LABEL = { tick: T('Clic'), open: T('Ouvrir'), close: T('Fermer'), toggle: T('Interrupteur'), send: T('Envoyer'), success: T('Réussi'), error: T('Erreur'), delete: T('Supprimer') };
+    const packs = h('div', { class: 'sound-packs', role: 'radiogroup', 'aria-label': T('Ambiance'), 'data-sound-packs': '' });
+    const drawPacks = () => packs.replaceChildren(...PACKS.map((k) => h('button', { type: 'button', role: 'radio', class: `sound-pack${soundPrefs().pack === k ? ' on' : ''}`, 'aria-checked': String(soundPrefs().pack === k), 'data-sound-pack': k, 'data-sound': 'none',
+      onclick: () => { setSoundPrefs({ pack: k }); drawPacks(); playSound('success', { force: true }); } }, h('b', { text: PACK_LABEL[k][0] }), h('small', { text: PACK_LABEL[k][1] }))));
+    drawPacks();
+    const vol = h('input', { type: 'range', min: '0', max: '100', step: '5', value: String(Math.round(p.vol * 100)), class: 'sound-vol', 'aria-label': T('Volume'), 'data-sound-volume': '' });
+    const volOut = h('output', { text: `${vol.value} %` });
+    vol.addEventListener('input', () => { volOut.textContent = `${vol.value} %`; setSoundPrefs({ vol: Number(vol.value) / 100 }); });
+    vol.addEventListener('change', () => playSound('tick', { force: true }));
+    return [
+      h('h2', { text: T('Bruitages') }),
+      toggleRow({ label: T('Sons de l\'interface'), hint: T('Un petit son sur chaque bouton, interrupteur, menu, envoi de message et erreur.'), checked: p.on, attrs: { 'data-sound-on': '' }, onchange: (v) => { setSoundPrefs({ on: v }); if (v) playSound('toggle', { force: true }); } }),
+      h('div', { class: 'field sound-vol-field' }, h('label', { text: T('Volume') }), h('div', { class: 'sound-vol-row' }, vol, volOut)),
+      h('h2', { text: T('Ambiance') }), packs,
+      h('h2', { text: T('Écouter') }),
+      h('div', { class: 'sound-tests', 'data-sound-tests': '' }, ...SOUNDS.map((k) => h('button', { type: 'button', class: 'btn small', 'data-sound': 'none', 'data-sound-test': k, onclick: () => playSound(k, { force: true }) }, ico('volume', 'ic-s'), SOUND_LABEL[k]))),
+      note(T('Ces choix sont retenus sur cet appareil.')),
+    ];
+  }
   if (id === 'editeur') return [
     choice(T('Quand j\'ouvre une note'), 'abm-mode', 'read', [{ value: 'read', label: T('Lecture') }, { value: 'edit', label: T('Modification') }]),
     choice(T('Éditeur de notes'), 'abm-editor', 'visual', [{ value: 'visual', label: T('Visuel (titres, tableaux…)') }, { value: 'markdown', label: T('Markdown brut') }]),
     choice(T('Aperçu à côté du Markdown brut (ordinateur)'), 'abm-split', false, [{ value: false, label: T('Non') }, { value: true, label: T('Oui') }]),
     note(T('Ces choix sont retenus sur cet appareil. Tu peux toujours changer d\'éditeur depuis la barre d\'outils d\'une note.')),
   ];
-  if (id === 'plus') return [
-    h('h2', { text: T('Prédiction de code (IA)') }),
-    choice(T('Moteur de prédiction (sur cet appareil)'), 'abm-code-engine', 'both', [
-      { value: 'both', label: T('Les deux (mots du fichier + IA)') },
-      { value: 'ai', label: T('IA seulement') },
-      { value: 'local', label: T('Sans IA') },
-      { value: 'off', label: T('Désactivée') },
-    ]),
-    note(T('Dans les fichiers de code : Tab accepte la suggestion grisée, Ctrl+→ (⌘+→ sur Mac) un seul mot, Échap l\'ignore. Sur mobile, touche « Accepter ».')),
-    ...(isOwner() ? [h('h3', { text: T('Fournisseur d\'IA') }), codeAiPanel()] : [note(T('Le fournisseur d\'IA est réglé par le propriétaire du serveur.'))]),
-    h('h2', { text: T('Chatbot IA') }),
-    note(T('L\'écran Assistant (bouton ✨ ou Ctrl+J) : tes discussions rangées dans des dossiers, et l\'IA peut lire un dossier ou une note de ta base. Dans un fichier de code, l\'assistant lit le dossier et modifie un ou plusieurs fichiers pour toi.')),
-    isOwner() ? chatAiPanel({ onOpen: () => go('/chat') }) : state.me?.ai === false ? note(T('Le propriétaire ne t\'a pas donné accès à l\'IA.')) : h('button', { class: 'btn', type: 'button', onclick: () => go('/chat') }, ico('sparkles'), T('Ouvrir l\'assistant')),
-    h('h2', { text: T('Résumés automatiques') }),
-    note(T('Choisis des dossiers : l\'IA écrit un petit résumé en bas de chaque note, et le refait quand la note change.')),
-    autoSummaryPanel({ state, modal, folderPicker }),
-    // v0.17.6 : l'avis porte sur l'IA (et plus sur l'appli), donc il vit ici
-    h('h2', { text: T('Ton avis sur l\'IA') }),
-    note(T('Une note de 0 à 10 sur l\'assistant IA et un mot : le propriétaire du serveur les voit dans Réglages › Stats.')),
-    npsStrip({ question: T('Tu recommanderais l\'assistant IA à un ami ?'), send: (b) => api('POST', '/api/v1/feedback', { body: b }) })
-  ];
+  // v0.17.8 : rubrique réorganisée : fournisseur → chatbot → ce que l'IA sait de toi → résumés → prédiction de code.
+  // L'avis sur l'IA se donne maintenant sous chaque réponse (👍 / 👎 puis une note de 0 à 10).
+  if (id === 'plus') {
+    const part = (key, icon, title, ...kids) => h('section', { class: 'ia-part', id: `ia-${key}`, 'data-ia-part': key },
+      h('h2', { class: 'ia-part-h' }, h('span', { class: 'ap-cat-ic' }, ico(icon, 'ic-s')), title), ...kids);
+    const parts = [
+      ['fournisseur', 'gears', T('Fournisseur d\'IA'), ...(isOwner() ? [note(T('Le même fournisseur sert au chatbot, à l\'assistant de code, aux résumés et à la prédiction de code.')), codeAiPanel()] : [note(T('Le fournisseur d\'IA est réglé par le propriétaire du serveur.'))])],
+      ['chatbot', 'message', T('Chatbot et assistant de code'),
+        note(T('L\'écran Assistant (bouton ✨ ou Ctrl+J) : tes discussions rangées dans des dossiers, et l\'IA peut lire un dossier ou une note de ta base. Dans un fichier de code, l\'assistant lit le dossier, cherche sur le web si besoin et modifie juste les lignes qu\'il faut.')),
+        isOwner() ? chatAiPanel({ onOpen: () => go('/chat') }) : state.me?.ai === false ? note(T('Le propriétaire ne t\'a pas donné accès à l\'IA.')) : h('button', { class: 'btn', type: 'button', onclick: () => go('/chat') }, ico('sparkles'), T('Ouvrir l\'assistant'))],
+      ['toi', 'user', T('Ce que l\'IA sait de toi'), ...aiProfileSection(state.me || {})],
+      ['resumes', 'paper', T('Résumés automatiques'), note(T('Choisis des dossiers : l\'IA écrit un petit résumé de chaque note, affiché en carte en haut de la note, et le refait quand la note change.')), autoSummaryPanel({ state, modal, folderPicker })],
+      ['prediction', 'code', T('Prédiction de code'),
+        choice(T('Moteur de prédiction (sur cet appareil)'), 'abm-code-engine', 'both', [
+          { value: 'both', label: T('Les deux (mots du fichier + IA)') },
+          { value: 'ai', label: T('IA seulement') },
+          { value: 'local', label: T('Sans IA') },
+          { value: 'off', label: T('Désactivée') },
+        ]),
+        note(T('Dans les fichiers de code : Tab accepte la suggestion grisée, Ctrl+→ (⌘+→ sur Mac) un seul mot, Échap l\'ignore. Sur mobile, touche « Accepter ».'))],
+    ];
+    const nav = h('nav', { class: 'ia-toc', 'aria-label': T('Sections'), 'data-ia-toc': '' }, ...parts.map(([key, icon, title]) => h('a', { href: `#ia-${key}`, class: 'chip', 'data-ia-jump': key, onclick: (e) => { e.preventDefault(); document.getElementById(`ia-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, ico(icon, 'ic-s'), title)));
+    return [nav, ...parts.map(([key, icon, title, ...kids]) => part(key, icon, title, ...kids))];
+  }
   if (id === 'comptes') return [h('h2', { text: T('Plusieurs comptes') }), membersPanel({ modal })];
   if (id === 'memoire') {
     const stats = h('div', { class: 'settings-stats', 'aria-live': 'polite' });
@@ -2631,9 +2662,6 @@ function settingsSection(id) {
   }
   return [
     h('h2', { text: T('Version') }), versionBox(),
-    // v0.17.6 : l'avis porte sur l'IA (aussi dans Réglages › IA et chatbot, et en bas du chat)
-    h('h2', { text: T('Ton avis sur l\'IA') }),
-    npsStrip({ question: T('Tu recommanderais l\'assistant IA à un ami ?'), send: (b) => api('POST', '/api/v1/feedback', { body: b }) }),
     h('h2', { text: T('Raccourcis clavier') }),
     note(T('Les touches s\'enfoncent quand tu tapes le raccourci. Clique sur une ligne pour le lancer.')),
     h('div', { class: 'shortcuts', 'data-shortcuts': '' },

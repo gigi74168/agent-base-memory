@@ -13,6 +13,7 @@ import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 import { webRun, webView, favicon } from './ai-web.js';
 import { popover } from './editors/common.js';
 import { contextMeter, deleteButton, questionnaire, npsStrip, calm } from './fx.js';
+import { composerPanel } from './composer.js';
 import { docKind, docPreview, docSummary, docEditPrompt, codeFirst, DOC_LABEL, DOC_ICON } from './doc-preview.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
@@ -40,7 +41,26 @@ export function usageText(u) {
 // ce que l'IA reçoit : sans les erreurs ni les messages déjà résumés (« Compacter »), le résumé à leur place
 const forAi = (list) => list.filter((m) => !m.error && !m.compacted).map((m) => (m.compact
   ? { role: 'user', content: `(Summary of our earlier conversation, written by you — continue from it:)\n${m.content}` }
-  : { role: m.role, content: withFiles(m) }));
+  : { role: m.role, content: withFiles(m), ...(m.images?.length ? { images: m.images } : {}) }));
+// v0.17.8 : une image jointe est réduite (1280 px au plus, JPEG) avant de partir : plus léger pour l'IA et la discussion gardée
+export function shrinkImage(file, max = 1280) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad_image')); };
+    img.src = url;
+  });
+}
 const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.board\.json$/i.test(p) ? 'board' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
 const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.board\.json$/i.test(p) ? T('Tableau de projet') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
 const noteTitle = (p) => nameOf(p).replace(/\.md$/i, '');
@@ -97,17 +117,20 @@ function buildPage(ctx) {
   notesBtn.addEventListener('click', () => { notesOn = !notesOn; localStorage.setItem('abm-chat-notes', notesOn ? '1' : '0'); notesBtn.setAttribute('aria-pressed', String(notesOn)); });
   // effort : « Rapide » répond vite, « Poussé » cherche partout (base + web) et fait plus d'actions
   let effort = localStorage.getItem('abm-chat-effort') === 'high' ? 'high' : 'low';
-  const effortBtns = [['low', 'bolt', T('Rapide'), T('Réponse rapide et directe')], ['high', 'sparkles', T('Poussé'), T('Cherche partout (base et web) et fait plus d\'actions avant de répondre')]]
-    .map(([v, icon, label, tip]) => h('button', { type: 'button', role: 'radio', class: 'effort-opt', 'data-effort': v, title: tip, onclick: () => setEffort(v) }, ico(icon, 'ic-s'), h('span', { text: label })));
-  const effortBox = h('div', { class: 'composer-effort', role: 'radiogroup', 'aria-label': T('Effort de l\'IA') }, ...effortBtns);
+  // v0.17.8 : l'effort se choisit dans le menu « mode » de la nouvelle zone de message
+  const EFFORTS = [
+    { value: 'low', icon: 'bolt', label: T('Rapide'), desc: T('Réponse rapide et directe'), attrs: { class: 'effort-opt', 'data-effort': 'low' } },
+    { value: 'high', icon: 'sparkles', label: T('Poussé'), desc: T('Cherche partout (base et web) et fait plus d\'actions avant de répondre'), attrs: { class: 'effort-opt', 'data-effort': 'high' } },
+  ];
+  let panel = null;
   function setEffort(v) {
     effort = v; localStorage.setItem('abm-chat-effort', v);
-    effortBtns.forEach((b) => { const on = b.dataset.effort === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+    panel?.setMode(v);
   }
-  setEffort(effort);
   // ce que l'IA doit créer (menu « + ») et les fichiers joints (texte seulement)
   let make = null;
   let attach = []; // { name, size, text }
+  let images = []; // v0.17.8 : { name, url } (data URL réduite)
   let editDoc = null; // { path, text } : document de l'IA à modifier avec le prochain message
   const MAKES = { note: ['paper', T('Note'), '.md'], document: ['pen', T('Document'), '.html'], sheet: ['grid', T('Tableur'), '.csv'], slides: ['multiples-screens', T('Présentation'), '.slides.md'], board: ['board', T('Tableau de projet'), '.board.json'], code: ['code', T('Code ou page web'), '.html, .js, .py…'] };
   const pending = h('div', { class: 'composer-chips', hidden: true });
@@ -120,6 +143,10 @@ function buildPage(ctx) {
     if (editDoc) {
       chips.push(h('span', { class: 'composer-chip make doc', 'data-edit-doc': editDoc.path }, ico('pen', 'ic-s'), h('span', { class: 'composer-chip-name', text: T('Modifier : {name}', { name: nameOf(editDoc.path) }) }),
         h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Ne plus modifier ce document'), onclick: (e) => leave(e, () => { editDoc = null; }) }, ico('cross', 'ic-s'))));
+    }
+    for (const im of images) {
+      chips.push(h('span', { class: 'composer-chip image', 'data-attach-image': im.name }, h('img', { src: im.url, alt: im.name }), h('span', { class: 'composer-chip-name', text: im.name }),
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Retirer {name}', { name: im.name }), onclick: (e) => leave(e, () => { images = images.filter((x) => x !== im); }) }, ico('cross', 'ic-s'))));
     }
     for (const f of attach) {
       chips.push(h('span', { class: 'composer-chip file', 'data-attach': f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size) }),
@@ -151,10 +178,19 @@ function buildPage(ctx) {
       { label: T('Ton message'), chars: input.value.length, color: 'var(--ok, #16a34a)' },
     ] });
   }
-  const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-input': '', accept: '.txt,.md,.csv,.tsv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.css,.sql,.sh,.log,.ini,.toml,text/*' });
+  const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-input': '', accept: '.txt,.md,.csv,.tsv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.css,.sql,.sh,.log,.ini,.toml,text/*,image/*' });
+  const imageIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-image-input': '', accept: 'image/png,image/jpeg,image/webp,image/gif' });
+  imageIn.addEventListener('change', async () => { await addFiles([...imageIn.files]); imageIn.value = ''; });
   fileIn.addEventListener('change', async () => { await addFiles([...fileIn.files]); fileIn.value = ''; });
   async function addFiles(list) {
     for (const f of list) {
+      // v0.17.8 : une image part avec le message (l'IA la voit, si le modèle sait lire les images)
+      if (/^image\//.test(f.type)) {
+        if (images.length >= 4) { toast(T('4 images au plus par message'), { err: true }); continue; }
+        if (f.size > 20 * 1024 * 1024) { toast(T('« {name} » est trop gros (20 Mo au plus)', { name: f.name }), { err: true }); continue; }
+        try { images.push({ name: f.name || T('image'), url: await shrinkImage(f) }); } catch { toast(T('« {name} » n\'est pas une image lisible', { name: f.name }), { err: true }); }
+        continue;
+      }
       if (attach.length >= 3) { toast(T('3 fichiers au plus par message'), { err: true }); break; }
       if (f.size > 200 * 1024) { toast(T('« {name} » est trop gros (200 Ko au plus)', { name: f.name }), { err: true }); continue; }
       const text = await f.text().catch(() => null);
@@ -165,16 +201,33 @@ function buildPage(ctx) {
     }
     drawPending();
   }
-  const plus = h('button', { class: 'composer-btn composer-plus', type: 'button', title: T('Ajouter'), 'aria-label': T('Ajouter un fichier ou choisir quoi créer'), 'aria-haspopup': 'menu', 'data-composer-plus': '' }, ico('plus'));
-  plus.addEventListener('click', () => popover(plus, [
-    { label: T('Joindre un fichier'), icon: 'paperclip', hint: T('texte, code, csv…'), run: () => fileIn.click() },
-    { label: T('Lire un dossier'), icon: 'folder', run: () => pickFolder() },
-    { label: T('Lire une note'), icon: 'paper', run: () => pickNote() },
-    '-',
-    ...Object.entries(MAKES).map(([k, [icon, label, hint]]) => ({ label: T('Créer : {kind}', { kind: label.toLowerCase() }), icon, hint, run: () => { make = k; drawPending(); input.focus(); } })),
-  ], { label: T('Ajouter') }));
-  const composer = h('div', { class: 'composer', 'data-composer': '' }, pending, input,
-    h('div', { class: 'composer-bar' }, plus, notesBtn, webBtn, effortBox, h('span', { class: 'composer-space' }), meter, send, stop), fileIn);
+  const MAKE_COLORS = { note: '#e5e5e5', document: '#f59e0b', sheet: '#2f80ff', slides: '#8b5cf6', board: '#ef4444', code: '#14c8a8' };
+  panel = composerPanel({
+    input, send, stop, pending, cls: 'chat-composer',
+    tab: [notesBtn, webBtn],
+    meter,
+    plus: () => [
+      { section: T('Joindre') },
+      { label: T('Joindre une image'), icon: 'image', desc: T('photo, capture…'), attrs: { 'data-attach-image': '' }, run: () => imageIn.click() },
+      { label: T('Joindre un fichier'), icon: 'paperclip', desc: T('texte, code, csv…'), run: () => fileIn.click() },
+      { label: T('Lire un dossier'), icon: 'folder', run: () => pickFolder() },
+      { label: T('Lire une note'), icon: 'paper', run: () => pickNote() },
+      '-',
+      { section: T('Créer') },
+      ...Object.entries(MAKES).map(([k, [icon, label, hint]]) => ({ label, icon, color: MAKE_COLORS[k], desc: hint, attrs: { 'data-make-pick': k }, run: () => { make = k; drawPending(); input.focus(); } })),
+    ],
+    mode: { label: T('Effort de l\'IA'), value: effort, options: EFFORTS, onChange: (v) => setEffort(v) },
+    model: true,
+  });
+  const composer = panel.card;
+  composer.append(fileIn, imageIn);
+  // v0.17.8 : coller une image (Ctrl+V) l'ajoute au message
+  input.addEventListener('paste', (e) => {
+    const imgs = [...(e.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type));
+    if (!imgs.length) return;
+    e.preventDefault();
+    addFiles(imgs);
+  });
   // glisser-déposer des fichiers sur la barre de saisie
   composer.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); composer.classList.add('drop'); } });
   composer.addEventListener('dragleave', () => composer.classList.remove('drop'));
@@ -182,7 +235,7 @@ function buildPage(ctx) {
   const main = h('section', { class: 'chat-main', 'aria-label': T('Discussion') },
     h('header', { class: 'chat-head' }, backBtn, titleIn, folderSel, delBtn),
     ctxBar, msgsEl,
-    h('footer', { class: 'chat-foot' }, composer,
+    h('footer', { class: 'chat-foot' }, panel.el,
       h('p', { class: 'chat-hint', text: T('L\'IA peut se tromper : vérifie ce qui compte.') })));
   const blocked = h('div', { class: 'chat-blocked', hidden: true });
   const layout = h('div', { class: 'chat-layout' }, side, main, blocked);
@@ -416,6 +469,7 @@ function buildPage(ctx) {
     }
     const el = h('div', { class: `chat-msg ${m.role}${m.error ? ' err' : ''}${m.compacted ? ' compacted' : ''}`, 'data-i': i });
     if (m.role === 'user') {
+      if (m.images?.length) el.append(h('div', { class: 'chat-images', 'data-msg-images': '' }, ...m.images.map((u) => h('img', { src: u, alt: T('Image jointe'), loading: 'lazy' }))));
       el.append(h('div', { class: 'chat-text', text: m.content }));
       if (m.doc?.path) el.append(h('div', { class: 'chat-attach' }, h('span', { class: 'composer-chip make doc', title: m.doc.path, 'data-msg-doc': m.doc.path }, ico('pen', 'ic-s'), h('span', { class: 'composer-chip-name', text: T('Modifier : {name}', { name: nameOf(m.doc.path) }) }))));
       if (m.attach?.length) el.append(h('div', { class: 'chat-attach' }, ...m.attach.map((f) => h('span', { class: 'composer-chip file', title: f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size || f.text?.length || 0) })))));
@@ -483,34 +537,39 @@ function buildPage(ctx) {
       el.querySelector('[data-answer-bar]')?.replaceWith(answerBar(m, i, el));
       toast(T(e.message), { err: true }); return;
     }
-    // 👎 : on demande ce qui n'allait pas (facultatif)
-    if (v === 'down' && comment == null) askComment(m, i, el);
+    // v0.17.8 : 👍 ou 👎 → une note de 0 à 10 (et, pour 👎, ce qui n'allait pas) ; le texte arrive dès qu'on a noté
+    if (v && comment == null) askComment(m, i, el, v);
     else if (v) toast(v === 'up' ? T('Merci, c\'est noté 👍') : T('Merci, c\'est noté'));
+    else el.querySelector('.answer-feedback')?.remove();
   }
   // 👎 : on demande ce qui n'allait pas, en quelques touches (raisons à cocher) et un mot facultatif
   const REASONS = () => [['faux', T('C\'est faux')], ['vieux', T('Pas à jour')], ['hors', T('Hors sujet')], ['incomplet', T('Incomplet')], ['long', T('Trop long')], ['sources', T('Mauvaises sources')]];
-  function askComment(m, i, el) {
+  function askComment(m, i, el, v = 'down') {
     el.querySelector('.answer-feedback')?.remove();
     const picked = new Set();
-    const ta = h('textarea', { class: 'input answer-feedback-in', rows: 2, maxlength: 1000, placeholder: T('Un mot de plus ? (facultatif)'), 'aria-label': T('Commentaire sur la réponse') });
-    ta.value = m.comment || '';
-    const reasons = h('div', { class: 'fb-reasons', role: 'group', 'aria-label': T('Qu\'est-ce qui n\'allait pas ?') }, ...REASONS().map(([id, label], k) => {
+    const reasons = v === 'down' ? h('div', { class: 'fb-reasons', role: 'group', 'aria-label': T('Qu\'est-ce qui n\'allait pas ?') }, ...REASONS().map(([id, label], k) => {
       const b = h('button', { type: 'button', class: 'fb-reason', 'aria-pressed': 'false', 'data-feedback-reason': id, style: { animationDelay: `${k * 35}ms` } }, h('i', { class: 'qn-cb' }), h('span', { text: label }));
       b.addEventListener('click', () => { if (picked.has(label)) picked.delete(label); else picked.add(label); b.classList.toggle('on', picked.has(label)); b.setAttribute('aria-pressed', String(picked.has(label))); });
       return b;
-    }));
-    const text = () => [picked.size ? `[${[...picked].join(', ')}]` : '', ta.value.trim()].filter(Boolean).join(' ');
-    const sendIt = () => { box.classList.add('leaving'); setTimeout(() => box.remove(), calm() ? 0 : 180); rate(m, i, el, 'down', text()); };
-    const box = h('div', { class: 'answer-feedback', 'data-answer-feedback': '' },
-      h('b', { class: 'fb-q', text: T('Qu\'est-ce qui n\'allait pas ?') }), reasons, ta, h('div', { class: 'chat-edit-actions' },
-        h('button', { class: 'btn ghost small', type: 'button', onclick: () => { box.remove(); toast(T('Merci, c\'est noté')); } }, T('Passer')),
-        h('button', { class: 'btn primary small', type: 'button', 'data-feedback-send': '', onclick: sendIt }, T('Envoyer'))));
-    ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendIt(); }
-      else if (e.key === 'Escape') { e.preventDefault(); box.remove(); }
-    });
+    })) : null;
+    const text = (said) => [picked.size ? `[${[...picked].join(', ')}]` : '', String(said || '').trim()].filter(Boolean).join(' ');
+    const close = () => { box.classList.add('leaving'); setTimeout(() => box.remove(), calm() ? 0 : 180); };
+    const strip = npsStrip({ question: v === 'up' ? T('Super ! Quelle note tu lui donnes ?') : T('Quelle note tu donnes à cette réponse ?'), send: async ({ score, comment }) => {
+      const said = text(comment);
+      m.score = score;
+      await api('POST', '/api/v1/feedback', { body: { score, comment: [said, m.model ? `(${m.model})` : ''].filter(Boolean).join(' ') } });
+      if (v === 'down') await rate(m, i, el, 'down', said);
+      else if (cur.id) await save({ messages: cur.messages.map(({ done, live, run, ...x }) => x) }).catch(() => {});
+      setTimeout(close, calm() ? 0 : 1400);
+    } });
+    strip.querySelector('[data-nps-send]')?.setAttribute('data-feedback-send', '');
+    const box = h('div', { class: 'answer-feedback', 'data-answer-feedback': v },
+      reasons ? h('b', { class: 'fb-q', text: T('Qu\'est-ce qui n\'allait pas ?') }) : '', reasons || '', strip,
+      h('div', { class: 'chat-edit-actions' }, h('button', { class: 'btn ghost small', type: 'button', 'data-feedback-skip': '', onclick: () => { close(); toast(T('Merci, c\'est noté')); } }, T('Passer'))));
+    // le bouton Envoyer de la carte est refait quand on choisit une note : on lui remet son repère
+    new MutationObserver(() => strip.querySelector('[data-nps-send]:not([data-feedback-send])')?.setAttribute('data-feedback-send', '')).observe(strip, { childList: true, subtree: true });
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
     el.querySelector('[data-answer-bar]')?.after(box);
-    ta.focus({ preventScroll: true });
   }
   // relancer : la dernière réponse est refaite à partir du même message
   function regenerate(i) {
@@ -518,7 +577,7 @@ function buildPage(ctx) {
     const um = cur.messages[i - 1];
     if (um?.role !== 'user') return;
     cur.messages.splice(i - 1);
-    ask(um.content, { attach: um.attach, make: um.make, doc: um.doc });
+    ask(um.content, { attach: um.attach, make: um.make, doc: um.doc, images: um.images });
   }
   function fill(body, m) {
     body.hidden = !m.content && m.done === false; // pendant la réflexion, seul le bloc « Réfléchit » se voit
@@ -686,28 +745,8 @@ function buildPage(ctx) {
       return;
     }
     cur.messages.forEach((m, i) => msgsEl.append(bubble(m, i)));
-    const nps = npsCard();
-    if (nps) msgsEl.append(nps);
     msgsEl.scrollTop = msgsEl.scrollHeight;
     meterUpdate();
-  }
-  // v0.17.6 : « Tu recommanderais l'assistant IA ? » de 0 à 10, en bas d'une discussion qui a déjà
-  // 3 réponses ; une fois par mois au plus (ou jamais si on ferme la carte).
-  let npsHidden = false;
-  function npsCard() {
-    const answers = cur.messages.filter((m) => m.role === 'assistant' && !m.error && m.done !== false && !m.compact).length;
-    const last = Number(localStorage.getItem('abm-nps-ai-at') || 0);
-    if (busy || npsHidden || answers < 3 || Date.now() - last < 30 * 864e5) return null;
-    const strip = npsStrip({ question: T('Tu recommanderais l\'assistant IA à un ami ?'), send: async (b) => {
-      await api('POST', '/api/v1/feedback', { body: b });
-      localStorage.setItem('abm-nps-ai-at', String(Date.now()));
-    } });
-    const box = h('div', { class: 'chat-nps', 'data-chat-nps': '' },
-      h('button', { class: 'icon-btn small np-x', type: 'button', title: T('Plus tard'), 'aria-label': T('Plus tard'), 'data-chat-nps-close': '', onclick: () => {
-        npsHidden = true; localStorage.setItem('abm-nps-ai-at', String(Date.now() - 23 * 864e5)); // on redemande dans une semaine
-        box.remove();
-      } }, ico('cross', 'ic-s')), strip);
-    return box;
   }
   // v0.17.6 : « Compacter » (jauge du contexte) : l'IA résume les anciens messages ; ils restent
   // affichés (grisés) mais elle ne lit plus que le résumé et les derniers échanges.
@@ -740,7 +779,7 @@ function buildPage(ctx) {
       if (!v) return;
       if (v === m.content && !later) { drawMsgs(); return; }
       cur.messages.splice(i);
-      ask(v, { attach: m.attach, make: m.make });
+      ask(v, { attach: m.attach, make: m.make, images: m.images });
     };
     const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`; };
     ta.addEventListener('input', fit);
@@ -757,14 +796,16 @@ function buildPage(ctx) {
   }
 
   async function ask(given, opts = {}) {
-    const text = (typeof given === 'string' ? given : input.value).trim();
+    const pics = typeof given === 'string' ? (opts.images || []) : images.map((x) => x.url);
+    const text = (typeof given === 'string' ? given : input.value).trim() || (pics.length ? T('Regarde cette image.') : '');
     if (!text || busy) return;
     const files = typeof given === 'string' ? (opts.attach || []) : attach;
     const want = typeof given === 'string' ? (opts.make || null) : make;
     const doc = typeof given === 'string' ? (opts.doc || null) : editDoc;
-    if (typeof given !== 'string') { input.value = ''; grow(); attach = []; make = null; editDoc = null; input.placeholder = T('Écris ton message…'); drawPending(); }
+    if (typeof given !== 'string') { input.value = ''; grow(); attach = []; images = []; make = null; editDoc = null; input.placeholder = T('Écris ton message…'); drawPending(); }
     const um = { role: 'user', content: text, at: new Date().toISOString() };
     if (files.length) um.attach = files.map(({ name, size, text: t }) => ({ name, size, text: t }));
+    if (pics.length) um.images = pics;
     if (want) um.make = want;
     if (doc?.path) um.doc = { path: doc.path, text: doc.text || '' };
     if (effort === 'high') um.effort = 'high';
@@ -807,7 +848,7 @@ function buildPage(ctx) {
     };
     try {
       await streamChat({
-        mode: 'notes', context: cur.context, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined,
+        mode: 'notes', context: cur.context, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
         messages: forAi(cur.messages.filter((m) => m !== answer)),
         on: {
           meta: (o) => {

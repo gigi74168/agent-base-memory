@@ -10,7 +10,7 @@ import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQue
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint, WEB_TOOL, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
-import { AutoSummary, AUTO_BATCH, stripAuto } from './autosum.js';
+import { AutoSummary, AUTO_BATCH, stripAuto, withAuto, autoHash } from './autosum.js';
 import { baseKey } from './bases.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -265,6 +265,11 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
 
     // ---------- chatbot IA et assistant de code ----------
     // Ce que l'interface a besoin de savoir (sans réglage sensible).
+    // v0.17.8 : les modèles du fournisseur, pour le menu « modèle » de la barre de saisie
+    r.get('/ai/models', session, needAi, ah(async (req, res) => {
+      const st = codeAI.status();
+      res.json({ models: st.chatReady ? await codeAI.chatModels() : [], current: st.chatModel || st.model || '', provider: st.provider });
+    }));
     r.get('/ai', session, (req, res) => {
       const st = codeAI.status();
       if (!aiOk(req)) return res.json({ chat: false, complete: false, denied: true });
@@ -282,8 +287,12 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const mode = b.mode === 'code' ? 'code' : 'notes';
       if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
       const effort = effortOf(b.effort);
+      // v0.17.8 : modèle choisi dans la barre de saisie, seulement parmi ceux du fournisseur
+      const model = typeof b.model === 'string' && b.model.trim() && (await codeAI.chatModels()).includes(b.model.trim()) ? b.model.trim() : '';
       const eff = EFFORT[effort];
-      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false });
+      // v0.17.8 : l'assistant de code a lui aussi accès au web (doc, messages d'erreur…), sauf si on le coupe
+      const codeWeb = mode === 'code' && b.context?.web !== false && Boolean(codeAI.status().webReady);
+      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb });
       const about = mode === 'notes' && auth?.profilePrompt ? auth.profilePrompt(req.principal?.user) : '';
       const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', mode === 'notes' ? INTERACTIVE_HINT : '', about].filter(Boolean).join('\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
@@ -292,13 +301,13 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       res.flushHeaders?.();
       const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
-      send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: codeAI.status().chatModel || codeAI.status().model, effort });
+      send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: model || codeAI.status().chatModel || codeAI.status().model, effort });
       try {
         // Outil « recherche web » : l'IA choisit ses mots-clés (un par sujet), l'appli cherche,
         // et l'IA peut relancer elle-même une recherche pendant sa réponse (« @search … »).
         let web = [];
         const seenUrls = new Set();
-        const webOk = mode === 'notes' && codeAI.status().webReady;
+        const webOk = mode === 'notes' ? Boolean(codeAI.status().webReady) : codeWeb;
         const lang = langOf(req);
         const addToLastUser = (list, extra) => {
           for (let i = list.length - 1; i > 0; i--) {
@@ -334,7 +343,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const stopPlan = () => pc.abort();
           ctrl.signal.addEventListener('abort', stopPlan, { once: true });
           const timer = setTimeout(stopPlan, 15000);
-          try { queries = parsePlan((await codeAI.chat(planMessages(webQuery(q), eff.planMax), { signal: pc.signal, maxTokens: 40 * eff.planMax + 60, think: false })).text, eff.planMax); } catch (e) {
+          try { queries = parsePlan((await codeAI.chat(planMessages(webQuery(q), eff.planMax), { model, signal: pc.signal, maxTokens: 40 * eff.planMax + 60, think: false })).text, eff.planMax); } catch (e) {
             if (ctrl.signal.aborted) throw e;
           } finally { clearTimeout(timer); ctrl.signal.removeEventListener('abort', stopPlan); }
           const split = planQueries(q);
@@ -370,13 +379,13 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         for (let round = 0; ; round++) {
           text = '';
           const last = round >= eff.reads + eff.searches;
-          out = await codeAI.chat(msgs, { signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          out = await codeAI.chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           // v0.17.6 : réponse coupée par la limite de tokens → on demande la suite (2 fois au plus),
           // qui arrive à la suite du texte déjà affiché
           for (let more = 0; out.truncated && more < 2 && !ctrl.signal.aborted; more++) {
             const next = await codeAI.chat([...msgs, { role: 'assistant', content: text }, { role: 'user', content: 'Your answer was cut off by the length limit. Continue exactly where you stopped, without repeating anything and without any preamble.' }],
-              { signal: ctrl.signal, think: false, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+              { model, signal: ctrl.signal, think: false, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
             if (next.usage) { total.out += next.usage.out; total.genMs += next.usage.genMs; total.ms += next.usage.ms; total.estimated ||= next.usage.estimated; }
             out = { ...next, thinkInfo: out.thinkInfo, toolCalls: [] };
           }
@@ -410,7 +419,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
                 if (reads >= eff.reads || !want.length) content = want.length ? 'Read limit reached: answer now.' : 'Give at least one path.';
                 else {
                   reads++;
-                  const rep = await readReply(req.store, want);
+                  const rep = await readReply(req.store, want, { lines: mode === 'code' });
                   readPaths.push(...rep.read);
                   send({ type: 'read', paths: want, read: rep.read, tool: true });
                   content = rep.message;
@@ -447,7 +456,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const want = reads < eff.reads ? readRequest(text) : null;
           if (!want) break;
           reads++;
-          const rep = await readReply(req.store, want);
+          const rep = await readReply(req.store, want, { lines: mode === 'code' });
           readPaths.push(...rep.read);
           send({ type: 'read', paths: want, read: rep.read });
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
@@ -462,24 +471,44 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     }));
 
     // v0.17.6 : résumés automatiques en bas des notes des dossiers choisis
+    // v0.17.8 : tout part tout de suite en tâche de fond (plus d'attente de 30 min), et une note
+    // modifiée est refaite quelques secondes après.
     const autoSums = new WeakMap();
-    const autoOf = (store) => { if (!autoSums.has(store)) autoSums.set(store, new AutoSummary(store)); return autoSums.get(store); };
-    r.get('/ai/auto-summary', session, needAi, ah(async (req, res) => {
-      const a = autoOf(req.store);
+    const summarizeAuto = async (note) => {
+      const o = await codeAI.chat(summaryConversation({ ...note, content: stripAuto(note.content) }, []), { think: false, maxTokens: 900 });
+      let { summary } = parseSummary(o.text, []);
+      if (!summary && o.thought) summary = o.thought.trim().split('\n\n').pop();
+      return summary;
+    };
+    const chatReady = () => Boolean(codeAI.status().chatReady);
+    const autoOf = (store) => {
+      if (!autoSums.has(store)) {
+        const a = new AutoSummary(store);
+        a.watch(summarizeAuto, chatReady);
+        autoSums.set(store, a);
+      }
+      return autoSums.get(store);
+    };
+    const autoState = async (a) => {
       const cfg = await a.get();
-      res.json({ ...cfg, pending: cfg.folders.length ? (await a.pending(cfg.folders)).length : 0 });
+      return { ...cfg, pending: cfg.folders.length ? (await a.pending(cfg.folders)).length : 0, job: a.status(), chatReady: chatReady() };
+    };
+    r.get('/ai/auto-summary', session, needAi, ah(async (req, res) => res.json(await autoState(autoOf(req.store)))));
+    r.put('/ai/auto-summary', session, needAi, requireScope('write'), small, ah(async (req, res) => {
+      const a = autoOf(req.store);
+      const cfg = await a.set(req.body || {});
+      // activé (ou nouveau dossier) : on lance tout de suite toutes les notes en attente
+      if (cfg.enabled && cfg.folders.length && chatReady() && req.body?.start !== false) a.start(summarizeAuto);
+      res.json(await autoState(a));
     }));
-    r.put('/ai/auto-summary', session, needAi, requireScope('write'), small, ah(async (req, res) => res.json(await autoOf(req.store).set(req.body || {}))));
     r.post('/ai/auto-summary/run', session, needAi, requireScope('write'), small, ah(async (req, res) => {
-      if (!codeAI.status().chatReady) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+      if (!chatReady()) throw new HttpError(409, 'chat_off', 'Le chatbot IA n\'est pas activé.');
+      const a = autoOf(req.store);
+      // par défaut : tâche de fond sur toutes les notes ; wait: true attend un lot (API, tests)
+      if (req.body?.wait !== true) { a.start(summarizeAuto); return res.json(await autoState(a)); }
+      if (a.running) await a.running.catch(() => {});
       const limit = Math.max(1, Math.min(Number(req.body?.limit) || AUTO_BATCH, 50));
-      const out = await autoOf(req.store).run(async (note) => {
-        const o = await codeAI.chat(summaryConversation({ ...note, content: stripAuto(note.content) }, []), { think: false, maxTokens: 900 });
-        let { summary } = parseSummary(o.text, []);
-        if (!summary && o.truncated && o.thought) summary = o.thought.trim().split('\n\n').pop();
-        return summary;
-      }, { limit, author: 'IA (résumé auto)' });
-      res.json(out);
+      res.json(await a.run(summarizeAuto, { limit, author: 'IA (résumé auto)' }));
     }));
 
     // v0.17.6 : « Compacter » une discussion : l'IA résume les anciens messages (sans réfléchir).
@@ -555,7 +584,16 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         }
         const { summary, links } = parseSummary(text, candidates);
         if (!summary) throw new HttpError(502, 'ai_empty', 'L\'IA n\'a rien répondu. Essaie un autre modèle, ou coupe sa réflexion dans Réglages › IA et chatbot.', { expose: true });
-        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage: out.usage ? { tokens: out.usage.out, ms: out.usage.ms, genMs: out.usage.genMs, tps: out.usage.tps, estimated: out.usage.estimated } : undefined, summary, links: links.map((l) => ({ ...l, link: linkText(req.store, l) })) });
+        // v0.17.8 : save: true → le résumé est aussi écrit dans la note (la carte « Résumé IA » en haut),
+        // sauf si la note a changé pendant que l'IA écrivait
+        let saved = false;
+        if (req.body?.save === true && req.principal?.scope !== 'read') {
+          const fresh = await req.store.get(note.path).catch(() => null);
+          if (fresh && autoHash(fresh.content) === autoHash(note.content)) {
+            await req.store.write(note.path, withAuto(fresh.content, summary), { mode: 'update', expectedVersion: fresh.version, author: 'IA (résumé)' }).then(() => { saved = true; }).catch(() => {});
+          }
+        }
+        send({ type: 'done', saved, ms: out.ms, model: out.model, provider: out.provider, usage: out.usage ? { tokens: out.usage.out, ms: out.usage.ms, genMs: out.usage.genMs, tps: out.usage.tps, estimated: out.usage.estimated } : undefined, summary, links: links.map((l) => ({ ...l, link: linkText(req.store, l) })) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }

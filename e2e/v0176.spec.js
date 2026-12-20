@@ -223,6 +223,9 @@ test('mon profil : statut avec emoji, bandeau, langues, centres d\'intérêt et 
   await page.keyboard.press('Enter');
   await page.locator('[data-banner="#14b8a6"]').click();
   await expect(page.locator('[data-profile-hero]')).toHaveCSS('--banner', '#14b8a6');
+  // v0.17.8 : la façon de répondre est dans Réglages › IA et chatbot
+  await expect(page.locator('[data-profile-ai-moved]')).toBeVisible();
+  await page.goto('/settings/plus');
   await page.locator('[data-profile-ai-tone] [data-value="familier"]').click();
   await page.locator('[data-profile-ai-length] [data-value="court"]').click();
   await page.locator('[data-profile-ai-emoji] [data-value="non"]').click();
@@ -267,18 +270,22 @@ test('chat : jauge (modèle, %, orange), Compacter, puis avis de 0 à 10 en bas'
   const sent = calls.find((c) => !/compress/.test(c.messages[0].content)).messages;
   expect(sent.map((m) => m.content).join('\n')).toContain('Summary of our earlier conversation');
   expect(sent.map((m) => m.content).join('\n')).not.toContain('Je pars à Rome en mai.');
-  // 3 réponses : l'avis sur l'IA arrive en bas de la discussion
-  const nps = page.locator('[data-chat-nps]');
+  // v0.17.8 : l'avis sur l'IA se donne avec 👍 / 👎 : une note de 0 à 10, puis le texte
+  await expect(page.locator('[data-chat-nps]')).toHaveCount(0);
+  const last = page.locator('.chat-msg.assistant').last();
+  await last.locator('[data-rate="up"]').click();
+  const nps = last.locator('[data-answer-feedback="up"] [data-nps-card]');
   await expect(nps).toBeVisible();
+  await expect(nps.locator('[data-nps-comment]')).toHaveCount(0); // le texte n'arrive qu'après la note
   await nps.locator('[data-nps="9"]').click();
   await nps.locator('[data-nps-comment]').fill('le chat est top');
   await nps.locator('[data-nps-send]').click();
   await expect(nps.locator('[data-nps-done]')).toBeVisible();
-  expect(Number(await page.evaluate(() => localStorage.getItem('abm-nps-ai-at')))).toBeGreaterThan(0);
+  await expect(last.locator('[data-answer-feedback]')).toHaveCount(0, { timeout: 5000 });
   // gardé dans la discussion après rechargement
   await page.reload();
   await expect(page.locator('[data-compact-note]')).toBeVisible();
-  await expect(page.locator('[data-chat-nps]')).toHaveCount(0);
+  await expect(page.locator('.chat-msg.assistant').last().locator('[data-rate="up"]')).toHaveAttribute('aria-pressed', 'true');
   await page.goto('/settings/stats');
   await expect(page.getByText('Avis sur l\'IA (note de 0 à 10)')).toBeVisible();
   await expect(page.getByText('le chat est top')).toBeVisible();
@@ -521,16 +528,18 @@ test('résumés automatiques : dossier choisi, « Lancer maintenant », résumé
   await page.locator('.modal').getByText('Voyages auto', { exact: true }).first().click();
   await page.locator('.modal').getByRole('button', { name: 'Ajouter ce dossier' }).click();
   await expect(box.locator('[data-autosum-folder="Voyages auto"]')).toBeVisible();
-  await box.locator('[data-autosum-on]').click();
   await expect(box.locator('[data-autosum-status]')).toContainText('1 note en attente');
-  await box.locator('[data-autosum-run]').click();
+  // v0.17.8 : activer lance tout de suite le passage (plus d'attente de 30 min)
+  await box.locator('[data-autosum-on]').click();
   await expect(box.locator('[data-autosum-status]')).toContainText('0 notes en attente', { timeout: 15_000 });
   const n = await (await request.get(`/api/v1/notes/${enc(path)}`, { headers: H })).json();
   expect(n.content).toMatch(/<!-- abm-resume v=[0-9a-f]+ -->\n> \*\*Résumé IA\*\* : Un voyage à \*\*Rome\*\* en mai\.\n<!-- \/abm-resume -->\n$/);
   // affiché comme une citation, sans les repères
   await page.goto(`/note/${enc(path)}`);
   await noteMode(page, 'read');
-  await expect(page.locator('article.md blockquote').last()).toContainText('Résumé IA');
+  // v0.17.8 : en carte, en haut de la note
+  await expect(page.locator('article.md [data-auto-sum]')).toContainText('Un voyage à');
+  await expect(page.locator('article.md > :nth-child(2)')).toHaveAttribute('data-auto-sum', '');
   await expect(page.locator('article.md')).not.toContainText('abm-resume');
   const cfg = await (await request.get('/api/v1/ai/auto-summary', { headers: H })).json();
   expect(cfg).toMatchObject({ enabled: true, folders: ['Voyages auto'], pending: 0 });

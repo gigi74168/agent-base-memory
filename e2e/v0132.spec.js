@@ -65,6 +65,7 @@ test('chat : barre de réponse, aperçu des diapos et du tableur, modifier avec 
   await expect(bar.locator('[data-rate="up"]')).toHaveAttribute('aria-pressed', 'true');
   await bar.locator('[data-rate="down"]').click();
   await expect(answer.locator('[data-answer-feedback]')).toBeVisible();
+  await answer.locator('[data-answer-feedback] [data-nps="4"]').click(); // v0.17.8 : une note de 0 à 10, puis le texte
   await answer.locator('[data-answer-feedback] textarea').fill('Il manque le forfait');
   await answer.locator('[data-feedback-send]').click();
   await expect(answer.locator('[data-answer-comment]')).toContainText('Il manque le forfait');
@@ -102,7 +103,7 @@ test('réglages : groupes et recherche', async ({ page }) => {
   await page.goto('/settings');
   const nav = page.locator('.settings-nav');
   await expect(nav.locator('[data-settings-group]')).toHaveCount(5);
-  await expect(nav.locator('.settings-link')).toHaveCount(12);
+  await expect(nav.locator('.settings-link')).toHaveCount(13); // v0.17.8 : + Son
   await expect(nav.locator('[data-settings-group="ia"]')).toContainText('IA et chatbot');
   const find = nav.locator('[data-settings-find]');
   await find.fill('tok/s');

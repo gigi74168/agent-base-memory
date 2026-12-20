@@ -50,6 +50,8 @@ export const LS = {
 };
 // action : { label, run } ajoute un bouton dans le message (ex. « Annuler » après une suppression).
 export function toast(text, { err = false, ms = 2600, action = null } = {}) {
+  // v0.17.8 : un petit son d'erreur (voir sound.js ; chargé à part pour ne pas alourdir ui.js)
+  if (err) import('./sound.js').then((m) => m.playSound('error')).catch(() => {});
   const t = h('div', { class: `toast${err ? ' err' : ''}${action ? ' has-action' : ''}`, role: action ? 'status' : null });
   const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 260); };
   t.append(h('span', { text }));

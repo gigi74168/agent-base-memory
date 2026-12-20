@@ -201,16 +201,16 @@ test('résumés automatiques : bloc en bas de la note, refait seulement quand la
     await s.req('PUT', '/api/v1/notes/Voyages/Rome.md', { body: { content: body } });
     await s.req('PUT', '/api/v1/notes/Voyages/Court.md', { body: { content: '# Court\n\nRien.' } });
     await s.req('PUT', '/api/v1/notes/Autre/Paris.md', { body: { content: body.replace('Rome', 'Paris') } });
-    let r = await s.req('PUT', '/api/v1/ai/auto-summary', { body: { enabled: true, folders: ['Voyages'] } });
+    let r = await s.req('PUT', '/api/v1/ai/auto-summary', { body: { enabled: true, folders: ['Voyages'], start: false } });
     assert.deepEqual(r.json.folders, ['Voyages']);
     r = await s.req('GET', '/api/v1/ai/auto-summary');
     assert.equal(r.json.pending, 1);
-    r = await s.req('POST', '/api/v1/ai/auto-summary/run', { body: {} });
+    r = await s.req('POST', '/api/v1/ai/auto-summary/run', { body: { wait: true } });
     assert.deepEqual(r.json.done, ['Voyages/Rome.md']);
     const n = await s.req('GET', '/api/v1/notes/Voyages/Rome.md');
     assert.match(n.json.content, /> \*\*Résumé IA\*\* : Un voyage à Rome en mai, pas cher\.\n<!-- \/abm-resume -->\n$/);
     // la note résumée n'envoie pas l'ancien résumé à l'IA, et un 2e passage ne refait rien
-    r = await s.req('POST', '/api/v1/ai/auto-summary/run', { body: {} });
+    r = await s.req('POST', '/api/v1/ai/auto-summary/run', { body: { wait: true } });
     assert.deepEqual(r.json.done, []);
     assert.equal(seen.length, 1);
     const p = await s.req('GET', '/api/v1/notes/Autre/Paris.md');

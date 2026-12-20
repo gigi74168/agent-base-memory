@@ -6,7 +6,7 @@
 import { T } from './i18n.js';
 import { h, ico } from './ui.js';
 import { api } from './api.js';
-import { renderMarkdown } from './md.js';
+import { renderMarkdown, autoSummaryOf } from './md.js';
 import { streamLines } from './ai-stream.js';
 
 let ready = null;
@@ -53,8 +53,9 @@ export function addSummary(content, summary, label = T('Résumé')) {
 
 // ---------- le panneau ----------
 // note : { path, content } ; resolve : pour les liens du résumé ; onEdit(fn) : change le contenu de la note ;
-// onOpen(path) : ouvre une note proposée.
-export function noteAiSection({ path, resolve, onEdit, onOpen }) {
+// onOpen(path) : ouvre une note proposée. content() : le texte actuel de la note ; onSaved() : la note a été
+// changée par le serveur (v0.17.8 : le résumé est écrit dans la note, en carte « Résumé IA » en haut).
+export function noteAiSection({ path, resolve, onEdit, onOpen, content = () => '', onSaved = () => {} }) {
   const box = h('div', { class: 'panel-section note-ai', 'data-slot': 'note-ai', hidden: true });
   views.set(path, () => { if (box.isConnected) draw(); });
   aiReady().then((ok) => { if (ok) { box.hidden = false; draw(); } });
@@ -63,6 +64,15 @@ export function noteAiSection({ path, resolve, onEdit, onOpen }) {
   function draw() {
     const r = results.get(path);
     const title = h('h3', {}, ico('sparkles', 'ic-s'), ` ${T('Résumé IA')}`);
+    const auto = autoSummaryOf(content());
+    if (!r && auto) {
+      // v0.17.8 : le résumé déjà écrit dans la note (automatique ou fait ici) se voit aussi dans le panneau
+      const sum = h('div', { class: 'note-ai-sum md', 'data-note-ai': 'summary', 'data-note-ai-auto': '' });
+      sum.append(renderMarkdown(auto, { path, resolve }).fragment);
+      box.replaceChildren(title, sum, h('button', { type: 'button', class: 'btn small note-ai-go', 'data-note-ai': 'run', 'data-sound': 'open', onclick: run },
+        ico('refresh', 'ic-s'), T('Refaire et proposer des liens')));
+      return;
+    }
     if (!r) {
       box.replaceChildren(title, h('button', { type: 'button', class: 'btn small note-ai-go', 'data-note-ai': 'run', 'data-sound': 'open', onclick: run },
         ico('sparkles', 'ic-s'), T('Résumer et proposer des liens')));
@@ -94,8 +104,9 @@ export function noteAiSection({ path, resolve, onEdit, onOpen }) {
       : [h('div', { class: 'empty', text: T('Aucune autre note ne semble liée.') })];
     box.replaceChildren(title, sum,
       h('div', { class: 'note-ai-actions' },
-        h('button', { type: 'button', class: 'btn small', 'data-note-ai': 'insert', disabled: !r.summary || r.inserted, onclick: () => { onEdit((c) => addSummary(c, r.summary)); r.inserted = true; draw(); } },
-          ico(r.inserted ? 'check' : 'plus', 'ic-s'), r.inserted ? T('Ajouté') : T('Ajouter en haut de la note')),
+        r.saved ? h('span', { class: 'badge ok', 'data-note-ai': 'saved', text: T('Écrit en haut de la note') })
+          : h('button', { type: 'button', class: 'btn small', 'data-note-ai': 'insert', disabled: !r.summary || r.inserted, onclick: () => { onEdit((c) => addSummary(c, r.summary)); r.inserted = true; draw(); } },
+            ico(r.inserted ? 'check' : 'plus', 'ic-s'), r.inserted ? T('Ajouté') : T('Ajouter en haut de la note')),
         h('button', { type: 'button', class: 'btn ghost small', title: T('Refaire'), 'aria-label': T('Refaire'), onclick: run }, ico('refresh', 'ic-s'))),
       h('h4', { class: 'note-ai-sub', text: `${T('Liens proposés')} · ${r.links.length}` }),
       ...links);
@@ -109,16 +120,17 @@ export function noteAiSection({ path, resolve, onEdit, onOpen }) {
     draw();
     let last = 0;
     try {
-      await streamLines('/api/v1/ai/summary', { path }, {
+      await streamLines('/api/v1/ai/summary', { path, save: true }, {
         signal: ctrl.signal,
         on: {
           delta: (t) => { r.text += t; if (Date.now() - last > 80) { last = Date.now(); refresh(); } },
           reset: () => { r.text = ''; refresh(); },
-          done: (o) => { r.summary = o.summary || ''; r.links = o.links || []; },
+          done: (o) => { r.summary = o.summary || ''; r.links = o.links || []; r.saved = o.saved === true; },
         },
       });
       if (results.get(path) !== r) return;
       r.status = 'done';
+      if (r.saved) onSaved();
     } catch (e) {
       if (ctrl.signal.aborted) return;
       r.status = 'error'; r.error = T(e.message || 'Erreur');

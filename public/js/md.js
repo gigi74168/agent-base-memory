@@ -64,8 +64,36 @@ function markedInstance() {
   return _marked;
 }
 
+// v0.17.8 : le résumé automatique (bloc <!-- abm-resume --> en bas de la note) s'affiche en carte
+// bien visible en haut de la note, et plus en citation perdue tout en bas.
+export const AUTO_SUM_RE = /\n*<!-- abm-resume v=[0-9a-f]{6,40} -->\n([\s\S]*?)\n<!-- \/abm-resume -->\n?/;
+export function autoSummaryOf(text) {
+  const m = String(text ?? '').match(AUTO_SUM_RE);
+  if (!m) return '';
+  return m[1].split('\n').map((l) => l.replace(/^>\s?/, '')).join('\n').replace(/^\s*\*\*[^*]{1,40}\*\*\s*:\s*/, '').trim();
+}
+function autoSummaryCard(summary) {
+  const card = document.createElement('aside');
+  card.className = 'auto-sum-card';
+  card.dataset.autoSum = '';
+  const head = document.createElement('div');
+  head.className = 'auto-sum-head';
+  head.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2l1.8 5.4L19 9l-5.2 1.6L12 16l-1.8-5.4L5 9l5.2-1.6zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
+  const b = document.createElement('b');
+  b.textContent = T('Résumé IA');
+  head.append(b);
+  const body = document.createElement('div');
+  body.className = 'auto-sum-text';
+  body.innerHTML = window.DOMPurify.sanitize(markedInstance().parse(summary), { USE_PROFILES: { html: true }, FORBID_ATTR: ['style'], FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe'] });
+  card.append(head, body);
+  return card;
+}
+
 export function renderMarkdown(text, { path = '', resolve, allowStyle = false }) {
-  const { fm, body } = splitFrontmatter(text);
+  const split = splitFrontmatter(text);
+  const { fm } = split;
+  const autoSum = autoSummaryOf(split.body);
+  const body = autoSum ? split.body.replace(AUTO_SUM_RE, '\n') : split.body;
   let src = outsideCode(body, (part) => part
     .replace(/!\[\[([^\[\]\n|]+?)(?:\|([^\]\n]*))?\]\]/g, (_m, target, size) => {
       const r = resolve(target.split('#')[0], path);
@@ -104,6 +132,11 @@ export function renderMarkdown(text, { path = '', resolve, allowStyle = false })
   const tpl = document.createElement('template');
   tpl.innerHTML = clean;
   const root = tpl.content;
+  if (autoSum) {
+    const card = autoSummaryCard(autoSum);
+    const first = root.firstElementChild;
+    if (first && /^H1$/.test(first.tagName)) first.after(card); else root.prepend(card);
+  }
   // images relatives -> /files/…
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   root.querySelectorAll('img[src]').forEach((img) => {
