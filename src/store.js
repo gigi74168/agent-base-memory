@@ -24,6 +24,19 @@ function relPosix(from, to) {
   return r || path.posix.basename(to);
 }
 
+function buildPathIndex(pool) {
+  const byLowerPath = new Map();
+  const byLowerName = new Map();
+  for (const k of pool.keys()) {
+    const lk = k.toLowerCase();
+    if (!byLowerPath.has(lk)) byLowerPath.set(lk, k);
+    const name = lk.includes('/') ? lk.slice(lk.lastIndexOf('/') + 1) : lk;
+    const cur = byLowerName.get(name);
+    if (!cur || k.length < cur.length) byLowerName.set(name, k);
+  }
+  return { byLowerPath, byLowerName };
+}
+
 // Émet « change » ({ changes: [{ path, kind, version?, deleted? }], author, revision }) à chaque modification vue :
 // par l'API, le MCP, l'appli ou directement dans le dossier de l'hôte (modification en direct sur les autres appareils).
 export class NoteStore extends EventEmitter {
@@ -39,6 +52,8 @@ export class NoteStore extends EventEmitter {
     this.notes = new Map(); // chemin -> métadonnées
     this.files = new Map(); // chemin -> { size, mtimeMs } pour les fichiers non .md (images…)
     this.cache = new Map(); // chemin -> { mtimeMs, size, meta }
+    this._noteIdx = null;
+    this._fileIdx = null;
     this.revision = 0;
     this.lastScan = 0;
     this.dirty = true;
@@ -123,7 +138,7 @@ export class NoteStore extends EventEmitter {
         || seenFiles.size !== this.files.size || changes.length > 0;
       this.notes = seenNotes;
       this.files = seenFiles;
-      if (changed) { this.revision++; this._linkCache = null; }
+      if (changed) { this.revision++; this._noteIdx = null; this._fileIdx = null; this._linkCache = null; }
       this.lastScan = Date.now();
       if (changes.length) {
         const author = this._author || null; this._author = null;
@@ -150,6 +165,16 @@ export class NoteStore extends EventEmitter {
     };
   }
 
+  _noteIndex() {
+    if (!this._noteIdx) this._noteIdx = buildPathIndex(this.notes);
+    return this._noteIdx;
+  }
+
+  _fileIndex() {
+    if (!this._fileIdx) this._fileIdx = buildPathIndex(this.files);
+    return this._fileIdx;
+  }
+
   // Résout la cible d'un lien vers un chemin de note (ou de fichier) existant.
   resolveLink(target, fromPath = '') {
     const t = target.replace(/\\/g, '/').trim();
@@ -167,15 +192,14 @@ export class NoteStore extends EventEmitter {
       candidates.push(fromDir ? `${fromDir}/${withExt}` : withExt);
     }
     for (const c of candidates) if (pool.has(c)) return c;
-    const lc = candidates.map((c) => c.toLowerCase());
-    for (const k of pool.keys()) if (lc.includes(k.toLowerCase())) return k;
-    // par nom de fichier, partout dans le coffre (comme Obsidian) ; le plus court chemin gagne
-    const wanted = withExt.split('/').pop().toLowerCase();
-    let best = null;
-    for (const k of pool.keys()) {
-      if (k.split('/').pop().toLowerCase() === wanted && (!best || k.length < best.length)) best = k;
+    const idx = isFile ? this._fileIndex() : this._noteIndex();
+    for (const c of candidates) {
+      const hit = idx.byLowerPath.get(c.toLowerCase());
+      if (hit) return hit;
     }
-    return best;
+    // par nom de fichier, partout dans le coffre (comme Obsidian) ; le plus court chemin gagne
+    const wanted = (withExt.includes('/') ? withExt.slice(withExt.lastIndexOf('/') + 1) : withExt).toLowerCase();
+    return idx.byLowerName.get(wanted) || null;
   }
 
   linkIndex() {
@@ -283,9 +307,11 @@ export class NoteStore extends EventEmitter {
     const st = await fs.stat(abs);
     let meta = this.notes.get(p);
     if (!meta || meta.version !== versionOf(content)) {
+      const had = this.notes.has(p);
       meta = this.buildMeta(p, content, st);
       this.notes.set(p, meta);
       this.cache.set(p, { mtimeMs: st.mtimeMs, size: st.size, meta });
+      if (!had) this._noteIdx = null;
       this._linkCache = null;
     }
     return { ...this.publicMeta(meta, { withLinks: true }), content };
