@@ -3,12 +3,28 @@
 //  - personne invitée : <données>/.agent-base-memory/users/<id>/ ;
 //  - espace partagé : <données>/.agent-base-memory/shared/.
 // Chaque base a son index, sa corbeille et son historique Git. Elles s'ouvrent à la première utilisation.
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NoteStore, APP_DIR } from './store.js';
 import { GitHistory } from './git.js';
 
 export const SHARED = 'shared';
 export const BASE_COOKIE = 'abm_base';
+
+async function dirBytes(dir) {
+  let total = 0;
+  const walk = async (d) => {
+    const entries = await fs.readdir(d, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) await walk(p);
+      else if (e.isFile()) total += (await fs.stat(p).catch(() => ({ size: 0 }))).size;
+    }
+  };
+  await walk(dir);
+  return total;
+}
 
 export function baseKey(user, base) {
   if (base === SHARED) return SHARED;
@@ -21,6 +37,7 @@ export class Bases {
     this.quotaOf = quotaOf; // (clé de base) -> octets ou null
     this.storeOpts = storeOpts;
     this.log = log;
+    this.maxOpen = Math.max(2, Number(config.maxOpenBases) || 16);
     this.map = new Map([['owner', { store: owner, git: ownerGit }]]);
     owner.baseKey = 'owner';
     this.loading = new Map();
@@ -41,9 +58,48 @@ export class Bases {
     return path.join(this.config.dataDir, APP_DIR, 'users', id);
   }
 
+  _touch(key, entry) {
+    if (key === 'owner') return;
+    this.map.delete(key);
+    this.map.set(key, entry);
+  }
+
+  _trimLru() {
+    while (this.map.size > this.maxOpen) {
+      let victim = null;
+      for (const k of this.map.keys()) {
+        if (k !== 'owner') { victim = k; break; }
+      }
+      if (!victim) break;
+      this.evict(victim);
+    }
+  }
+
+  evict(key) {
+    if (!key || key === 'owner') return false;
+    const entry = this.map.get(key);
+    if (!entry) return false;
+    this.map.delete(key);
+    try { entry.store.close(); } catch { /* déjà fermé */ }
+    return true;
+  }
+
+  // Espace utilisé sans ouvrir ni épingler le NoteStore/watcher en mémoire.
+  async diskUsage(key) {
+    const have = this.map.get(key);
+    if (have) {
+      await have.store.ensureFresh();
+      return have.store.usedBytes();
+    }
+    return dirBytes(this.rootOf(key));
+  }
+
   async get(key) {
     const have = this.map.get(key);
-    if (have) return have.store;
+    if (have) {
+      this._touch(key, have);
+      return have.store;
+    }
     if (!this.loading.has(key)) {
       this.loading.set(key, (async () => {
         const root = this.rootOf(key);
@@ -54,6 +110,7 @@ export class Bases {
         store.baseKey = key;
         store.quota = () => this.quotaOf(key);
         this.map.set(key, { store, git });
+        this._trimLru();
         for (const fn of this.openers) { try { fn(store, key); } catch (e) { this.log.warn?.(`base ${key}: ${e.message}`); } }
         return store;
       })().finally(() => this.loading.delete(key)));

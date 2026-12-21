@@ -106,7 +106,7 @@ test('chat : bouton Web (moteur intégré par défaut, ou SearXNG), résultats d
   const s = await startServer();
   const { srv, seen } = fakeServer();
   const url = await listen(srv);
-  process.env.ABM_WEB_DDG_URL = `${url}/ddg`; process.env.ABM_WEB_WIKI_URL = `${url}/wiki`;
+  process.env.ABM_WEB_DDG_URL = `${url}/ddg`; process.env.ABM_WEB_WIKI_URL = `${url}/wiki`; process.env.ABM_WEB_DDG_LITE_URL = `${url}/lite`;
   try {
     await s.req('PUT', '/api/v1/code-ai', { body: { provider: 'ollama', url, model: 'm', chatEnabled: true } });
     let st = await s.req('GET', '/api/v1/ai');
@@ -147,7 +147,7 @@ test('chat : bouton Web (moteur intégré par défaut, ou SearXNG), résultats d
     const done = out.at(-1);
     assert.equal(done.type, 'done');
     assert.deepEqual(done.web, [{ title: 'Météo Annecy', url: 'https://meteo.example/annecy', n: 1 }]);
-  } finally { await s.close(); await shut(srv); delete process.env.ABM_WEB_DDG_URL; delete process.env.ABM_WEB_WIKI_URL; }
+  } finally { await s.close(); await shut(srv); delete process.env.ABM_WEB_DDG_URL; delete process.env.ABM_WEB_WIKI_URL; delete process.env.ABM_WEB_DDG_LITE_URL; }
 });
 
 test('chat : si SearXNG refuse le JSON, la réponse arrive quand même', async () => {

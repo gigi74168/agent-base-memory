@@ -31,6 +31,7 @@ env:
 jobs:
   preparer:
     name: Préparer la version
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -67,11 +68,35 @@ jobs:
           git push origin "$TAG"
           echo "created=true" >> "$GITHUB_OUTPUT"
 
+  verifier:
+    name: Tester avant publication (npm test + smoke Docker)
+    needs: preparer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparer.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: agent-base-memory:release-test
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
+      - name: Test de fumée (PUID/PGID, lecture seule, API, MCP, images, git)
+        run: scripts/docker-smoke.sh agent-base-memory:release-test
+
   image:
     name: Image Docker (amd64 + arm64)
-    needs: preparer
-    # un tag poussé à la main déclenche déjà « Image Docker » ; un tag créé ici ne le déclenche pas, on construit donc l'image ici
-    if: needs.preparer.outputs.created == 'true' || github.event_name == 'workflow_dispatch'
+    needs: [preparer, verifier]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -103,14 +128,16 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=multi
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=multi
           cache-to: type=gha,mode=max,scope=multi
           provenance: false
 
   publier:
     name: Publier la release
     needs: [preparer, image]
-    if: always() && needs.preparer.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped')
+    if: needs.preparer.result == 'success' && needs.image.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

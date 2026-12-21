@@ -6,10 +6,12 @@ import crypto from 'node:crypto';
 import { generateSecret, verifyTotp, otpauthUri } from './totp.js';
 import { HttpError, badRequest } from './errors.js';
 import { APP_DIR } from './store.js';
+import { createJsonSaver } from './json-file.js';
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 export const TOKEN_PREFIX = 'abm_';
 export const SESSION_COOKIE = 'abm_session';
+export const SETUP_COOKIE = 'abm_setup';
 const SHORT_SESSION_MS = 12 * 3600000;
 const INVITE_MS = 7 * 86400000; // un lien d'invitation marche 7 jours
 const MAX_MEMBERS = 50;
@@ -55,16 +57,28 @@ export class RateLimiter {
   constructor({ max = 8, windowMs = 15 * 60 * 1000 } = {}) {
     this.max = max; this.windowMs = windowMs; this.hits = new Map();
   }
-  check(key) {
-    const now = Date.now();
+  _fresh(key, now = Date.now()) {
     const h = (this.hits.get(key) || []).filter((t) => now - t < this.windowMs);
-    this.hits.set(key, h);
-    if (h.length >= this.max) {
-      const retry = Math.ceil((this.windowMs - (now - h[0])) / 1000);
+    if (h.length) this.hits.set(key, h);
+    else this.hits.delete(key);
+    return h;
+  }
+  count(key) { return this._fresh(key).length; }
+  check(key, extra = 0) {
+    const now = Date.now();
+    const h = this._fresh(key, now);
+    if (h.length + extra >= this.max) {
+      const retry = h.length ? Math.ceil((this.windowMs - (now - h[0])) / 1000) : Math.ceil(this.windowMs / 1000);
       throw new HttpError(429, 'too_many_attempts', `Trop d'essais. Réessaie dans ${Math.ceil(retry / 60)} min.`, { retryAfter: retry });
     }
   }
-  fail(key) { const h = this.hits.get(key) || []; h.push(Date.now()); this.hits.set(key, h); }
+  fail(key) {
+    const now = Date.now();
+    const h = this._fresh(key, now);
+    h.push(now);
+    if (this.hits.size > 10000) this.hits.delete(this.hits.keys().next().value);
+    this.hits.set(key, h);
+  }
   reset(key) { this.hits.delete(key); }
 }
 
@@ -147,9 +161,17 @@ export class AuthStore {
     this.pending = null; // configuration en cours (secret TOTP pas encore confirmé)
     this.invitePending = new Map(); // invitations en cours : id du compte -> mot de passe et secret TOTP pas encore confirmés
     this.loginLimiter = new RateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
-    this.globalLimiter = new RateLimiter({ max: 60, windowMs: 15 * 60 * 1000 });
-    this.saving = Promise.resolve();
+    this.userLimiter = new RateLimiter({ max: 12, windowMs: 15 * 60 * 1000 });
+    this.setupLimiter = new RateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
+    this.passwordLimiter = new RateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
+    this.loginInFlight = new Map();
+    this._saver = createJsonSaver(this.file, () => this.data, {
+      mode: 0o600,
+      afterSave: async () => { this.diskMtime = await this.readMtime(); },
+    });
   }
+
+  get saving() { return this._saver.idle(); }
 
   async init() {
     await fs.mkdir(path.dirname(this.file), { recursive: true });
@@ -194,14 +216,7 @@ export class AuthStore {
   }
 
   save() {
-    const job = this.saving.then(async () => {
-      const tmp = this.file + '.tmp';
-      await fs.writeFile(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
-      await fs.rename(tmp, this.file);
-      this.diskMtime = await this.readMtime();
-    });
-    this.saving = job.catch(() => {});
-    return job;
+    return this._saver.save();
   }
 
   isConfigured() { return Boolean(this.data?.user?.totpEnabled); }
@@ -236,21 +251,35 @@ export class AuthStore {
     if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u) || FORBIDDEN_NAMES.has(u.toLowerCase())) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
     validatePassword(password);
     const secret = generateSecret();
-    this.pending = { username: u, passwordHash: await hashPassword(password), totpSecret: secret, expires: Date.now() + 15 * 60 * 1000 };
-    return { secret, otpauth: otpauthUri({ secret, account: u, issuer: 'Agent Base Memory' }) };
+    const setupNonce = crypto.randomBytes(16).toString('base64url');
+    this.pending = { username: u, passwordHash: await hashPassword(password), totpSecret: secret, nonce: setupNonce, expires: Date.now() + 15 * 60 * 1000 };
+    return { secret, otpauth: otpauthUri({ secret, account: u, issuer: 'Agent Base Memory' }), setupNonce };
   }
 
-  async confirmSetup({ code }) {
+  async confirmSetup({ code, setupNonce, ip = '' }) {
     if (this.isConfigured()) throw new HttpError(409, 'already_configured', 'Le compte existe déjà.');
+    const limKey = `setup:${ip || 'local'}`;
+    this.setupLimiter.check(limKey);
     if (!this.pending || this.pending.expires < Date.now()) throw badRequest('Configuration expirée, recommence.', 'setup_expired');
+    if (this.pending.nonce) {
+      const provided = typeof setupNonce === 'string' ? setupNonce : '';
+      if (provided.length !== this.pending.nonce.length || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(this.pending.nonce))) {
+        this.setupLimiter.fail(limKey);
+        throw new HttpError(403, 'bad_setup_nonce', 'Session d\'installation invalide, recommence depuis le début.');
+      }
+    }
     const counter = verifyTotp(this.pending.totpSecret, code);
-    if (counter == null) throw badRequest('Code à 6 chiffres incorrect. Vérifie l\'heure du téléphone.', 'bad_code');
+    if (counter == null) {
+      this.setupLimiter.fail(limKey);
+      throw badRequest('Code à 6 chiffres incorrect. Vérifie l\'heure du téléphone.', 'bad_code');
+    }
     this.data.user = {
       username: this.pending.username, passwordHash: this.pending.passwordHash,
       totpSecret: this.pending.totpSecret, totpEnabled: true, lastTotpCounter: counter, createdAt: new Date().toISOString(),
     };
     this.pending = null;
     this.setupToken = null;
+    this.setupLimiter.reset(limKey);
     await this.save();
     return this.issueSession();
   }
@@ -260,25 +289,40 @@ export class AuthStore {
   async login({ username, password, code, ip, remember = true }) {
     if (!this.isConfigured()) throw new HttpError(409, 'not_configured', 'Configure d\'abord le compte.');
     const key = `ip:${ip}`;
-    this.loginLimiter.check(key);
-    this.globalLimiter.check('all');
-    const found = typeof username === 'string' ? this.findByName(username) : null;
-    const u = found?.u;
-    // même calcul (scrypt) que le compte existe ou non : pas d'indice sur les identifiants
-    const okPass = await verifyPassword(password ?? '', (u || this.data.user).passwordHash);
+    const userKey = `user:${String(username || '').trim().toLowerCase()}`;
+    const pIp = this.loginInFlight.get(key) || 0;
+    const pUser = this.loginInFlight.get(userKey) || 0;
+    this.loginLimiter.check(key, pIp);
+    this.userLimiter.check(userKey, pUser);
+    this.loginInFlight.set(key, pIp + 1);
+    this.loginInFlight.set(userKey, pUser + 1);
+    let found, u, okPass;
+    try {
+      found = typeof username === 'string' ? this.findByName(username) : null;
+      u = found?.u;
+      // même calcul (scrypt) que le compte existe ou non : pas d'indice sur les identifiants
+      okPass = await verifyPassword(password ?? '', (u || this.data.user).passwordHash);
+    } finally {
+      for (const k of [key, userKey]) {
+        const left = (this.loginInFlight.get(k) || 1) - 1;
+        if (left <= 0) this.loginInFlight.delete(k);
+        else this.loginInFlight.set(k, left);
+      }
+    }
     if (!u || !okPass) {
-      this.loginLimiter.fail(key); this.globalLimiter.fail('all');
+      this.loginLimiter.fail(key); this.userLimiter.fail(userKey);
       throw new HttpError(401, 'bad_credentials', 'Identifiant ou mot de passe incorrect.');
     }
     const counter = verifyTotp(u.totpSecret, code, { lastCounter: u.lastTotpCounter ?? -1 });
     if (counter == null) {
-      this.loginLimiter.fail(key); this.globalLimiter.fail('all');
+      this.loginLimiter.fail(key); this.userLimiter.fail(userKey);
       throw new HttpError(401, 'bad_code', 'Code à 6 chiffres incorrect ou déjà utilisé.');
     }
     u.lastTotpCounter = counter;
     u.lastLoginAt = new Date().toISOString();
     await this.save();
     this.loginLimiter.reset(key);
+    this.userLimiter.reset(userKey);
     return this.issueSession({ id: found.id, remember: remember !== false && remember !== 'false' && remember !== 0 });
   }
 
@@ -336,13 +380,22 @@ export class AuthStore {
   async changePassword({ currentPassword, newPassword, code, remember = true, user = 'owner' }) {
     const u = this.userRecord(user);
     if (!u) throw new HttpError(401, 'unauthorized', 'Compte introuvable.');
-    if (!(await verifyPassword(currentPassword ?? '', u.passwordHash))) throw new HttpError(401, 'bad_credentials', 'Mot de passe actuel incorrect.');
+    const limKey = `pw:${user}`;
+    this.passwordLimiter.check(limKey);
+    if (!(await verifyPassword(currentPassword ?? '', u.passwordHash))) {
+      this.passwordLimiter.fail(limKey);
+      throw new HttpError(401, 'bad_credentials', 'Mot de passe actuel incorrect.');
+    }
     const counter = verifyTotp(u.totpSecret, code, { lastCounter: u.lastTotpCounter ?? -1 });
-    if (counter == null) throw new HttpError(401, 'bad_code', 'Code à 6 chiffres incorrect.');
+    if (counter == null) {
+      this.passwordLimiter.fail(limKey);
+      throw new HttpError(401, 'bad_code', 'Code à 6 chiffres incorrect.');
+    }
     validatePassword(newPassword);
     u.passwordHash = await hashPassword(newPassword);
     u.lastTotpCounter = counter;
     this.bumpEpoch(user);
+    this.passwordLimiter.reset(limKey);
     await this.save();
     return this.issueSession({ remember, id: user });
   }

@@ -32,8 +32,14 @@ export async function startServer({ setup = true, env = {} } = {}) {
     let b = body;
     if (body !== undefined && !Buffer.isBuffer(body) && typeof body !== 'string') { b = JSON.stringify(body); h['Content-Type'] ??= 'application/json'; }
     const res = await fetch(base + url, { method, headers: h, body: b });
-    const set = res.headers.get('set-cookie');
-    if (set && set.startsWith('abm_session=')) cookie = set.split(';')[0];
+    const sets = res.headers.getSetCookie ? res.headers.getSetCookie() : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+    for (const set of sets) {
+      if (set.startsWith('abm_session=')) cookie = set.split(';')[0];
+      else if (set.startsWith('abm_setup=')) {
+        const pair = set.split(';')[0];
+        if (pair.length > 'abm_setup='.length) cookie = pair;
+      }
+    }
     if (raw) return res;
     const text = await res.text();
     let json = null;

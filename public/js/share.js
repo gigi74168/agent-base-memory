@@ -10,7 +10,7 @@ const ID = decodeURIComponent(location.pathname.split('/')[2] || '');
 const GRANT = location.pathname.startsWith('/g/');
 const base = GRANT ? `/api/v1/grants/${encodeURIComponent(ID)}` : `/api/share/${encodeURIComponent(ID)}`;
 const IMG = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i;
-const TEXT = new Set(['text', 'csv', 'code', 'document']);
+const TEXT = new Set(['text', 'sheet', 'board', 'code', 'document']);
 const S = { info: null, items: [], cur: null, resolve: () => null, es: null };
 const q = (o) => new URLSearchParams(o).toString();
 const raw = (path, extra = {}) => `${base}/raw?${q({ path, ...extra })}`;

@@ -6,6 +6,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { APP_DIR } from './store.js';
+import { writeJsonAtomic } from './json-file.js';
 import { badRequest, conflict, HttpError } from './errors.js';
 import { estimateTokens } from './stats.js';
 
@@ -219,6 +220,7 @@ export class CodeAI {
     if ('url' in body) {
       const u = cleanUrl(str(body.url, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+      if (u !== cleanUrl(next.url) && !(typeof body.key === 'string' && body.key.trim())) next.key = '';
       next.url = u;
     }
     if ('model' in body) next.model = str(body.model, 200).trim();
@@ -235,6 +237,7 @@ export class CodeAI {
     if ('webUrl' in body) {
       const u = cleanUrl(str(body.webUrl, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+      if (u !== cleanUrl(next.webUrl) && !(typeof body.webKey === 'string' && body.webKey.trim())) next.webKey = '';
       next.webUrl = u;
     }
     if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
@@ -247,10 +250,7 @@ export class CodeAI {
   }
 
   async save() {
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
-    await fs.rename(tmp, this.file);
+    await writeJsonAtomic(this.file, this.data, { mode: 0o600, space: 2 });
   }
 
   headers(s) {
@@ -663,7 +663,11 @@ export class CodeAI {
     if (this.managedByEnv) return this.envSettings;
     const s = { ...this.data };
     if (PROVIDERS[body.provider]) { if (body.provider !== s.provider) { s.key = ''; s.url = ''; } s.provider = body.provider; }
-    if (typeof body.url === 'string') s.url = cleanUrl(body.url);
+    if (typeof body.url === 'string') {
+      const u = cleanUrl(body.url);
+      if (u !== cleanUrl(s.url) && !(typeof body.key === 'string' && body.key.trim())) s.key = '';
+      s.url = u;
+    }
     if (typeof body.model === 'string') s.model = body.model.trim();
     if (typeof body.key === 'string' && body.key.trim()) s.key = body.key.trim();
     return s;

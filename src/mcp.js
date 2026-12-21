@@ -338,12 +338,12 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
 
   // ---------- tableaux de projet (kanban) ----------
   const cardSchema = z.object({
-    title: z.string().min(1),
+    title: z.string().min(1).max(300),
     priority: z.enum(PRIORITIES).optional().describe('low, medium, high ou urgent'),
-    area: z.string().optional().describe('domaine ou étiquette courte, ex : Design, Backend'),
-    project: z.string().optional(),
-    people: z.array(z.string()).optional().describe('personnes sur le ticket'),
-    notes: z.string().optional(),
+    area: z.string().max(100).optional().describe('domaine ou étiquette courte, ex : Design, Backend'),
+    project: z.string().max(100).optional(),
+    people: z.array(z.string().max(100)).max(50).optional().describe('personnes sur le ticket'),
+    notes: z.string().max(10_000).optional(),
   });
   const boardPath = (p) => (/\.board\.json$/i.test(p) ? p : `${String(p).replace(/\.json$/i, '')}.board.json`);
   const readBoard = async (p) => {
@@ -354,10 +354,10 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     title: 'Créer ou remplacer un tableau de projet',
     description: 'Crée ou remplace un tableau de projet (kanban) .board.json : un titre, des colonnes (par défaut Backlog, À faire, En cours, À vérifier, Fait) et des tickets (titre, priorité, domaine, projet, personnes, notes). L\'utilisateur le voit et le modifie dans l\'appli (glisser-déposer). Passe expected_version pour ne pas écraser une modification.',
     inputSchema: {
-      path: z.string().min(1).describe('ex : projets/Site web.board.json (.board.json ajouté si absent)'),
-      title: z.string().optional(),
-      columns: z.array(z.object({ name: z.string().min(1), cards: z.array(cardSchema).optional() })).optional().describe('Laisse vide pour les 5 colonnes par défaut'),
-      expected_version: z.string().optional(),
+      path: z.string().min(1).max(500).describe('ex : projets/Site web.board.json (.board.json ajouté si absent)'),
+      title: z.string().max(200).optional(),
+      columns: z.array(z.object({ name: z.string().min(1).max(100), cards: z.array(cardSchema).max(500).optional() })).max(30).optional().describe('Laisse vide pour les 5 colonnes par défaut'),
+      expected_version: z.string().max(64).optional(),
     },
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
   }, wrap(async ({ path, title, columns, expected_version }) => {
@@ -368,7 +368,7 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
   server.registerTool('add_board_card', {
     title: 'Ajouter un ticket à un tableau de projet',
     description: 'Ajoute un ticket dans une colonne d\'un tableau .board.json (la première colonne si column est vide). Renvoie le ticket avec son identifiant (ex : T-12).',
-    inputSchema: { path: z.string().min(1), column: z.string().optional().describe('nom ou id de la colonne, ex : À faire'), ...cardSchema.shape },
+    inputSchema: { path: z.string().min(1).max(500), column: z.string().max(100).optional().describe('nom ou id de la colonne, ex : À faire'), ...cardSchema.shape },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, wrap(async ({ path, column, ...card }) => {
     const { file, board } = await readBoard(path);
@@ -379,7 +379,7 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
   server.registerTool('move_board_card', {
     title: 'Déplacer un ticket',
     description: 'Change un ticket de colonne dans un tableau .board.json (par son id, ex : T-3, ou son titre exact). position : place dans la colonne, à partir de 0 (à la fin par défaut).',
-    inputSchema: { path: z.string().min(1), card: z.string().min(1), column: z.string().min(1), position: z.number().int().min(0).optional() },
+    inputSchema: { path: z.string().min(1).max(500), card: z.string().min(1).max(300), column: z.string().min(1).max(100), position: z.number().int().min(0).max(5000).optional() },
     annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, wrap(async ({ path, card, column, position }) => {
     const { file, board } = await readBoard(path);
@@ -392,8 +392,8 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     title: 'Déposer un fichier',
     description: 'Dépose un fichier encodé en base64 dans la base : Word/Excel/PowerPoint, PDF, modèles 3D (glb, gltf, obj, stl, 3mf, ply)… Ne remplace jamais un fichier existant : ajoute (2), (3)… au nom. Pour l\'afficher dans une note : ![[nom-du-fichier]].',
     inputSchema: {
-      path: z.string().min(1).describe('ex : documents/rapport.docx, 3d/support-camera.stl'),
-      data_base64: z.string().min(1),
+      path: z.string().min(1).max(500).describe('ex : documents/rapport.docx, 3d/support-camera.stl'),
+      data_base64: z.string().min(1).max(36 * 1024 * 1024),
     },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, wrap(async ({ path, data_base64 }) => {
@@ -405,14 +405,14 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     title: 'Envoyer un gros fichier en morceaux',
     description: 'Pour un fichier trop lourd pour un seul appel (page .html, note, tableur, PDF, modèle 3D…) : découpe le contenu en morceaux d\'environ 100 Ko et envoie-les un par un, dans l\'ordre ou non. Le morceau 1 (sans upload_id) renvoie upload_id : repasse-le avec les morceaux suivants, avec le même path et le même total_parts. Quand tous les morceaux sont arrivés, le fichier est enregistré (champ "saved") : en texte, il remplace le fichier existant comme write_file/write_note ; en base64, il est ajouté sans écraser, comme upload_file. Un envoi non fini est oublié au bout d\'une heure.',
     inputSchema: {
-      path: z.string().min(1).describe('ex : pages/liquid-glass.html, notes/Gros compte rendu.md, 3d/piece.stl'),
-      part: z.number().int().min(1).describe('Numéro du morceau, à partir de 1'),
+      path: z.string().min(1).max(500).describe('ex : pages/liquid-glass.html, notes/Gros compte rendu.md, 3d/piece.stl'),
+      part: z.number().int().min(1).max(2000).describe('Numéro du morceau, à partir de 1'),
       total_parts: z.number().int().min(1).max(2000).describe('Nombre total de morceaux'),
-      data: z.string().describe('Le morceau : texte brut, ou base64 si encoding = base64 (découpe le base64 complet, pas le fichier)'),
+      data: z.string().max(10 * 1024 * 1024).describe('Le morceau : texte brut, ou base64 si encoding = base64 (découpe le base64 complet, pas le fichier)'),
       encoding: z.enum(['text', 'base64']).optional().describe('text (par défaut) pour .html, .md, .csv, code ; base64 pour PDF, Office, 3D, images'),
-      upload_id: z.string().optional().describe('Renvoyé par le morceau 1, obligatoire pour les suivants'),
+      upload_id: z.string().max(64).optional().describe('Renvoyé par le morceau 1, obligatoire pour les suivants'),
       mode: z.enum(['upsert', 'create']).optional().describe('Texte seulement : create échoue si le fichier existe déjà'),
-      expected_version: z.string().optional().describe('Texte seulement : version lue avant, pour ne pas écraser une modification'),
+      expected_version: z.string().max(64).optional().describe('Texte seulement : version lue avant, pour ne pas écraser une modification'),
     },
     annotations: { destructiveHint: true, openWorldHint: false },
   }, wrap(async ({ path, part, total_parts, data, encoding = 'text', upload_id, mode = 'upsert', expected_version }) => json(

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import fssync from 'node:fs';
 import path from 'node:path';
 import { APP_DIR } from './store.js';
+import { writeJsonAtomic } from './json-file.js';
 
 const KEEP_DAYS = 90;
 const KEEP_TOKEN_DAYS = 400; // pour la grille de l'année
@@ -192,10 +193,7 @@ export class StatsStore {
   async flush() {
     clearTimeout(this._timer); this._timer = null;
     this.prune();
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(this.data));
-    await fs.rename(tmp, this.file);
+    await writeJsonAtomic(this.file, this.data, { mode: 0o600, space: 0 });
   }
 
   // À l'arrêt : écrit tout de suite ce qui attend (sans attendre la minuterie).

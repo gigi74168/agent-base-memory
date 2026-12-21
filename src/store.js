@@ -37,6 +37,76 @@ function buildPathIndex(pool) {
   return { byLowerPath, byLowerName };
 }
 
+const normSearch = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const TOKEN_RE = /[\p{L}\p{N}_]+/gu;
+
+function countTokens(text) {
+  const counts = new Map();
+  const norm = normSearch(text);
+  TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = TOKEN_RE.exec(norm))) {
+    const tok = m[0];
+    counts.set(tok, (counts.get(tok) || 0) + 1);
+  }
+  return counts;
+}
+
+// Réécrit les [[wikilinks]] et liens Markdown [txt](chemin.md) qui résolvent exactement vers `from`, en ignorant le code.
+function rewriteLinksInMarkdown(text, { from, to, referrerPath, newReferrerPath, resolveLink }) {
+  const fromNoExt = from.replace(/\.md$/i, '');
+  const toNoExt = to.replace(/\.md$/i, '');
+  const sameName = baseName(from) === baseName(to);
+  const newName = baseName(to);
+  const rewriteSegment = (seg) => {
+    let out = seg.replace(/(!?\[\[)([^\]]+)(\]\])/g, (full, open, inner, close) => {
+      const pipe = inner.indexOf('|');
+      const targetPart = pipe === -1 ? inner : inner.slice(0, pipe);
+      const alias = pipe === -1 ? '' : inner.slice(pipe);
+      const hash = targetPart.indexOf('#');
+      const rawTarget = (hash === -1 ? targetPart : targetPart.slice(0, hash)).trim();
+      const heading = hash === -1 ? '' : targetPart.slice(hash);
+      if (!rawTarget) return full;
+      if (resolveLink(rawTarget, referrerPath) !== from) return full;
+      const hadExt = /\.md$/i.test(rawTarget);
+      const hadSlash = /[/\\]/.test(rawTarget);
+      const nextTarget = hadSlash
+        ? (hadExt ? to : toNoExt)
+        : (sameName ? rawTarget : (hadExt ? `${newName}.md` : newName));
+      return `${open}${nextTarget}${heading}${alias}${close}`;
+    });
+    out = out.replace(/(!?\[[^\]]*\]\()([^)\s]+)(\))/g, (full, open, href, close) => {
+      if (/^(?:https?:|mailto:|data:|#)/i.test(href)) return full;
+      const hash = href.indexOf('#');
+      const rawHref = hash === -1 ? href : href.slice(0, hash);
+      const anchor = hash === -1 ? '' : href.slice(hash);
+      if (!rawHref) return full;
+      let decoded = rawHref;
+      try { decoded = decodeURIComponent(rawHref); } catch { /* garder brut */ }
+      if (resolveLink(decoded, referrerPath) !== from) return full;
+      const rel = relPosix(dirName(newReferrerPath), to);
+      const nextHref = rawHref.includes('%') ? rel.split('/').map(encodeURIComponent).join('/') : rel;
+      return `${open}${nextHref}${anchor}${close}`;
+    });
+    return out;
+  };
+  // Sépare les blocs de code (``` / ~~~) et le code inline (`...`) du texte Markdown.
+  const lines = text.split(/(\r?\n)/);
+  let fence = null;
+  for (let i = 0; i < lines.length; i += 2) {
+    const line = lines[i];
+    const fm = line.match(/^[ \t]*(`{3,}|~{3,})/);
+    if (fm) {
+      if (!fence) fence = fm[1][0];
+      else if (fm[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    lines[i] = line.split(/(`+[^`]*`+)/g).map((part, idx) => (idx % 2 === 1 ? part : rewriteSegment(part))).join('');
+  }
+  return lines.join('');
+}
+
 // Émet « change » ({ changes: [{ path, kind, version?, deleted? }], author, revision }) à chaque modification vue :
 // par l'API, le MCP, l'appli ou directement dans le dossier de l'hôte (modification en direct sur les autres appareils).
 export class NoteStore extends EventEmitter {
@@ -147,7 +217,7 @@ export class NoteStore extends EventEmitter {
         || seenFiles.size !== this.files.size || changes.length > 0;
       this.notes = seenNotes;
       this.files = seenFiles;
-      if (changed) { this.revision++; this._noteIdx = null; this._fileIdx = null; this._linkCache = null; }
+      if (changed) { this.revision++; this._noteIdx = null; this._fileIdx = null; this._linkCache = null; this._searchIdx = null; }
       this.lastScan = Date.now();
       if (changes.length) {
         const author = this._author || null;
@@ -405,42 +475,95 @@ export class NoteStore extends EventEmitter {
     return { revision: this.revision, nodes, links };
   }
 
+  searchIndex() {
+    if (this._searchIdx) return this._searchIdx;
+    const byToken = new Map();
+    const metaNorm = new Map();
+    for (const [p, meta] of this.notes) {
+      metaNorm.set(p, {
+        title: normSearch(meta.title),
+        path: normSearch(meta.path),
+        tags: normSearch(meta.tags.join(' ')),
+      });
+      for (const [tok, count] of countTokens(meta._text)) {
+        let posting = byToken.get(tok);
+        if (!posting) { posting = new Map(); byToken.set(tok, posting); }
+        posting.set(p, count);
+      }
+    }
+    this._searchIdx = { byToken, metaNorm };
+    return this._searchIdx;
+  }
+
   async search(query, { limit = 20, tag = null, folder = null } = {}) {
     await this.ensureFresh();
     const q = String(query || '').trim().toLowerCase();
     if (!q) return [];
     const terms = q.split(/\s+/).filter(Boolean).slice(0, 12);
-    const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const nterms = terms.map(norm);
+    const normQ = normSearch(q);
+    const nterms = terms.map(normSearch);
+    const tagNorm = tag ? String(tag).replace(/^#/, '').toLowerCase() : null;
+    const { byToken, metaNorm } = this.searchIndex();
+    const isSimpleWord = (t) => /^[\p{L}\p{N}_]+$/u.test(t);
+
+    // Score par terme depuis l'index inversé (exact + sous-chaîne sur les clés uniques du vocabulaire).
+    const termHits = nterms.map((t) => {
+      if (!isSimpleWord(t)) return null;
+      const counts = new Map();
+      const exact = byToken.get(t);
+      if (exact) {
+        for (const [p, c] of exact) counts.set(p, c);
+      }
+      for (const [tok, posting] of byToken) {
+        if (tok === t || !tok.includes(t)) continue;
+        for (const [p, c] of posting) {
+          const prev = counts.get(p) || 0;
+          if (prev < 10) counts.set(p, prev + c);
+        }
+      }
+      return counts;
+    });
+
     const results = [];
-    for (const meta of this.notes.values()) {
-      if (tag && !meta.tags.some((t) => t.toLowerCase() === String(tag).replace(/^#/, '').toLowerCase())) continue;
+    for (const [relPath, meta] of this.notes) {
+      if (tagNorm && !meta.tags.some((t) => t.toLowerCase() === tagNorm)) continue;
       if (folder && !(meta.folder === folder || meta.folder.startsWith(folder + '/'))) continue;
-      const title = norm(meta.title);
-      const p = norm(meta.path);
-      const text = norm(meta._text);
-      const tagsTxt = norm(meta.tags.join(' '));
+      const mn = metaNorm.get(relPath) || { title: normSearch(meta.title), path: normSearch(meta.path), tags: normSearch(meta.tags.join(' ')) };
       let score = 0;
       let all = true;
-      for (const t of nterms) {
+      let lazyText = null;
+      for (let i = 0; i < nterms.length; i++) {
+        const t = nterms[i];
         let s = 0;
-        if (title.includes(t)) s += 10;
-        if (p.includes(t)) s += 4;
-        if (tagsTxt.includes(t)) s += 6;
-        let idx = -1, count = 0;
-        while ((idx = text.indexOf(t, idx + 1)) !== -1 && count < 50) count++;
-        s += Math.min(count, 10);
+        if (mn.title.includes(t)) s += 10;
+        if (mn.path.includes(t)) s += 4;
+        if (mn.tags.includes(t)) s += 6;
+        const hits = termHits[i];
+        if (hits) {
+          const c = hits.get(relPath) || 0;
+          if (c) s += Math.min(c, 10);
+        } else {
+          if (lazyText === null) lazyText = normSearch(meta._text);
+          let idx = -1, count = 0;
+          while ((idx = lazyText.indexOf(t, idx + 1)) !== -1 && count < 50) count++;
+          s += Math.min(count, 10);
+        }
         if (!s) { all = false; break; }
         score += s;
       }
       if (!all) continue;
-      if (title === norm(q)) score += 20;
+      if (mn.title === normQ) score += 20;
+      results.push({ meta, score });
+    }
+    const max = Math.max(1, Math.min(limit, 200));
+    results.sort((a, b) => b.score - a.score || a.meta.path.localeCompare(b.meta.path));
+    return results.slice(0, max).map(({ meta, score }) => {
+      const text = normSearch(meta._text);
       const first = text.indexOf(nterms[0]);
       const start = Math.max(0, first - 80);
       const snippet = meta._text.slice(start, start + 220).replace(/\s+/g, ' ').trim();
-      results.push({ ...this.publicMeta(meta), score, snippet: (start > 0 ? '…' : '') + snippet });
-    }
-    return results.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path)).slice(0, Math.max(1, Math.min(limit, 200)));
+      return { ...this.publicMeta(meta), score, snippet: (start > 0 ? '…' : '') + snippet };
+    });
   }
 
   // ---------- écriture (une à la fois) ----------
@@ -561,6 +684,7 @@ export class NoteStore extends EventEmitter {
     this.cache.set(p, { mtimeMs: st.mtimeMs, size: st.size, meta });
     if (!had) this._noteIdx = null;
     this._linkCache = null;
+    this._searchIdx = null;
     this.revision++;
     this._emitChange([{ path: p, kind: 'note', version: meta.version }], author);
     return meta;
@@ -580,6 +704,7 @@ export class NoteStore extends EventEmitter {
       this.notes.delete(p);
       this.cache.delete(p);
       this._noteIdx = null;
+      this._searchIdx = null;
     } else {
       this.files.delete(p);
       this._fileIdx = null;
@@ -587,6 +712,7 @@ export class NoteStore extends EventEmitter {
     this._linkCache = null;
     this.revision++;
     this._emitChange([{ path: p, kind, deleted: true }], author);
+    this.emit('deleted', { path: p, kind });
   }
 
   async afterWrite(_message, author, paths = null) {
@@ -633,12 +759,14 @@ export class NoteStore extends EventEmitter {
         if (!entries.length) {
           await fs.rm(abs, { recursive: true, force: true });
           this.dirty = true;
+          this.emit('deleted', { path: rel, kind: 'folder' });
           return { result: { path: rel, deleted: true }, commit: null };
         }
         if (!all) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
         const deletedPaths = await this._collectFolderFiles(abs, rel);
         const trashed = await this.toTrash(rel, abs, { author, folder: true });
         await this.afterWrite(`Supprime le dossier ${rel} (corbeille)`, author, deletedPaths);
+        this.emit('deleted', { path: rel, kind: 'folder' });
         return {
           result: { path: rel, deleted: true, trashId: trashed.id },
           commit: deletedPaths.length
@@ -874,7 +1002,7 @@ export class NoteStore extends EventEmitter {
     if (!from) throw notFound(`Note introuvable : ${fromInput}`, 'note_not_found');
     const to = notePath(toInput);
     if (from === to) return { from, to, updatedLinks: 0 };
-    const willUpdateLinks = updateLinks && baseName(from) !== baseName(to);
+    const willUpdateLinks = updateLinks && from !== to;
     const lockKeys = new Set([from, to]);
     if (willUpdateLinks) {
       for (const r of this.linkIndex().incoming.get(from) || []) {
@@ -898,16 +1026,13 @@ export class NoteStore extends EventEmitter {
           let updated = 0;
           const updatedPaths = [];
           if (willUpdateLinks) {
-            const oldName = baseName(from);
-            const newName = baseName(to);
-            const esc = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const re = new RegExp(`\\[\\[((?:[^\\]|#]*/)?)${esc}((?:#[^\\]|]*)?(?:\\|[^\\]]*)?)\\]\\]`, 'gi');
+            const resolve = (t, src) => this.resolveLink(t, src);
             for (const r of referrers) {
               const rp = r === from ? to : r;
               const abs = resolveInside(this.root, rp);
               const text = await fs.readFile(abs, 'utf8').catch(() => null);
               if (text == null) continue;
-              const next = text.replace(re, (_m, prefix, rest) => `[[${prefix ? dirName(to) + (dirName(to) ? '/' : '') : ''}${newName}${rest}]]`);
+              const next = rewriteLinksInMarkdown(text, { from, to, referrerPath: r, newReferrerPath: rp, resolveLink: resolve });
               if (next !== text) {
                 await this.atomicWrite(abs, next);
                 updated++;

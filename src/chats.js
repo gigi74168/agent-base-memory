@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { badRequest, notFound } from './errors.js';
+import { writeJsonAtomic } from './json-file.js';
 
 const MAX_CHATS = 500;
 const MAX_MESSAGES = 200;
@@ -175,10 +176,7 @@ export class ChatStore {
   }
 
   async write(chat) {
-    await fs.mkdir(this.dir, { recursive: true });
-    const tmp = `${this.file(chat.id)}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(chat));
-    await fs.rename(tmp, this.file(chat.id));
+    await writeJsonAtomic(this.file(chat.id), chat, { mode: 0o600, space: 0 });
     return chat;
   }
 

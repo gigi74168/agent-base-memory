@@ -20,12 +20,16 @@ export const KINDS = {
   other: { label: T('Fichier'), icon: 'archive' },
 };
 export const MODEL_EXT = ['glb', 'gltf', 'obj', 'stl', '3mf', 'ply'];
+export const CODE_EXT = new Set(['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'json', 'yaml', 'yml', 'toml', 'ini', 'conf', 'cfg', 'env',
+  'sh', 'bash', 'zsh', 'ps1', 'bat', 'css', 'scss', 'xml', 'sql', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs',
+  'php', 'rb', 'lua', 'swift', 'dart', 'r', 'vue', 'svelte', 'log', 'properties', 'dockerfile', 'tf', 'nix', 'gitignore',
+  'mts', 'cts', 'pyw', 'jsonc', 'json5', 'graphql', 'gql', 'proto', 'scala', 'pl', 'ino', 'asm', 'gradle', 'kts', 'vb', 'htaccess', 'editorconfig', 'npmrc', 'lock']);
 export const kindOf = (p) => {
   const name = p.split('/').pop().toLowerCase();
   if (name.endsWith('.slides.md')) return 'slides';
   if (name.endsWith('.board.json')) return 'board';
   if (name.endsWith('.md')) return 'note';
-  if (name === 'dockerfile' || name === 'makefile') return 'code';
+  if (name === 'dockerfile' || name === 'makefile' || name === 'docker-compose.yml') return 'code';
   const ext = name.includes('.') ? name.split('.').pop() : '';
   if (ext === 'txt') return 'text';
   if (ext === 'html' || ext === 'htm') return 'document';
@@ -34,7 +38,8 @@ export const kindOf = (p) => {
   if (['odt', 'ods', 'odp', 'doc', 'xls', 'ppt'].includes(ext)) return 'office';
   if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg'].includes(ext)) return 'image';
   if (MODEL_EXT.includes(ext)) return 'model';
-  return 'code';
+  if (CODE_EXT.has(ext)) return 'code';
+  return 'other';
 };
 export const TEXT_KINDS = new Set(['text', 'document', 'sheet', 'code', 'board']);
 

@@ -21,6 +21,7 @@ import { StatsStore, apiAction, mcpActions, estimateTokens } from './stats.js';
 import { Bases, BASE_COOKIE, SHARED } from './bases.js';
 import { GrantStore } from './grants.js';
 import { grantsRouter } from './grant-api.js';
+import { SETUP_COOKIE } from './auth.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../public');
@@ -31,7 +32,8 @@ function parseCookies(header = '') {
   const out = {};
   for (const part of header.split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch { /* cookie malformé ignoré */ }
   }
   return out;
 }
@@ -81,6 +83,8 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     next();
   });
 
+  app.get('/healthz', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
+
   // Qui fait la requête ? Jeton Bearer (agents) ou cookie de session (navigateur).
   app.use((req, _res, next) => {
     req.principal = null;
@@ -117,8 +121,6 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.cookie(SESSION_COOKIE, session.token, { httpOnly: true, sameSite: 'lax', secure, path: '/', ...(session.remember === false ? {} : { expires: session.expires }) });
   };
 
-  app.get('/healthz', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
-
   // ---------- authentification du navigateur ----------
   const authR = express.Router();
   const authJson = express.json({ limit: '20kb' });
@@ -151,10 +153,15 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   authR.post('/setup', ah(async (req, res) => {
     const out = await auth.startSetup(req.body || {});
     const qr = await QRCode.toString(out.otpauth, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    const secure = config.cookieSecure === 'auto' ? req.secure : /^(1|true|yes)$/i.test(config.cookieSecure);
+    res.cookie(SETUP_COOKIE, out.setupNonce, { httpOnly: true, sameSite: 'lax', secure, path: '/api/auth/setup', maxAge: 15 * 60 * 1000 });
     res.json({ secret: out.secret, otpauth: out.otpauth, qrSvg: qr });
   }));
   authR.post('/setup/confirm', ah(async (req, res) => {
-    const s = await auth.confirmSetup(req.body || {});
+    const cookies = parseCookies(req.get('Cookie'));
+    const setupNonce = req.body?.setupNonce || cookies[SETUP_COOKIE] || '';
+    const s = await auth.confirmSetup({ code: req.body?.code, setupNonce, ip: req.ip });
+    res.clearCookie(SETUP_COOKIE, { path: '/api/auth/setup' });
     setCookie(req, res, s);
     res.json({ ok: true });
   }));
@@ -211,7 +218,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
   // partage d'un document précis entre deux comptes du serveur
   app.use('/api/v1/grants', grantsRouter({ grants, shares }));
-  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases, stats }));
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases, stats, grants }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));

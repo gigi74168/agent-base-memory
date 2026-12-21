@@ -18,9 +18,11 @@ test.beforeAll(async () => {
   srv = ctx.app.listen(0, '127.0.0.1');
   await new Promise((r) => srv.once('listening', r));
   base = `http://127.0.0.1:${srv.address().port}`;
-  const s = await (await fetch(base + '/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'paul', password: 'motdepasse-123', setupToken: 'code-install' }) })).json();
+  const sr = await fetch(base + '/api/auth/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'paul', password: 'motdepasse-123', setupToken: 'code-install' }) });
+  const setupCookie = sr.headers.get('set-cookie')?.split(';')[0] || '';
+  const s = await sr.json();
   secret = s.secret;
-  await fetch(base + '/api/auth/setup/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: totp(secret) }) });
+  await fetch(base + '/api/auth/setup/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(setupCookie ? { Cookie: setupCookie } : {}) }, body: JSON.stringify({ code: totp(secret) }) });
 });
 test.afterAll(async () => { srv?.close(); ctx?.close(); await fs.rm(dir, { recursive: true, force: true }); });
 

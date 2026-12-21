@@ -7,6 +7,7 @@ import fssync from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { badRequest, conflict } from './errors.js';
+import { writeJsonAtomic } from './json-file.js';
 
 const MAX_LOG = 20;
 
@@ -60,10 +61,7 @@ export class Tunnel {
     if (this.managedByEnv) throw conflict('Le tunnel est réglé par la variable TUNNEL_TOKEN du conteneur : change-le là-bas.');
     const parsed = parseTunnelToken(raw);
     if (!parsed) throw badRequest('Jeton de tunnel invalide : copie le jeton donné par Cloudflare (Zero Trust → Réseaux → Tunnels).', 'invalid_tunnel_token');
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, parsed.token, { mode: 0o600 });
-    await fs.rename(tmp, this.file);
+    await writeJsonAtomic(this.file, parsed.token, { mode: 0o600 });
     await fs.chmod(this.file, 0o600).catch(() => {});
     this.stop();
     this.start(parsed);

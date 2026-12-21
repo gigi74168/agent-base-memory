@@ -129,28 +129,28 @@ test('CORE-06 : writeText mode:update, dispatch write_shared par fileKind et ens
     const gNote = (await s.req('POST', '/api/v1/grants', { body: { path: 'SharedNote.md', to: 'lea', mode: 'edit' } })).json.id;
     const gSlide = (await s.req('POST', '/api/v1/grants', { body: { path: 'Deck.slides.md', to: 'lea', mode: 'edit' } })).json.id;
 
-    // Suppression des originaux -> MCP write_shared renvoie 404 (pas use_notes_api, pas de résurrection)
+    // Suppression via store -> CAN-SEC-10 révoque immédiatement le grant (pas de résurrection)
     await store.removeFile('shared.csv');
     await store.remove('SharedNote.md');
     await store.remove('Deck.slides.md');
 
     const wCsv = await mcpCall(s, tok, 'tools/call', { name: 'write_shared', arguments: { id: gCsv, content: 'x' } });
     assert.equal(wCsv.isError, true);
-    assert.match(wCsv.content[0].text, /file_not_found/);
+    assert.match(wCsv.content[0].text, /grant_not_found|file_not_found/);
     assert.equal(await fs.stat(path.join(s.dataDir, 'shared.csv')).catch(() => null), null);
 
     const wNote = await mcpCall(s, tok, 'tools/call', { name: 'write_shared', arguments: { id: gNote, content: 'x' } });
     assert.equal(wNote.isError, true);
-    assert.match(wNote.content[0].text, /note_not_found/);
+    assert.match(wNote.content[0].text, /grant_not_found|note_not_found/);
     assert.doesNotMatch(wNote.content[0].text, /use_notes_api/);
     assert.equal(await fs.stat(path.join(s.dataDir, 'SharedNote.md')).catch(() => null), null);
 
     const wSlide = await mcpCall(s, tok, 'tools/call', { name: 'write_shared', arguments: { id: gSlide, content: 'x' } });
     assert.equal(wSlide.isError, true);
-    assert.match(wSlide.content[0].text, /note_not_found/);
+    assert.match(wSlide.content[0].text, /grant_not_found|note_not_found/);
     assert.doesNotMatch(wSlide.content[0].text, /use_notes_api/);
 
-    // Suppression directe sur le disque (index potentiellement obsolète) -> PUT /:id/text et /:id/note -> 404
+    // Suppression directe sur le disque (index potentiellement obsolète) -> PUT /:id/text, /:id/note et write_shared -> 404
     await store.writeText('disk.txt', 'v1');
     await store.write('DiskNote.md', '# v1');
     const shTxt = (await s.req('POST', '/api/v1/shares', { body: { path: 'disk.txt', type: 'file', mode: 'edit', pin: '1111' } })).json.id;
@@ -166,6 +166,15 @@ test('CORE-06 : writeText mode:update, dispatch write_shared par fileKind et ens
     await fs.unlink(path.join(s.dataDir, 'disk.txt'));
     await fs.unlink(path.join(s.dataDir, 'DiskNote.md'));
     store.dirty = true;
+
+    const wDiskTxt = await mcpCall(s, tok, 'tools/call', { name: 'write_shared', arguments: { id: gTxt2, content: 'revive' } });
+    assert.equal(wDiskTxt.isError, true);
+    assert.match(wDiskTxt.content[0].text, /file_not_found/);
+
+    const wDiskNote = await mcpCall(s, tok, 'tools/call', { name: 'write_shared', arguments: { id: gNote2, content: 'revive' } });
+    assert.equal(wDiskNote.isError, true);
+    assert.match(wDiskNote.content[0].text, /note_not_found/);
+    assert.doesNotMatch(wDiskNote.content[0].text, /use_notes_api/);
 
     assert.equal((await s.req('PUT', `/api/share/${shTxt}/text`, { useCookie: false, headers: { Cookie: c1, 'X-ABM': '1' }, body: { content: 'revive' } })).status, 404);
     assert.equal((await s.req('PUT', `/api/v1/grants/${gTxt2}/text`, { ...as(lea.cookie), body: { content: 'revive' } })).status, 404);

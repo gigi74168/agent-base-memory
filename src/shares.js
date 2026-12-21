@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { APP_DIR } from './store.js';
 import { hashPassword, verifyPassword, RateLimiter } from './auth.js';
 import { cleanRelPath, NOTE_EXT, RASTER_IMAGE_TYPES } from './paths.js';
+import { createJsonSaver } from './json-file.js';
 import { badRequest, notFound, HttpError } from './errors.js';
 
 export const SHARE_COOKIE_PREFIX = 'abm_share_';
@@ -66,7 +67,8 @@ export class ShareStore {
     this.store = store;
     this.log = log;
     this.data = { version: 1, secret: null, shares: [] };
-    this.saving = Promise.resolve();
+    this._saver = createJsonSaver(this.file, () => this.data);
+    this.inFlight = new Map();
     this.ipLimiter = new RateLimiter({ max: 20, windowMs: 15 * 60 * 1000 });
   }
 
@@ -77,17 +79,12 @@ export class ShareStore {
     this.data.shares ||= [];
     if (!this.data.secret) { this.data.secret = crypto.randomBytes(32).toString('base64'); await this.save(); }
     this.store?.on?.('moved', ({ from, to }) => { this.followMove(from, to).catch(() => {}); });
+    this.store?.on?.('deleted', ({ path: p, kind }) => { this.followDelete(p, kind).catch(() => {}); });
     return this;
   }
 
   save() {
-    const json = JSON.stringify(this.data, null, 2);
-    this.saving = this.saving.then(async () => {
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      await fs.writeFile(tmp, json, { mode: 0o600 });
-      await fs.rename(tmp, this.file);
-    });
-    return this.saving;
+    return this._saver.save();
   }
 
   find(id) {
@@ -190,6 +187,23 @@ export class ShareStore {
     if (changed) await this.save();
   }
 
+  async followDelete(p, kind) {
+    const before = this.data.shares.length;
+    let changed = false;
+    this.data.shares = this.data.shares.filter((s) => {
+      if (s.type === 'file') return !(s.path === p || (kind === 'folder' && p && s.path.startsWith(`${p}/`)));
+      if (s.type === 'folder' && kind === 'folder' && p) return !(s.path === p || s.path.startsWith(`${p}/`));
+      return true;
+    });
+    if (this.data.shares.length !== before) changed = true;
+    for (const s of this.data.shares) {
+      if (!Array.isArray(s.attachments)) continue;
+      const next = s.attachments.filter((a) => !(a === p || (kind === 'folder' && p && a.startsWith(`${p}/`))));
+      if (next.length !== s.attachments.length) { s.attachments = next; changed = true; }
+    }
+    if (changed) await this.save();
+  }
+
   // ---------- côté visiteur ----------
 
   info(id) {
@@ -209,7 +223,19 @@ export class ShareStore {
     if (!who) throw badRequest('Indique ton nom.', 'name_required');
     if (!/^\d{4}$/.test(String(pin ?? ''))) throw badRequest('Le code PIN fait 4 chiffres.', 'bad_pin');
     this.ipLimiter.check(ip);
-    const ok = await verifyPassword(String(pin), s.pinHash);
+    const pending = this.inFlight.get(s.id) || 0;
+    if ((s.fails || 0) + pending >= MAX_PIN_FAILS) {
+      throw new HttpError(423, 'share_locked', 'Ce lien est bloqué après trop de codes faux. Demande à la personne qui l\'a partagé de le débloquer.');
+    }
+    this.inFlight.set(s.id, pending + 1);
+    let ok;
+    try {
+      ok = await verifyPassword(String(pin), s.pinHash);
+    } finally {
+      const left = (this.inFlight.get(s.id) || 1) - 1;
+      if (left <= 0) this.inFlight.delete(s.id);
+      else this.inFlight.set(s.id, left);
+    }
     if (!ok) {
       this.ipLimiter.fail(ip);
       s.fails = (s.fails || 0) + 1;
@@ -218,6 +244,7 @@ export class ShareStore {
       if (s.locked) throw new HttpError(423, 'share_locked', 'Code faux. Ce lien est maintenant bloqué : demande à la personne qui l\'a partagé de le débloquer.');
       throw new HttpError(401, 'bad_pin', `Code PIN faux. Encore ${MAX_PIN_FAILS - s.fails} essai(s) avant le blocage du lien.`, { left: MAX_PIN_FAILS - s.fails });
     }
+    if (s.locked) throw new HttpError(423, 'share_locked', 'Ce lien est bloqué après trop de codes faux. Demande à la personne qui l\'a partagé de le débloquer.');
     s.fails = 0;
     s.lastUsed = new Date().toISOString();
     s.visitors = [...(s.visitors || []).filter((v) => v.name !== who), { name: who, at: s.lastUsed }].slice(-50);

@@ -9,6 +9,7 @@ import { APP_DIR } from './store.js';
 import { baseKey, SHARED } from './bases.js';
 import { cleanRelPath } from './paths.js';
 import { shareAttachments } from './shares.js';
+import { createJsonSaver } from './json-file.js';
 import { badRequest, notFound, HttpError } from './errors.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
@@ -22,7 +23,7 @@ export class GrantStore {
     this.auth = auth;
     this.log = log;
     this.data = { version: 1, grants: [] };
-    this.saving = Promise.resolve();
+    this._saver = createJsonSaver(this.file, () => this.data);
   }
 
   async init() {
@@ -30,19 +31,16 @@ export class GrantStore {
     const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
     if (raw) { try { this.data = { ...this.data, ...JSON.parse(raw) }; } catch { this.log.warn?.('grants.json illisible : partages entre comptes ignorés'); } }
     this.data.grants ||= [];
-    // un document déplacé ou renommé : le partage le suit
-    this.bases.onOpen((store, key) => store.on('moved', ({ from, to }) => { this.followMove(key, from, to).catch(() => {}); }));
+    // un document déplacé ou renommé : le partage le suit ; supprimé : il est retiré
+    this.bases.onOpen((store, key) => {
+      store.on('moved', ({ from, to }) => { this.followMove(key, from, to).catch(() => {}); });
+      store.on('deleted', ({ path: p, kind }) => { this.followDelete(key, p, kind).catch(() => {}); });
+    });
     return this;
   }
 
   save() {
-    const json = JSON.stringify(this.data, null, 2);
-    this.saving = this.saving.then(async () => {
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      await fs.writeFile(tmp, json, { mode: 0o600 });
-      await fs.rename(tmp, this.file);
-    });
-    return this.saving;
+    return this._saver.save();
   }
 
   // ---------- comptes ----------
@@ -173,6 +171,29 @@ export class GrantStore {
       }
     }
     if (changed) await this.save();
+  }
+
+  async followDelete(key, p, kind) {
+    const before = this.data.grants.length;
+    let changed = false;
+    this.data.grants = this.data.grants.filter((g) => {
+      if (baseKey(g.from, 'me') !== key) return true;
+      const hit = g.path === p || (kind === 'folder' && p && g.path.startsWith(`${p}/`));
+      return !hit;
+    });
+    if (this.data.grants.length !== before) changed = true;
+    for (const g of this.data.grants) {
+      if (baseKey(g.from, 'me') !== key || !Array.isArray(g.attachments)) continue;
+      const next = g.attachments.filter((a) => !(a === p || (kind === 'folder' && p && a.startsWith(`${p}/`))));
+      if (next.length !== g.attachments.length) { g.attachments = next; changed = true; }
+    }
+    if (changed) await this.save();
+  }
+
+  async removeUser(id) {
+    const before = this.data.grants.length;
+    this.data.grants = this.data.grants.filter((g) => g.from !== id && g.to !== id);
+    if (this.data.grants.length !== before) await this.save();
   }
 
   // ---------- côté personne qui reçoit ----------
