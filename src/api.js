@@ -12,6 +12,7 @@ import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { AutoSummary, AUTO_BATCH, stripAuto, withAuto, autoHash } from './autosum.js';
 import { baseKey } from './bases.js';
+import { PROVIDERS } from './codeai.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -533,7 +534,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (b.rating != null && b.rating !== 'up' && b.rating !== 'down') throw badRequest('Note attendue : up, down ou null.', 'bad_rating');
       if (typeof b.id !== 'string' || !/^[\w:.-]{1,120}$/.test(b.id)) throw badRequest('Réponse à noter manquante.', 'bad_rating');
       const id = `${req.principal.user || 'owner'}:${b.id}`;
-      const entry = stats ? stats.aiRate({ id, rating: b.rating ?? null, comment: typeof b.comment === 'string' ? b.comment : '', provider: b.provider, model: b.model, who: req.principal.name }) : null;
+      const provider = b.provider == null ? '' : String(b.provider).trim();
+      if (provider && !Object.hasOwn(PROVIDERS, provider)) throw badRequest('Fournisseur inconnu.', 'bad_provider');
+      const entry = stats ? stats.aiRate({ id, rating: b.rating ?? null, comment: typeof b.comment === 'string' ? b.comment : '', provider, model: b.model, who: req.principal.name }) : null;
       res.json({ ok: true, rating: entry?.rating || null, comment: entry?.comment || '' });
     }));
 

@@ -13,6 +13,7 @@ export const SESSION_COOKIE = 'abm_session';
 const SHORT_SESSION_MS = 12 * 3600000;
 const INVITE_MS = 7 * 86400000; // un lien d'invitation marche 7 jours
 const MAX_MEMBERS = 50;
+export const FORBIDDEN_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 
 // « 2 », « 0,5 », 1.5 (Go) ; vide, 0 ou null : pas de limite.
 export function parseQuota(gb) {
@@ -232,7 +233,7 @@ export class AuthStore {
       throw new HttpError(403, 'bad_setup_token', 'Code d\'installation incorrect (il est affiché dans les logs du conteneur).');
     }
     const u = String(username || '').trim();
-    if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u)) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
+    if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u) || FORBIDDEN_NAMES.has(u.toLowerCase())) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
     validatePassword(password);
     const secret = generateSecret();
     this.pending = { username: u, passwordHash: await hashPassword(password), totpSecret: secret, expires: Date.now() + 15 * 60 * 1000 };
@@ -358,6 +359,7 @@ export class AuthStore {
   async createToken({ name, scope = 'write', user = 'owner', base = 'me' }) {
     const n = String(name || '').trim();
     if (!n || n.length > 60) throw badRequest('Donne un nom au jeton (ex : claude, open-webui).', 'bad_name');
+    if (FORBIDDEN_NAMES.has(n.toLowerCase())) throw badRequest('Nom réservé.', 'bad_name');
     if (!['read', 'write'].includes(scope)) throw badRequest('Portée : « read » ou « write ».', 'bad_scope');
     if (!['me', 'shared'].includes(base)) throw badRequest('Base : « me » ou « shared ».', 'bad_base');
     if (user !== 'owner' && !this.userRecord(user)) throw new HttpError(404, 'not_found', 'Compte introuvable.');
@@ -470,7 +472,7 @@ export class AuthStore {
 
   async inviteMember({ username, quotaGb = null, ai = false }) {
     const u = String(username || '').trim();
-    if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u)) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
+    if (!/^[\p{L}\p{N}._@-]{2,64}$/u.test(u) || FORBIDDEN_NAMES.has(u.toLowerCase())) throw badRequest('Identifiant invalide (2 à 64 caractères, sans espace).', 'bad_username');
     const low = u.toLowerCase();
     if (this.data.user?.username.toLowerCase() === low || this.data.members.some((m) => m.username.toLowerCase() === low)) {
       throw new HttpError(409, 'username_taken', 'Cet identifiant est déjà pris.');
@@ -545,6 +547,8 @@ export class AuthStore {
 
   // Inscription automatique d'un client MCP (RFC 7591). On garde au plus 100 clients.
   async registerClient({ clientName, redirectUris }) {
+    const n = String(clientName || '').trim();
+    if (FORBIDDEN_NAMES.has(n.toLowerCase())) throw badRequest('Nom réservé.', 'bad_name');
     const c = { client_id: 'abmc_' + crypto.randomBytes(12).toString('base64url'), client_name: clientName, redirect_uris: redirectUris, created_at: new Date().toISOString() };
     this.data.oauthClients.push(c);
     if (this.data.oauthClients.length > 100) {

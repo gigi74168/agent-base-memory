@@ -3,7 +3,7 @@
 // Spécification MCP « Authorization » (2025-06-18) : métadonnées RFC 9728 et RFC 8414, inscription RFC 7591, PKCE S256.
 import crypto from 'node:crypto';
 import express from 'express';
-import { RateLimiter } from './auth.js';
+import { RateLimiter, FORBIDDEN_NAMES } from './auth.js';
 import { langOf, tr } from './i18n.js';
 
 const CODE_TTL = 5 * 60 * 1000;
@@ -129,6 +129,7 @@ export function oauthRouter({ auth, config }) {
       const method = b.token_endpoint_auth_method || 'none';
       if (method !== 'none') return oerr(res, 400, 'invalid_client_metadata', 'Seuls les clients publics (PKCE, sans secret) sont acceptés.');
       const name = String(b.client_name || 'Client MCP').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || 'Client MCP';
+      if (FORBIDDEN_NAMES.has(name.toLowerCase())) return oerr(res, 400, 'invalid_client_metadata', 'Nom de client réservé.');
       const c = await auth.registerClient({ clientName: name, redirectUris: uris });
       res.status(201).json({
         client_id: c.client_id, client_id_issued_at: Math.floor(Date.parse(c.created_at) / 1000), client_name: c.client_name,

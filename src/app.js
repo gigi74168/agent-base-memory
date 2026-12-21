@@ -189,10 +189,12 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.use('/api/v1', (req, res, next) => {
     const t0 = process.hrtime.bigint();
     res.on('finish', () => {
-      const p = req.principal;
-      if (!p || (req.method === 'GET' && /^\/api\/v1\/stats\b/.test(req.originalUrl))) return;
-      const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-      stats.record({ who: p.name, kind: p.kind, via: 'api', action: apiAction(req), error: res.statusCode >= 400, ms, status: res.statusCode });
+      try {
+        const p = req.principal;
+        if (!p || (req.method === 'GET' && /^\/api\/v1\/stats\b/.test(req.originalUrl))) return;
+        const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+        stats.record({ who: p.name, kind: p.kind, via: 'api', action: apiAction(req), error: res.statusCode >= 400, ms, status: res.statusCode });
+      } catch (e) { log.warn?.(`stats: ${e.message}`); }
     });
     next();
   });
@@ -231,10 +233,12 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     res.write = (c, ...a) => { take(c); return write(c, ...a); };
     res.end = (c, ...a) => { take(c); return end(c, ...a); };
     res.on('finish', () => {
-      // temps de réponse du MCP : partagé entre les actions d'un lot
-      const ms = Number(process.hrtime.bigint() - t0) / 1e6 / actions.length;
-      for (const action of actions) stats.record({ who, kind, via: 'mcp', action, ms, status: res.statusCode, error: res.statusCode >= 400 });
-      stats.tokens({ who, kind, input: estimateTokens(JSON.stringify(req.body ?? '')), output });
+      try {
+        // temps de réponse du MCP : partagé entre les actions d'un lot
+        const ms = Number(process.hrtime.bigint() - t0) / 1e6 / actions.length;
+        for (const action of actions) stats.record({ who, kind, via: 'mcp', action, ms, status: res.statusCode, error: res.statusCode >= 400 });
+        stats.tokens({ who, kind, input: estimateTokens(JSON.stringify(req.body ?? '')), output });
+      } catch (e) { log.warn?.(`stats: ${e.message}`); }
     });
   };
   const mcpJson = express.json({ limit: `${Math.ceil(Math.max(config.maxImageMb, config.maxFileMb) * 1.4) + 2}mb` });

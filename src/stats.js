@@ -13,10 +13,25 @@ export const WEB = 'web'; // l'appli dans ton navigateur
 const pad = (n) => String(n).padStart(2, '0');
 export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hourKey = (d = new Date()) => `${dayKey(d)}T${pad(d.getHours())}`;
-const emptyTok = () => ({ total: 0, input: 0, output: 0, days: {}, hours: {}, agents: {} });
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const safeMap = (src) => {
+  const out = Object.create(null);
+  if (src && typeof src === 'object') {
+    for (const k of Object.keys(src)) if (!BAD_KEYS.has(k)) out[k] = src[k];
+  }
+  return out;
+};
+const safeNestedMap = (src, mapVal) => {
+  const out = Object.create(null);
+  if (src && typeof src === 'object') {
+    for (const k of Object.keys(src)) if (!BAD_KEYS.has(k) && src[k] && typeof src[k] === 'object') out[k] = mapVal(src[k]);
+  }
+  return out;
+};
+const emptyTok = () => ({ total: 0, input: 0, output: 0, days: Object.create(null), hours: Object.create(null), agents: Object.create(null) });
 // Appels à l'IA (v0.13.2) : par fournisseur et modèle, et les notes 👍/👎 laissées sous les réponses.
 // v0.17.5 : nps = l'avis de chaque compte sur l'appli (note de 0 à 10 + un mot), le dernier compte.
-const emptyAi = () => ({ models: {}, ratings: {}, nps: {} });
+const emptyAi = () => ({ models: Object.create(null), ratings: Object.create(null), nps: Object.create(null) });
 // Temps de réponse (v0.14) : seuils des cases (ms) pour estimer le 95e centile sans tout garder.
 export const LAT_EDGES = [25, 50, 100, 250, 500, 1000, 2500, 5000, Infinity];
 const MAX_RECENT = 200;
@@ -59,14 +74,44 @@ export class StatsStore {
     this.file = path.join(root, APP_DIR, 'stats.json');
     this.log = log;
     this.now = now;
-    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi(), recent: [] };
+    this.data = { days: Object.create(null), agents: Object.create(null), tok: emptyTok(), ai: emptyAi(), recent: [] };
     this._timer = null;
   }
 
   async init() {
     const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
     if (raw) {
-      try { const d = JSON.parse(raw); if (d && typeof d.days === 'object') this.data = { days: d.days || {}, agents: d.agents || {}, tok: { ...emptyTok(), ...(d.tok || {}) }, ai: { ...emptyAi(), ...(d.ai || {}) }, recent: Array.isArray(d.recent) ? d.recent.slice(-MAX_RECENT) : [] }; } catch { /* fichier abîmé : on repart de zéro */ }
+      try {
+        const d = JSON.parse(raw);
+        if (d && typeof d.days === 'object' && d.days !== null) {
+          const dt = d.tok && typeof d.tok === 'object' ? d.tok : {};
+          const dai = d.ai && typeof d.ai === 'object' ? d.ai : {};
+          this.data = {
+            days: safeNestedMap(d.days, (day) => safeNestedMap(day, (v) => ({
+              ...v,
+              actions: safeMap(v.actions),
+              at: safeMap(v.at),
+            }))),
+            agents: safeMap(d.agents),
+            tok: {
+              ...emptyTok(),
+              total: Number(dt.total) || 0,
+              input: Number(dt.input) || 0,
+              output: Number(dt.output) || 0,
+              days: safeMap(dt.days),
+              hours: safeMap(dt.hours),
+              agents: safeNestedMap(dt.agents, (a) => ({ ...a, days: safeMap(a.days) })),
+            },
+            ai: {
+              ...emptyAi(),
+              models: safeNestedMap(dai.models, (m) => ({ ...m, days: safeMap(m.days) })),
+              ratings: safeMap(dai.ratings),
+              nps: safeMap(dai.nps),
+            },
+            recent: Array.isArray(d.recent) ? d.recent.slice(-MAX_RECENT) : [],
+          };
+        }
+      } catch { /* fichier abîmé : on repart de zéro */ }
     }
     this.prune();
     return this;
@@ -78,23 +123,29 @@ export class StatsStore {
     if (!who) return;
     const name = kind === 'session' ? WEB : String(who).slice(0, 80);
     const day = dayKey(this.now());
-    const d = (this.data.days[day] ||= {});
-    const a = (d[name] ||= { total: 0, api: 0, mcp: 0, errors: 0, actions: {} });
+    const d = Object.hasOwn(this.data.days, day) ? this.data.days[day] : (this.data.days[day] = Object.create(null));
+    const a = Object.hasOwn(d, name) ? d[name] : (d[name] = { total: 0, api: 0, mcp: 0, errors: 0, actions: Object.create(null) });
     a.total++;
     a[via === 'mcp' ? 'mcp' : 'api']++;
     if (error) a.errors++;
     const act = String(action || '?').slice(0, 60);
-    if (Object.keys(a.actions).length < 200 || a.actions[act]) a.actions[act] = (a.actions[act] || 0) + 1;
+    a.actions ||= Object.create(null);
+    const prevAct = Object.hasOwn(a.actions, act) ? a.actions[act] : 0;
+    if (Object.keys(a.actions).length < 200 || prevAct) a.actions[act] = prevAct + 1;
     if (Number.isFinite(ms) && ms >= 0) {
       const t = Math.round(ms * 10) / 10;
       addLat((a.lat ||= emptyLat()), t);
-      a.at ||= {};
-      if (Object.keys(a.at).length < 200 || a.at[act]) addLat((a.at[act] ||= emptyLat()), t);
+      a.at ||= Object.create(null);
+      const hasAt = Object.hasOwn(a.at, act);
+      if (Object.keys(a.at).length < 200 || hasAt) {
+        if (!hasAt) a.at[act] = emptyLat();
+        addLat(a.at[act], t);
+      }
       this.data.recent ||= [];
       this.data.recent.push({ at: this.now().toISOString(), who: name, via: via === 'mcp' ? 'mcp' : 'api', action: act, ms: t, status: Number(status) || null, error: !!error });
       if (this.data.recent.length > MAX_RECENT) this.data.recent.splice(0, this.data.recent.length - MAX_RECENT);
     }
-    const info = (this.data.agents[name] ||= { kind: kind === 'session' ? 'session' : kind, first: this.now().toISOString() });
+    const info = Object.hasOwn(this.data.agents, name) ? this.data.agents[name] : (this.data.agents[name] = { kind: kind === 'session' ? 'session' : kind, first: this.now().toISOString() });
     info.last = this.now().toISOString();
     info.via = via;
     this.schedule();
@@ -108,13 +159,15 @@ export class StatsStore {
     const name = kind === 'session' ? WEB : String(who).slice(0, 80);
     const now = this.now();
     const t = this.data.tok;
+    const dk = dayKey(now);
+    const hk = hourKey(now);
     t.total += n; t.input += input; t.output += output;
-    t.days[dayKey(now)] = (t.days[dayKey(now)] || 0) + n;
-    t.hours[hourKey(now)] = (t.hours[hourKey(now)] || 0) + n;
-    const a = (t.agents[name] ||= { total: 0, days: {} });
+    t.days[dk] = (Object.hasOwn(t.days, dk) ? t.days[dk] : 0) + n;
+    t.hours[hk] = (Object.hasOwn(t.hours, hk) ? t.hours[hk] : 0) + n;
+    const a = Object.hasOwn(t.agents, name) ? t.agents[name] : (t.agents[name] = { total: 0, days: Object.create(null) });
     a.total += n;
-    a.days[dayKey(now)] = (a.days[dayKey(now)] || 0) + n;
-    const d = this.data.days[dayKey(now)]?.[name];
+    a.days[dk] = (Object.hasOwn(a.days, dk) ? a.days[dk] : 0) + n;
+    const d = Object.hasOwn(this.data.days, dk) && Object.hasOwn(this.data.days[dk], name) ? this.data.days[dk][name] : null;
     if (d) d.tokens = (d.tokens || 0) + n;
     this.schedule();
   }
@@ -127,7 +180,7 @@ export class StatsStore {
     cut(t.days, KEEP_TOKEN_DAYS);
     cut(t.hours, KEEP_TOKEN_HOURS);
     for (const a of Object.values(t.agents)) cut(a.days, KEEP_TOKEN_DAYS);
-    for (const m of Object.values(this.data.ai?.models || {})) cut(m.days || {}, KEEP_TOKEN_DAYS);
+    for (const m of Object.values(this.data.ai?.models || {})) cut(m.days || Object.create(null), KEEP_TOKEN_DAYS);
   }
 
   schedule() {
@@ -163,7 +216,9 @@ export class StatsStore {
     provider = clip(provider, 40);
     if (!model) return;
     const key = `${provider}|${model}`;
-    const m = (this.data.ai.models[key] ||= { provider, model, calls: 0, chat: 0, complete: 0, out: 0, genMs: 0, ms: 0, estimated: 0, days: {}, last: null });
+    const m = Object.hasOwn(this.data.ai.models, key)
+      ? this.data.ai.models[key]
+      : (this.data.ai.models[key] = { provider, model, calls: 0, chat: 0, complete: 0, out: 0, genMs: 0, ms: 0, estimated: 0, days: Object.create(null), last: null });
     m.calls++;
     m[kind === 'complete' ? 'complete' : 'chat']++;
     m.out += Math.max(0, Math.round(out) || 0);
@@ -171,7 +226,8 @@ export class StatsStore {
     m.ms += Math.max(0, Math.round(ms) || 0);
     if (estimated) m.estimated++;
     const day = dayKey(this.now());
-    const d = (m.days[day] ||= { calls: 0, out: 0, genMs: 0 });
+    m.days ||= Object.create(null);
+    const d = Object.hasOwn(m.days, day) ? m.days[day] : (m.days[day] = { calls: 0, out: 0, genMs: 0 });
     d.calls++; d.out += Math.max(0, Math.round(out) || 0); d.genMs += Math.max(0, Math.round(genMs) || 0);
     d.ms = (d.ms || 0) + Math.max(0, Math.round(ms) || 0);
     if (Number.isFinite(ttfbMs) && ttfbMs >= 0) { d.ttfb = (d.ttfb || 0) + Math.round(ttfbMs); d.ttfbN = (d.ttfbN || 0) + 1; }
@@ -212,7 +268,7 @@ export class StatsStore {
     const entry = { score: n, at: this.now().toISOString() };
     const c = clip(comment, MAX_COMMENT);
     if (c) entry.comment = c;
-    this.data.ai.nps ||= {};
+    this.data.ai.nps ||= Object.create(null);
     this.data.ai.nps[key] = entry;
     this.schedule();
     return entry;
@@ -236,11 +292,11 @@ export class StatsStore {
     days = Math.min(KEEP_TOKEN_DAYS, Math.max(1, Number(days) || 30));
     const end = this.now();
     const since = dayKey(new Date(end.getFullYear(), end.getMonth(), end.getDate() - (days - 1)));
-    const rated = {};
+    const rated = Object.create(null);
     for (const v of Object.values(this.data.ai.ratings)) {
       const k = `${v.provider}|${v.model}`;
-      const x = (rated[k] ||= { up: 0, down: 0 });
-      x[v.rating]++;
+      const x = Object.hasOwn(rated, k) ? rated[k] : (rated[k] = { up: 0, down: 0 });
+      if (v.rating === 'up' || v.rating === 'down') x[v.rating]++;
     }
     const models = Object.entries(this.data.ai.models).map(([k, m]) => {
       let calls = 0; let out = 0; let genMs = 0; let ms = 0; let ttfb = 0; let ttfbN = 0;
@@ -251,20 +307,22 @@ export class StatsStore {
         tps: genMs ? Math.round((out / genMs) * 10000) / 10 : 0,
         total: { calls: m.calls, out: m.out, tps: m.genMs ? Math.round((m.out / m.genMs) * 10000) / 10 : 0, chat: m.chat, complete: m.complete },
         estimated: m.calls ? m.estimated / m.calls > 0.5 : false,
-        up: rated[k]?.up || 0, down: rated[k]?.down || 0,
+        up: Object.hasOwn(rated, k) ? rated[k].up : 0, down: Object.hasOwn(rated, k) ? rated[k].down : 0,
         last: m.last,
       };
     });
     // un modèle noté mais plus appelé (stats remises à zéro entre-temps) apparaît quand même
     for (const [k, x] of Object.entries(rated)) {
-      if (this.data.ai.models[k]) continue;
+      if (Object.hasOwn(this.data.ai.models, k)) continue;
       const [provider, ...rest] = k.split('|');
       models.push({ provider, model: rest.join('|'), calls: 0, out: 0, tps: 0, avgMs: 0, ttfbMs: 0, maxMs: 0, total: { calls: 0, out: 0, tps: 0, chat: 0, complete: 0 }, estimated: false, up: x.up, down: x.down, last: null });
     }
     models.sort((a, b) => (b.calls - a.calls) || (b.total.calls - a.total.calls) || a.model.localeCompare(b.model));
-    const providers = {};
+    const providers = Object.create(null);
     for (const m of models) {
-      const p = (providers[m.provider] ||= { provider: m.provider, calls: 0, out: 0, genMs: 0, up: 0, down: 0 });
+      const p = Object.hasOwn(providers, m.provider)
+        ? providers[m.provider]
+        : (providers[m.provider] = { provider: m.provider, calls: 0, out: 0, genMs: 0, up: 0, down: 0 });
       p.calls += m.calls; p.out += m.out; p.up += m.up; p.down += m.down;
       p.genMs += m.tps ? m.out / m.tps * 1000 : 0;
     }
@@ -277,7 +335,7 @@ export class StatsStore {
   }
 
   async reset() {
-    this.data = { days: {}, agents: {}, tok: emptyTok(), ai: emptyAi(), recent: [] };
+    this.data = { days: Object.create(null), agents: Object.create(null), tok: emptyTok(), ai: emptyAi(), recent: [] };
     await this.flush();
     return { ok: true };
   }
@@ -290,25 +348,28 @@ export class StatsStore {
     for (let i = days - 1; i >= 0; i--) list.push(dayKey(new Date(end.getFullYear(), end.getMonth(), end.getDate() - i)));
     const agents = new Map();
     const perDay = list.map((day) => {
-      const d = this.data.days[day] || {};
+      const d = Object.hasOwn(this.data.days, day) ? this.data.days[day] : {};
       let total = 0;
       for (const [name, v] of Object.entries(d)) {
         total += v.total;
-        const a = agents.get(name) || { name, total: 0, api: 0, mcp: 0, errors: 0, tokens: 0, actions: {}, days: Object.fromEntries(list.map((k) => [k, 0])) };
+        const a = agents.get(name) || { name, total: 0, api: 0, mcp: 0, errors: 0, tokens: 0, actions: Object.create(null), days: Object.assign(Object.create(null), Object.fromEntries(list.map((k) => [k, 0]))) };
         a.total += v.total; a.api += v.api; a.mcp += v.mcp; a.errors += v.errors; a.tokens += v.tokens || 0;
         a.days[day] = v.total;
-        for (const [k, n] of Object.entries(v.actions || {})) a.actions[k] = (a.actions[k] || 0) + n;
+        for (const [k, n] of Object.entries(v.actions || {})) a.actions[k] = (Object.hasOwn(a.actions, k) ? a.actions[k] : 0) + n;
         agents.set(name, a);
       }
       return { day, total };
     });
-    const out = [...agents.values()].map((a) => ({
-      name: a.name, web: a.name === WEB, kind: this.data.agents[a.name]?.kind || 'token', last: this.data.agents[a.name]?.last || null,
-      total: a.total, api: a.api, mcp: a.mcp, errors: a.errors, tokens: a.tokens,
-      perDay: list.map((k) => a.days[k]),
-      top: Object.entries(a.actions).sort((x, y) => y[1] - x[1]).slice(0, 6),
-      actions: a.actions,
-    })).sort((x, y) => (x.web - y.web) || (y.total - x.total));
+    const out = [...agents.values()].map((a) => {
+      const ag = Object.hasOwn(this.data.agents, a.name) ? this.data.agents[a.name] : null;
+      return {
+        name: a.name, web: a.name === WEB, kind: ag?.kind || 'token', last: ag?.last || null,
+        total: a.total, api: a.api, mcp: a.mcp, errors: a.errors, tokens: a.tokens,
+        perDay: list.map((k) => a.days[k]),
+        top: Object.entries(a.actions).sort((x, y) => y[1] - x[1]).slice(0, 6),
+        actions: a.actions,
+      };
+    }).sort((x, y) => (x.web - y.web) || (y.total - x.total));
     // qui a fait quoi : un lien agent → action (pour le diagramme de flux)
     const flows = [];
     for (const a of out) for (const [action, n] of Object.entries(a.actions)) flows.push({ from: a.name, web: a.web, to: action, n });
@@ -324,9 +385,9 @@ StatsStore.prototype.tokenSummary = function tokenSummary() {
   const t = this.data.tok;
   const end = this.now();
   const days = [];
-  for (let i = 370; i >= 0; i--) { const k = dayKey(new Date(end.getFullYear(), end.getMonth(), end.getDate() - i)); days.push({ day: k, n: t.days[k] || 0 }); }
+  for (let i = 370; i >= 0; i--) { const k = dayKey(new Date(end.getFullYear(), end.getMonth(), end.getDate() - i)); days.push({ day: k, n: Object.hasOwn(t.days, k) ? t.days[k] : 0 }); }
   const hours = [];
-  for (let i = 7 * 24 - 1; i >= 0; i--) { const k = hourKey(new Date(end.getTime() - i * 3600e3)); hours.push({ hour: k, n: t.hours[k] || 0 }); }
+  for (let i = 7 * 24 - 1; i >= 0; i--) { const k = hourKey(new Date(end.getTime() - i * 3600e3)); hours.push({ hour: k, n: Object.hasOwn(t.hours, k) ? t.hours[k] : 0 }); }
   const since = days[days.length - 365].day;
   const agents = Object.entries(t.agents).map(([name, a]) => ({ name, web: name === WEB, total: a.total, year: Object.entries(a.days).filter(([k]) => k >= since).reduce((s, [, n]) => s + n, 0) }))
     .sort((x, y) => y.year - x.year || y.total - x.total);
