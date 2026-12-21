@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import http from 'node:http';
 import { startServer, tmpDir, quiet } from './helpers.js';
 import { totp } from '../src/totp.js';
 import { StatsStore } from '../src/stats.js';
@@ -204,28 +205,42 @@ test('CAN-SEC-01 : ?note=&link= restreint aux images matricielles embarquées et
     assert.equal(injected.status, 200, injected.text);
     assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=private-img.png`, asVis)).status, 404);
 
-    // 6. Le propriétaire débloque / repasse en read après edit -> NE bénit PAS l'image injectée
-    const patched = await s.req('PATCH', `/api/v1/shares/${sid}`, { body: { unlock: true, mode: 'read' } });
-    assert.equal(patched.status, 200);
+    // 6. Le propriétaire repasse en read puis effectue des PATCH ordinaires (unlock, pin, expiresAt) -> NE bénit JAMAIS l'image injectée
+    assert.equal((await s.req('PATCH', `/api/v1/shares/${sid}`, { body: { mode: 'read' } })).status, 200);
     assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=private-img.png`, asVis)).status, 404);
+    assert.equal((await s.req('PATCH', `/api/v1/shares/${sid}`, { body: { unlock: true } })).status, 200);
+    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=private-img.png`, asVis)).status, 404);
+    assert.equal((await s.req('PATCH', `/api/v1/shares/${sid}`, { body: { pin: '9999' } })).status, 200);
+    // Après changement de PIN, le visiteur doit se reconnecter avec le nouveau PIN
+    const login2 = await fetch(`${s.base}/api/share/${sid}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-ABM': '1' },
+      body: JSON.stringify({ name: 'Eve', pin: '9999' }),
+    });
+    assert.equal(login2.status, 200);
+    const sCookie2 = login2.headers.getSetCookie().find((c) => c.startsWith(`abm_share_${sid}=`)).split(';')[0];
+    const asVis2 = { useCookie: false, headers: { Cookie: sCookie2, 'X-ABM': '1' } };
+    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=private-img.png`, asVis2)).status, 404);
+    assert.equal((await s.req('PATCH', `/api/v1/shares/${sid}`, { body: { expiresAt: null } })).status, 200);
+    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=private-img.png`, asVis2)).status, 404);
 
     // 7. Refresh explicite côté propriétaire autorise alors l'image
     const refreshed = await s.req('PATCH', `/api/v1/shares/${sid}`, { body: { refreshAttachments: true } });
     assert.equal(refreshed.status, 200);
-    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=private-img.png`, asVis)).status, 200);
+    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=private-img.png`, asVis2)).status, 200);
 
     // 8. followMove met à jour attachments
     await store.moveFile('attachments/pic.png', 'attachments/pic-renamed.png');
     await s.req('PUT', '/api/v1/notes/shared-dir/Doc.md', { body: { content: '# Note\n![[pic-renamed.png]]\n' } });
     await new Promise((r) => setTimeout(r, 50));
-    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=pic-renamed.png`, asVis)).status, 200);
+    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=pic-renamed.png`, asVis2)).status, 200);
 
     // 9. Ancien partage sans champ attachments -> fail-closed (404)
     const rawRec = s.ctx.shares.find(sid);
     delete rawRec.attachments;
-    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=pic-renamed.png`, asVis)).status, 404);
+    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=pic-renamed.png`, asVis2)).status, 404);
 
-    // 10. Même protection via /api/v1/grants/:id/raw
+    // 10. Même protection via /api/v1/grants/:id/raw (y compris refreshAttachments: null)
     const lea = await invite(s, 'lea');
     await s.req('PUT', '/api/v1/notes/shared-dir/Doc.md', { body: { content: '# Grant\n![[pic-renamed.png]]\n' } });
     const g = await s.req('POST', '/api/v1/grants', { body: { path: 'shared-dir/Doc.md', to: 'lea', mode: 'edit' } });
@@ -235,6 +250,10 @@ test('CAN-SEC-01 : ?note=&link= restreint aux images matricielles embarquées et
     assert.equal((await s.req('PUT', `/api/v1/grants/${gid}/note`, { ...as(lea.cookie), body: { content: '# Grant\n![[pic-renamed.png]]\n![[private-img.png]]\n' } })).status, 200);
     assert.equal((await s.req('GET', `/api/v1/grants/${gid}/raw?link=private-img.png`, as(lea.cookie))).status, 404);
     assert.equal((await s.req('PATCH', `/api/v1/grants/${gid}`, { body: { mode: 'read' } })).status, 200);
+    assert.equal((await s.req('GET', `/api/v1/grants/${gid}/raw?link=private-img.png`, as(lea.cookie))).status, 404);
+    // refreshAttachments: null ne doit JAMAIS re-figer la liste
+    const ownerId = s.ctx.grants.find(gid).from;
+    await s.ctx.grants.update(ownerId, gid, { mode: 'read', refreshAttachments: null });
     assert.equal((await s.req('GET', `/api/v1/grants/${gid}/raw?link=private-img.png`, as(lea.cookie))).status, 404);
   } finally { await s.close(); }
 });
@@ -259,8 +278,41 @@ test('CAN-SEC-02 : CSP /view-frame/slide, /files/*.md bloqué, téléchargement 
     assert.equal(viewPage.status, 200);
     assert.match(viewPage.headers.get('content-security-policy') || '', /connect-src https:/);
 
-    // /files/*.md bloqué en 404
+    // /files/*.md bloqué en 404 (y compris variantes brutes HTTP sans normalisation WHATWG)
+    const canary = 'CANARY-MD-SECRET-VALUE';
+    await fs.writeFile(path.join(s.dataDir, 'secret.md'), canary);
+    await fs.writeFile(path.join(s.dataDir, 'secret.MD'), canary);
+    await fs.mkdir(path.join(s.dataDir, 'folder'), { recursive: true });
+    await fs.writeFile(path.join(s.dataDir, 'folder', 'secret.md'), canary);
+    await s.ctx.store.scan(true);
     assert.equal((await s.req('GET', '/files/pages/Secret.md')).status, 404);
+    const { port } = new URL(s.base);
+    const rawGet = (reqPath) => new Promise((resolve, reject) => {
+      const r = http.request({ host: '127.0.0.1', port, path: reqPath, headers: { Cookie: s.cookie } }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => resolve({ status: res.statusCode, body }));
+      });
+      r.on('error', reject);
+      r.end();
+    });
+    for (const bypass of [
+      '/files/secret.md%20',
+      '/files/secret.md%09',
+      '/files/secret.md%0a',
+      '/files/secret.md/',
+      '/files/secret.md//',
+      '/files/secret.md%2f',
+      '/files/secret.MD%20',
+      '/files/folder/secret.md%20',
+      '/files/folder/secret.md/',
+      '/files/folder%5csecret.md%20',
+    ]) {
+      const r = await rawGet(bypass);
+      assert.ok(r.status === 404 || r.status === 400, `${bypass} -> status ${r.status}`);
+      assert.ok(!r.body.includes(canary), `${bypass} leaked .md body`);
+    }
 
     // Téléchargement d'une note .md partagée via /api/share/:id/raw fonctionne toujours
     const sh = await s.req('POST', '/api/v1/shares', { body: { path: 'pages/Secret.md', type: 'file', mode: 'read', pin: '4321' } });

@@ -3,10 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { startServer, tmpDir, quiet } from './helpers.js';
 import { NoteStore } from '../src/store.js';
 import { GitHistory } from '../src/git.js';
 import { totp } from '../src/totp.js';
+
+const execFileAsync = promisify(execFile);
 
 async function invite(s, username) {
   const inv = await s.req('POST', '/api/v1/members', { body: { username } });
@@ -79,6 +83,24 @@ test('CORE-05 : fichier et dossier nommés meta.json + restauration héritée (c
     }));
     await store.trashRestore(legacyId);
     assert.equal(await fs.readFile(path.join(dir, 'legacy.md'), 'utf8'), '# Ancien');
+
+    // 4. Entrées meta.json corrompues ('.', '..', legacy 'meta.json') -> 404 trash_not_found
+    const badEntries = [
+      { id: 'corrupt001', path: 'evil-legacy-dotdot', name: '..', type: 'file', kind: 'text', size: 1, count: 1, deletedAt: new Date().toISOString() },
+      { id: 'corrupt002', path: 'evil-payload-dotdot', name: '..', payload: 'payload', type: 'file', kind: 'text', size: 1, count: 1, deletedAt: new Date().toISOString() },
+      { id: 'corrupt003', path: 'evil-dot', name: '.', payload: 'payload', type: 'file', kind: 'text', size: 1, count: 1, deletedAt: new Date().toISOString() },
+      { id: 'corrupt004', path: 'evil-legacy-meta', name: 'meta.json', type: 'file', kind: 'text', size: 1, count: 1, deletedAt: new Date().toISOString() },
+    ];
+    for (const m of badEntries) {
+      const bdir = path.join(store.trashDir, m.id);
+      await fs.mkdir(path.join(bdir, 'payload'), { recursive: true });
+      await fs.writeFile(path.join(bdir, 'meta.json'), JSON.stringify(m));
+      await assert.rejects(
+        () => store.trashRestore(m.id),
+        (e) => e.status === 404 && e.code === 'trash_not_found',
+        `${m.id} (${m.name}, payload=${m.payload}) doit être rejeté`,
+      );
+    }
     store.close();
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
@@ -278,4 +300,81 @@ test('CORE-04 : écriture incrémentale sans scan(), lock libéré avant git, re
     assert.match(appJs, /r\.revision\s*===\s*state\.revision\s*\+\s*1/);
     assert.match(appJs, /ev\.revision\s*<=\s*state\.revision/);
   } finally { await s.close(); }
+});
+
+test('CORE-04 : :(literal) pathspec, LC_ALL=C, sérialisation par chemin (write/write, write/remove, remove/write)', async () => {
+  // 1. LC_ALL: 'C' présent dans src/git.js et no-op commitAll() renvoie false sans avertissement
+  const gitSrc = await fs.readFile(path.resolve('src/git.js'), 'utf8');
+  assert.match(gitSrc, /LC_ALL:\s*'C'/);
+  assert.match(gitSrc, /:\(literal\)/);
+
+  const dir = await tmpDir();
+  try {
+    const warns = [];
+    const log = { log() {}, warn(...a) { warns.push(a.join(' ')); }, error() {}, info() {} };
+    const git = new GitHistory(dir, { enabled: true, log });
+    await git.init();
+    const store = new NoteStore(dir, { git, log });
+    await store.init();
+
+    // No-op commitAll() sous locale française éventuelle -> false sans warning
+    const prevLcAll = process.env.LC_ALL;
+    process.env.LC_ALL = 'fr_FR.UTF-8';
+    try {
+      const changed = await git.commitAll('Rien à valider', 'paul');
+      assert.equal(changed, false);
+      assert.deepEqual(warns, []);
+    } finally {
+      if (prevLcAll === undefined) delete process.env.LC_ALL;
+      else process.env.LC_ALL = prevLcAll;
+    }
+
+    // 2. Fichier avec crochets : draft [v1].md ne doit pas commiter draft v.md non suivi
+    await fs.writeFile(path.join(dir, 'draft v.md'), '# unrelated');
+    await store.write('draft [v1].md', '# bracketed', { author: 'paul' });
+    const vHist = await git.history('draft v.md');
+    assert.equal(vHist.length, 0, 'draft v.md ne doit jamais être commité par draft [v1].md');
+    const bracketHist = await git.history('draft [v1].md');
+    assert.equal(bracketHist.length, 1);
+    assert.equal(bracketHist[0].author, 'paul');
+
+    // 3. 5 écritures parallèles alternées paul/lea sur la même note -> 5/5 commits avec auteur == contenu
+    const authors = ['paul', 'lea', 'paul', 'lea', 'paul'];
+    await Promise.all(authors.map((a, i) => store.write('race.md', `# Version ${i + 1} by ${a}`, { author: a })));
+    const { stdout: raceLog } = await execFileAsync('git', ['log', '--format=%H|%an|%s', '--', 'race.md'], { cwd: dir });
+    const raceCommits = raceLog.trim().split('\n').filter(Boolean);
+    assert.equal(raceCommits.length, 5, `attendu 5/5 commits pour race.md, obtenu ${raceCommits.length}`);
+    for (const line of raceCommits) {
+      const [hash, author] = line.split('|');
+      const { stdout: content } = await execFileAsync('git', ['show', `${hash}:race.md`], { cwd: dir });
+      assert.ok(content.trim().endsWith(`by ${author}`), `commit ${hash} author=${author} ne correspond pas au contenu: ${content}`);
+    }
+
+    // 4. write('eph.md', paul) + remove('eph.md', lea) concurrents -> les 2 commits sont préservés
+    await store.write('eph.md', '# v1', { author: 'init' });
+    await Promise.all([
+      store.write('eph.md', '# v2', { author: 'paul' }),
+      store.remove('eph.md', { author: 'lea' }),
+    ]);
+    const { stdout: ephLog } = await execFileAsync('git', ['log', '--format=%an|%s', '--', 'eph.md'], { cwd: dir });
+    assert.ok(ephLog.includes('paul|Modifie eph.md'), `manque paul|Modifie eph.md dans:\n${ephLog}`);
+    assert.ok(ephLog.includes('lea|Supprime eph.md (corbeille)'), `manque lea|Supprime eph.md (corbeille) dans:\n${ephLog}`);
+
+    // 5. remove('A.md', paul) + write('B.md', lea) avec queue git bloquée -> B.md n'est jamais attribué à paul
+    await store.write('A.md', '# A', { author: 'init' });
+    let releaseQueue;
+    const origQueue = git.queue;
+    git.queue = origQueue.then(() => new Promise((r) => { releaseQueue = r; }));
+    const pRem = store.remove('A.md', { author: 'paul' });
+    const pWriteB = store.write('B.md', '# B', { author: 'lea' });
+    await new Promise((r) => setTimeout(r, 40));
+    releaseQueue();
+    await Promise.all([pRem, pWriteB]);
+    const bHist = await git.history('B.md');
+    assert.equal(bHist.length, 1);
+    assert.equal(bHist[0].author, 'lea', 'B.md ne doit jamais être attribué à paul lors d’un remove(A.md) concurrent');
+    assert.equal(bHist[0].message, 'Crée B.md');
+
+    store.close();
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
