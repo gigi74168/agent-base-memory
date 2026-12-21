@@ -28,7 +28,7 @@
   <a href="#in-english">In English</a>
 </p>
 
-![Démo : notes, liens et rétroliens, éditeur visuel avec tableau, recherche, graphe, explorateur de fichiers, menu Nouveau, tableur, document, aperçu Word, présentation, réglages des agents IA et thèmes](docs/demo/demo.gif)
+![Démo v0.17.8 : accueil Studio, note avec résumé IA, éditeur visuel avec tableau, assistant IA avec réflexion et recherche web, carte des notes, explorateur de fichiers, tableur, aperçu Word, présentation, réglages des agents IA, statistiques et thèmes](docs/demo/demo.gif)
 
 ## Pourquoi
 
