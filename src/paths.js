@@ -38,9 +38,13 @@ export const MIME_TO_EXT = {
 // Nettoie un chemin relatif (style POSIX). Lève une 400 s'il est dangereux.
 export function cleanRelPath(input, { requireExt = null, addExt = null } = {}) {
   if (typeof input !== 'string') throw badRequest('Chemin manquant', 'invalid_path');
-  let p = input.trim().replace(/\\/g, '/');
+  let p = input.replace(/\\/g, '/');
   if (p.includes('\0')) throw badRequest('Chemin invalide', 'invalid_path');
-  p = p.replace(/^\/+/, '').replace(/\/+/g, '/').replace(/\/$/, '');
+  let prev;
+  do {
+    prev = p;
+    p = p.trim().replace(/^\/+/, '').replace(/\/+/g, '/').replace(/\/+$/, '');
+  } while (p !== prev);
   if (!p) throw badRequest('Chemin vide', 'invalid_path');
   const parts = p.split('/');
   for (const part of parts) {

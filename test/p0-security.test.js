@@ -282,17 +282,21 @@ test('CAN-SEC-02 : CSP /view-frame/slide, /files/*.md bloqué, téléchargement 
     const canary = 'CANARY-MD-SECRET-VALUE';
     await fs.writeFile(path.join(s.dataDir, 'secret.md'), canary);
     await fs.writeFile(path.join(s.dataDir, 'secret.MD'), canary);
+    await fs.writeFile(path.join(s.dataDir, 'ok.png'), PNG_1X1);
     await fs.mkdir(path.join(s.dataDir, 'folder'), { recursive: true });
     await fs.writeFile(path.join(s.dataDir, 'folder', 'secret.md'), canary);
     await s.ctx.store.scan(true);
     assert.equal((await s.req('GET', '/files/pages/Secret.md')).status, 404);
+    const okPng = await s.req('GET', '/files/ok.png');
+    assert.equal(okPng.status, 200);
+    assert.match(okPng.headers.get('content-type') || '', /^image\/png/i);
     const { port } = new URL(s.base);
     const rawGet = (reqPath) => new Promise((resolve, reject) => {
       const r = http.request({ host: '127.0.0.1', port, path: reqPath, headers: { Cookie: s.cookie } }, (res) => {
         let body = '';
         res.setEncoding('utf8');
         res.on('data', (c) => { body += c; });
-        res.on('end', () => resolve({ status: res.statusCode, body }));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
       });
       r.on('error', reject);
       r.end();
@@ -308,10 +312,21 @@ test('CAN-SEC-02 : CSP /view-frame/slide, /files/*.md bloqué, téléchargement 
       '/files/folder/secret.md%20',
       '/files/folder/secret.md/',
       '/files/folder%5csecret.md%20',
+      '/files/secret.md%20/',
+      '/files/secret.md%20//',
+      '/files/secret.md%20%2f',
+      '/files/secret.md%20%5c',
+      '/files/secret.md%20/%20',
+      '/files/secret.md%c2%a0/',
+      '/files/secret.md%ef%bb%bf/',
+      '/files/secret.MD%20/',
+      '/files/folder/secret.md%20/',
+      '/files/folder%5csecret.md%20/',
     ]) {
       const r = await rawGet(bypass);
       assert.ok(r.status === 404 || r.status === 400, `${bypass} -> status ${r.status}`);
       assert.ok(!r.body.includes(canary), `${bypass} leaked .md body`);
+      assert.doesNotMatch(r.headers['content-type'] || '', /text\/markdown/i, `${bypass} leaked text/markdown content-type`);
     }
 
     // Téléchargement d'une note .md partagée via /api/share/:id/raw fonctionne toujours
@@ -325,6 +340,18 @@ test('CAN-SEC-02 : CSP /view-frame/slide, /files/*.md bloqué, téléchargement 
     const dl = await s.req('GET', `/api/share/${sh.json.id}/raw?download=1`, { useCookie: false, headers: { Cookie: sCookie } });
     assert.equal(dl.status, 200);
     assert.match(dl.text, /# Secret/);
+
+    // Et téléchargement par ?path=secret.md&download=1 sur un partage de dossier
+    const fsh = await s.req('POST', '/api/v1/shares', { body: { path: 'folder', type: 'folder', mode: 'read', pin: '4321' } });
+    const flogin = await fetch(`${s.base}/api/share/${fsh.json.id}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-ABM': '1' },
+      body: JSON.stringify({ name: 'Bob', pin: '4321' }),
+    });
+    const fCookie = flogin.headers.getSetCookie().find((c) => c.startsWith(`abm_share_${fsh.json.id}=`)).split(';')[0];
+    const fdl = await s.req('GET', `/api/share/${fsh.json.id}/raw?path=secret.md&download=1`, { useCookie: false, headers: { Cookie: fCookie } });
+    assert.equal(fdl.status, 200);
+    assert.equal(fdl.text, canary);
   } finally { await s.close(); }
 });
 

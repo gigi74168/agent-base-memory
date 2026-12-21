@@ -877,9 +877,10 @@ export class NoteStore extends EventEmitter {
     return { target: note.path, markdown: md, where, version: out.version };
   }
 
-  async readFile(input) {
+  async readFile(input, { allowMd = true } = {}) {
     const rel = cleanRelPath(input);
     const ext = path.extname(rel).toLowerCase();
+    if (!allowMd && ext === NOTE_EXT) throw notFound('Fichier introuvable', 'file_not_found');
     const abs = resolveInside(this.root, rel);
     const st = await fs.stat(abs).catch(() => null);
     if (!st || !st.isFile()) throw notFound('Fichier introuvable', 'file_not_found');
