@@ -21,6 +21,7 @@ function wrap(fn) {
 
 export function buildMcpServer(store, principal, { renderer = null, grants = null } = {}) {
   const canWrite = principal.scope === 'write' || principal.scope === 'admin';
+  const canUseGrants = !!grants && principal?.base !== 'shared';
   const author = principal.name || 'agent';
   const uploads = new ChunkedUploads(store);
   const server = new McpServer(
@@ -47,7 +48,7 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
         'Si write_note répond version_conflict, relis la note et refais ta modification. Pour ajouter une entrée, préfère append_to_note.',
         'À la fin d\'un travail utile, ajoute une ligne datée dans agents/Journal de <ton nom>.md (append_to_note).',
         'Ne mets jamais de mot de passe, jeton ou clé dans une note : d\'autres agents la lisent.',
-        'Documents qu\'un autre compte du serveur a partagés avec ton utilisateur : list_shared_with_me, puis read_shared et write_shared (si le partage permet la modification) avec leur id.',
+        ...(canUseGrants ? ['Documents qu\'un autre compte du serveur a partagés avec ton utilisateur : list_shared_with_me, puis read_shared et write_shared (si le partage permet la modification) avec leur id.'] : []),
       ].join('\n'),
     },
   );
@@ -177,7 +178,7 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     await from.ensureFresh();
     return { grant, from };
   };
-  if (grants) {
+  if (canUseGrants) {
     server.registerTool('list_shared_with_me', {
       title: 'Documents partagés avec moi',
       description: 'Liste les documents qu\'un autre compte de ce serveur a partagés avec ton utilisateur : id, nom, qui partage, droit (read : lecture, edit : modification). Les lire avec read_shared.',
@@ -204,7 +205,7 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
 
   if (!canWrite) return server;
 
-  if (grants) {
+  if (canUseGrants) {
     server.registerTool('write_shared', {
       title: 'Modifier un document partagé',
       description: 'Remplace le contenu d\'une note ou d\'un fichier texte partagé avec ton utilisateur en modification. Passe expected_version (lu avec read_shared) pour ne pas écraser une modification faite entre-temps.',

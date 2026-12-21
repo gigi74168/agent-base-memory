@@ -13,14 +13,20 @@ const me = (req) => req.principal.user || 'owner';
 export function grantsRouter({ grants, shares }) {
   const r = express.Router();
   r.use(requireScope('read'));
+  r.use((req, _res, next) => {
+    if (req.principal.base === 'shared') {
+      return next(new HttpError(403, 'forbidden', 'Non disponible depuis un jeton limité à l\'espace partagé.'));
+    }
+    next();
+  });
   r.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   const json = express.json({ limit: '10kb' });
 
   r.get('/people', (req, res) => res.json({ people: grants.people(me(req)) }));
   r.get('/', ah(async (req, res) => res.json(await grants.list(me(req), { path: typeof req.query.path === 'string' ? req.query.path : null }))));
-  r.post('/', requireScope('write'), json, ah(async (req, res) => res.status(201).json(await grants.create(me(req), req.baseKey, req.body || {}))));
-  r.patch('/:id', requireScope('write'), json, ah(async (req, res) => res.json(await grants.update(me(req), req.params.id, req.body || {}))));
-  r.delete('/:id', requireScope('write'), ah(async (req, res) => res.json(await grants.remove(me(req), req.params.id))));
+  r.post('/', requireScope('session'), json, ah(async (req, res) => res.status(201).json(await grants.create(me(req), req.baseKey, req.body || {}))));
+  r.patch('/:id', requireScope('session'), json, ah(async (req, res) => res.json(await grants.update(me(req), req.params.id, req.body || {}))));
+  r.delete('/:id', requireScope('session'), ah(async (req, res) => res.json(await grants.remove(me(req), req.params.id))));
 
   // ---------- ouvrir un document partagé avec soi ----------
   const need = ah(async (req, _res, next) => {
