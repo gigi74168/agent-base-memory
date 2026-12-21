@@ -2,6 +2,33 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.18.0] - 2026-12-21
+
+### Sécurité
+- **Partages et grants (`CAN-SEC-01`, `CAN-SEC-03`, `CAN-SEC-10`)** : `?link=` restreint aux images matricielles réellement intégrées (`embed === true`) avec liste figée des pièces jointes hors-partage (mise à jour uniquement via `refreshAttachments: true`) ; isolation de `base: 'shared'` sur `/api/v1/grants*` et les outils MCP de partage ; passage de `POST`/`PATCH`/`DELETE /api/v1/grants` en `requireScope('session')` ; révocation immédiate des partages/grants lors de la suppression d'un fichier ou dossier, et nettoyage des grants/base ouverte à la suppression d'un membre.
+- **Diapositives HTML et `.pptx` (`CAN-SEC-02`)** : `inlineFiles()` limité au DOM (`<img src>` raster uniquement, sans regex sur `<script>`), `connect-src 'none'` sur `/view-frame/slide`, affichage des diapos HTML soumis à un clic explicite dans `doc-preview.js`, et normalisation stricte de `GET /files/*` (`allowMd: false`).
+- **Statistiques (`CAN-SEC-05`)** : protection contre la pollution de prototype (`Object.create(null)`/`Map`, liste blanche `provider`, noms interdits) et capture des erreurs dans les hooks `res.on('finish')`.
+- **Clé API IA (`CAN-SEC-04`)** : réinitialisation automatique de la clé API sauvegardée lorsque l'URL du fournisseur change (sans bloquer les fournisseurs locaux, LAN ou personnalisés).
+- **Authentification et limitation (`CAN-SEC-06`, `CAN-SEC-07`)** : réservation des essais avant `await scrypt` (anti-course PIN partage et login), remplacement du limiteur global `'all'` par une limite par compte, ajout de `abm_setup` (`setupNonce`) et de limites sur `/api/auth/setup/confirm` et `/api/auth/password`.
+- **Dépendances & MCP (`CAN-SEC-11`)** : mise à jour de `zod` vers `4.6.7` (0 vulnérabilité `npm audit --omit=dev`) et bornes `.max()` sur les schémas MCP de tableaux et d'envois.
+
+### Corrigé
+- **Corbeille (`CORE-05`)** : éléments isolés dans `trash/<id>/payload/<nom>` pour éviter toute collision ou perte lors de la suppression d'un fichier/dossier nommé `meta.json`.
+- **Écriture texte & MCP (`CORE-06`)** : prise en charge de `mode: 'update'` dans `NoteStore.writeText()`, aiguillage de `write_shared` selon le type de fichier, et `ensureFresh()` dans `share-api.js`.
+- **Persistance JSON (`CORE-07`, `CORE-17`)** : nouveau helper `src/json-file.js` avec file récupérable (`.catch()`) et écritures atomiques en `0600` avec suffixe aléatoire (partages, grants, auth, code-ai, chats, stats, tunnel).
+- **Envois découpés (`CORE-09`)** : verrou par `uploadId`, décodage correct des morceaux base64 paddés ou coupés, et suppression du dossier temporaire uniquement après succès de l'écriture finale.
+- **Déplacement de notes (`CORE-08`)** : réécriture exacte des `[[wikilinks]]` et liens Markdown résolvant vers la source, hors blocs et spans de code, y compris lors des déplacements inter-dossiers de même nom.
+- **Partages tableurs/kanbans & types (`CORE-10`)** : alignement de `public/js/share.js` sur `sheet`/`board` et retour `'other'` par défaut dans `public/js/editors/common.js`.
+- **Cookies & sonde santé (`CORE-16`)** : `decodeURIComponent()` protégé par `try/catch` dans `parseCookies()` et `/healthz` monté avant les middlewares d'authentification.
+
+### Performance
+- **Index de liens & écritures (`CORE-01`, `CORE-04`)** : résolution `O(1)` via `Map` dans `NoteStore.resolveLink()`/`linkIndex()`, écritures incrémentales avec commits git littéraux et verrous par chemin/dossier hors `withLock()`, cache `scan()` atomique, et propagation de `revision` côté SSE client.
+- **Multi-comptes & recherche (`CORE-02`, `CORE-03`)** : éviction LRU dans `Bases`, calcul léger de l'espace disque sur `/api/v1/members` sans ouvrir les `NoteStore`, et index inversé pour `search()`.
+
+### CI/CD & Tests
+- **Pipeline Release (`CORE-11`)** : garde `refs/heads/main` pour `workflow_dispatch`, exécution obligatoire de `npm test` et `scripts/docker-smoke.sh` avant publication `:latest`, et séquencement image → GitHub Release (suppression du doublon de tag dans `docker.yml`).
+- **Tests (`CAN-TEST-01..03`, `CORE-24`)** : nouvelles suites `p0-security.test.js`, `p0-core.test.js`, `p1-security.test.js` et `p1-core.test.js`, et simulation de `ABM_WEB_DDG_LITE_URL` dans `test/v011.test.js`.
+
 ## [0.17.8] - 2026-12-20
 
 ### Ajouté
