@@ -125,23 +125,53 @@ const FRAME_W = 1280; const FRAME_H = 720;
 const frameObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
   for (const e of entries) { const f = e.target.querySelector(':scope > .slide-frame'); if (f) f.style.transform = `scale(${e.contentRect.width / FRAME_W})`; }
 }) : null;
+const RASTER_EXT_RE = /\.(png|jpe?g|gif|webp|avif)$/i;
+const RASTER_MIME_RE = /^image\/(png|jpeg|gif|webp|avif)(?:;|$)/i;
 const dataUrlCache = new Map();
-async function inlineFiles(html) {
-  const refs = [...new Set(html.match(/\/files\/[^"'()\s<>]+/g) || [])].slice(0, 40);
-  for (const ref of refs) {
-    if (!dataUrlCache.has(ref)) {
-      dataUrlCache.set(ref, (async () => {
-        const r = await fetch(ref, { credentials: 'same-origin' });
-        if (!r.ok) return null;
-        const b = await r.blob();
-        if (b.size > 8 * 1024 * 1024) return null;
-        return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); });
-      })().catch(() => null));
+function blobToDataUrl(b) {
+  return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); });
+}
+export async function inlineFiles(html, {
+  fetchImpl = globalThis.fetch,
+  parseHtml = (s) => new DOMParser().parseFromString(s, 'text/html'),
+  origin = globalThis.location?.origin || 'http://localhost',
+  toDataUrl = blobToDataUrl,
+} = {}) {
+  const source = String(html || '');
+  if (!source.includes('/files/')) return source;
+  const doc = parseHtml(source);
+  const imgs = doc.querySelectorAll('img[src]');
+  const useCache = fetchImpl === globalThis.fetch && toDataUrl === blobToDataUrl;
+  const localCache = new Map();
+  let fetched = 0;
+  let changed = false;
+  const loadRef = async (ref) => {
+    const r = await fetchImpl(ref, { credentials: 'same-origin' });
+    if (!r?.ok) return null;
+    const ct = r.headers?.get?.('content-type') || '';
+    if (ct && !RASTER_MIME_RE.test(ct)) return null;
+    const b = await r.blob();
+    if (!b || b.size > 8 * 1024 * 1024 || !RASTER_MIME_RE.test(b.type || '')) return null;
+    return toDataUrl(b);
+  };
+  for (const img of imgs) {
+    const src = img.getAttribute('src') || '';
+    if (!src.startsWith('/files/')) continue;
+    let u;
+    try { u = new URL(src, origin); } catch { continue; }
+    if (u.origin !== origin || !u.pathname.startsWith('/files/') || !RASTER_EXT_RE.test(u.pathname)) continue;
+    const cache = useCache ? dataUrlCache : localCache;
+    if (!cache.has(src)) {
+      if (fetched >= 40) continue;
+      fetched++;
+      cache.set(src, loadRef(src).catch(() => null));
     }
-    const url = await dataUrlCache.get(ref);
-    if (url) html = html.split(ref).join(url);
+    const url = await cache.get(src);
+    if (url) { img.setAttribute('src', url); changed = true; }
   }
-  return html;
+  if (!changed) return source;
+  const doctype = /^\s*<!doctype\b[^>]*>/i.exec(source)?.[0] || '';
+  return doctype ? `${doctype}\n${doc.documentElement.outerHTML}` : doc.documentElement.outerHTML;
 }
 function htmlSlide(slide, html) {
   slide.classList.add('html-slide');
@@ -161,9 +191,16 @@ function htmlSlide(slide, html) {
   return slide;
 }
 
-export function renderSlide(raw, { path, resolve, cls = '' } = {}) {
+export function renderSlide(raw, { path, resolve, cls = '', allowHtml = true, onRunHtml = null } = {}) {
   const { opts: o0 } = slideOptions(raw);
   if (o0.html) {
+    if (!allowHtml) {
+      const slide = h('div', { class: `slide html-slide-blocked ${cls}`.trim() },
+        h('p', { class: 'slide-empty', text: T('Diapo libre (HTML)') }),
+        onRunHtml ? h('button', { type: 'button', class: 'btn small', text: T('Afficher la diapo HTML'), onclick: onRunHtml }) : null);
+      applyLook(slide, o0);
+      return slide;
+    }
     const slide = h('div', { class: `slide ${cls}`.trim() });
     applyLook(slide, o0);
     return htmlSlide(slide, slideOptions(raw).body);

@@ -573,6 +573,7 @@ export default {
   "OK": "OK",
   "Voir le dossier {name}": "Открыть папку {name}",
   "Diapo libre (HTML)": "Свободный слайд (HTML)",
+  "Afficher la diapo HTML": "Показать HTML-слайд",
   "Celle du thème": "Шрифт темы",
   "Avec empattements": "С засечками",
   "Machine à écrire": "Пишущая машинка",

@@ -262,6 +262,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   // ---------- fichiers du coffre (images, pièces jointes) ----------
   app.get('/files/*', requireScope('read'), ah(async (req, res) => {
+    if (/\.md$/i.test(req.params[0])) throw new HttpError(404, 'file_not_found', 'Fichier introuvable');
     const f = await req.store.readFile(req.params[0]);
     res.set({
       'Content-Type': f.type,
@@ -297,13 +298,17 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'private, no-cache',
   };
+  const SLIDE_VIEW_HEADERS = {
+    ...VIEW_HEADERS,
+    'Content-Security-Policy': VIEW_HEADERS['Content-Security-Policy'].replace('connect-src https:', "connect-src 'none'"),
+  };
   // Cadre vide pour les diapos « libres » (HTML/CSS/JS) : l'éditeur lui envoie le contenu par postMessage,
   // il l'affiche dans le même bac à sable que les pages web.
   const SLIDE_FRAME = '<!doctype html><html><head><meta charset="utf-8"></head><body><script>'
     + 'addEventListener("message",function(e){if(e.source!==parent||!e.data||e.data.type!=="abm-slide")return;'
     + 'document.open();document.write(String(e.data.html));document.close();},{once:true});'
     + 'parent.postMessage({type:"abm-slide-ready"},"*");</script></body></html>';
-  app.get('/view-frame/slide', requireScope('read'), (_req, res) => res.set(VIEW_HEADERS).send(SLIDE_FRAME));
+  app.get('/view-frame/slide', requireScope('read'), (_req, res) => res.set(SLIDE_VIEW_HEADERS).send(SLIDE_FRAME));
   app.get('/view/*', requireScope('read'), ah(async (req, res) => {
     const rel = req.params[0];
     if (!/\.html?$/i.test(rel)) throw new HttpError(404, 'not_found', 'Seules les pages .html s\'affichent ici. Les autres fichiers sont sous /files/.');

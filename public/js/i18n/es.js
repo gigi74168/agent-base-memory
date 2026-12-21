@@ -573,6 +573,7 @@ export default {
   "OK": "OK",
   "Voir le dossier {name}": "Ver la carpeta {name}",
   "Diapo libre (HTML)": "Diapositiva libre (HTML)",
+  "Afficher la diapo HTML": "Mostrar diapositiva HTML",
   "Celle du thème": "La del tema",
   "Avec empattements": "Con serifa",
   "Machine à écrire": "Máquina de escribir",

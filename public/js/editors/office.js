@@ -143,7 +143,7 @@ export async function officeView(mount, { path, kind, size, onCopy }) {
       const slides = await readPptx(await files.raw(path));
       const copy = h('button', { class: 'btn primary', type: 'button', onclick: () => onCopy(`${base}.slides.md`, joinSlides('type: presentation', slides.length ? slides : [`# ${base}`])) }, ico('pen', 'ic-s'), T('Modifier une copie'));
       mount.replaceChildren(card(path, size, { lead: T('Aperçu des textes de la présentation (diapos : {n}). Pour la modifier, crée une copie (présentation .slides.md) : les images, couleurs et animations ne sont pas reprises.', { n: slides.length }), actions: [copy] }),
-        h('div', { class: 'pptx-preview' }, slides.map((md, i) => h('figure', {}, renderSlide(md, { path, resolve: () => null, cls: 'mini' }), h('figcaption', { text: T('Diapo {n}', { n: i + 1 }) })))));
+        h('div', { class: 'pptx-preview' }, slides.map((md, i) => h('figure', {}, renderSlide(md, { path, resolve: () => null, cls: 'mini', allowHtml: false }), h('figcaption', { text: T('Diapo {n}', { n: i + 1 }) })))));
       return;
     }
     const lead = kind === 'pdf' ? T('Le PDF s’ouvre dans un nouvel onglet (lecteur de ton navigateur).')

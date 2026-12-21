@@ -75,12 +75,18 @@ function slidesPreview(box, path, text, resolve) {
   const next = h('button', { class: 'icon-btn small', type: 'button', 'aria-label': T('Diapo suivante'), 'data-slide-next': '' }, ico('chevron-right', 'ic-s'));
   const dots = h('div', { class: 'ai-slides-dots', 'aria-hidden': 'true' }, ...slides.map((_, k) => h('i', { onclick: () => show(k) })));
   let render = null;
+  const allowHtmlSlides = new Set();
   const draw = () => {
     count.textContent = `${i + 1} / ${slides.length}`;
     prev.disabled = i === 0; next.disabled = i === slides.length - 1;
     [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i));
-    if (render) stage.replaceChildren(render(slides[i], { path, resolve, cls: 'ai-slide' }));
-    else stage.replaceChildren(h('div', { class: 'slide ai-slide' }, h('div', { class: 'slide-inner md' }, renderMarkdown(slides[i], { path, resolve }).fragment)));
+    if (render) {
+      stage.replaceChildren(render(slides[i], {
+        path, resolve, cls: 'ai-slide',
+        allowHtml: allowHtmlSlides.has(i),
+        onRunHtml: () => { allowHtmlSlides.add(i); draw(); },
+      }));
+    } else stage.replaceChildren(h('div', { class: 'slide ai-slide' }, h('div', { class: 'slide-inner md' }, renderMarkdown(slides[i], { path, resolve }).fragment)));
   };
   const show = (k) => { i = Math.max(0, Math.min(slides.length - 1, k)); draw(); };
   prev.onclick = () => show(i - 1);

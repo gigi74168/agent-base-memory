@@ -573,6 +573,7 @@ export default {
   "OK": "OK",
   "Voir le dossier {name}": "View the {name} folder",
   "Diapo libre (HTML)": "Free slide (HTML)",
+  "Afficher la diapo HTML": "Show HTML slide",
   "Celle du thème": "Theme font",
   "Avec empattements": "Serif",
   "Machine à écrire": "Typewriter",
