@@ -378,3 +378,136 @@ test('CORE-04 : :(literal) pathspec, LC_ALL=C, sérialisation par chemin (write/
     store.close();
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('CORE-04 R3 : saveFile collision lock, move/removeFolder races, untracked delete, history :(literal)', async () => {
+  const dir = await tmpDir();
+  try {
+    const warns = [];
+    const log = { log() {}, warn(...a) { warns.push(a.join(' ')); }, error() {}, info() {} };
+    const git = new GitHistory(dir, { enabled: true, log });
+    await git.init();
+    const store = new NoteStore(dir, { git, log });
+    await store.init();
+
+    const holdQueue = () => {
+      let release;
+      const orig = git.queue;
+      git.queue = orig.then(() => new Promise((r) => { release = r; }));
+      return () => release();
+    };
+
+    // 1. saveFile collision rename vs saveFile(overwrite:true) on doc (2).pdf
+    await store.saveFile({ path: 'doc.pdf', data: Buffer.from('%PDF-1.4 INIT'), author: 'init', overwrite: true });
+    let rel = holdQueue();
+    const pPaulPdf = store.saveFile({ path: 'doc.pdf', data: Buffer.from('%PDF-1.4 PAUL'), author: 'paul', overwrite: false });
+    const pLeaPdf = store.saveFile({ path: 'doc (2).pdf', data: Buffer.from('%PDF-1.4 LEA'), author: 'lea', overwrite: true });
+    await new Promise((r) => setTimeout(r, 40));
+    rel();
+    await Promise.all([pPaulPdf, pLeaPdf]);
+    const { stdout: pdfLog } = await execFileAsync('git', ['log', '--format=%H|%an|%s', '--', ':(literal)doc (2).pdf'], { cwd: dir });
+    const pdfCommits = pdfLog.trim().split('\n').filter(Boolean);
+    assert.ok(pdfCommits.length >= 1, 'doc (2).pdf doit avoir au moins un commit');
+    for (const line of pdfCommits) {
+      const [hash, author] = line.split('|');
+      const { stdout: body } = await execFileAsync('git', ['show', `${hash}:doc (2).pdf`], { cwd: dir });
+      assert.ok(body.includes(author.toUpperCase()), `doc (2).pdf ${hash} author=${author} ne correspond pas au contenu=${body}`);
+    }
+    const { stdout: pdf3Log } = await execFileAsync('git', ['log', '--format=%H|%an|%s', '--', ':(literal)doc (3).pdf'], { cwd: dir });
+    const pdf3Commits = pdf3Log.trim().split('\n').filter(Boolean);
+    if (pdf3Commits.length) {
+      for (const line of pdf3Commits) {
+        const [hash, author] = line.split('|');
+        const { stdout: body } = await execFileAsync('git', ['show', `${hash}:doc (3).pdf`], { cwd: dir });
+        assert.ok(body.includes(author.toUpperCase()), `doc (3).pdf ${hash} author=${author} ne correspond pas au contenu=${body}`);
+      }
+    }
+    assert.equal(pdfCommits.length + pdf3Commits.length, 2, 'attendu 2 commits distincts pour la course saveFile doc.pdf / doc (2).pdf');
+    assert.equal(store._pathLocks.size, 0);
+
+    // 1b. saveFile collision rename vs writeText on dup (2).txt
+    await store.writeText('dup.txt', 'init', { author: 'init' });
+    rel = holdQueue();
+    const pSaveDup = store.saveFile({ path: 'dup.txt', data: Buffer.from('from saveFile paul'), author: 'paul', overwrite: false });
+    const pWriteDup2 = store.writeText('dup (2).txt', 'from writeText lea', { author: 'lea' });
+    await new Promise((r) => setTimeout(r, 40));
+    rel();
+    await Promise.all([pSaveDup, pWriteDup2]);
+    for (const target of ['dup (2).txt', 'dup (3).txt']) {
+      const { stdout: tLog } = await execFileAsync('git', ['log', '--format=%H|%an|%s', '--', `:(literal)${target}`], { cwd: dir });
+      for (const line of tLog.trim().split('\n').filter(Boolean)) {
+        const [hash, author] = line.split('|');
+        const { stdout: body } = await execFileAsync('git', ['show', `${hash}:${target}`], { cwd: dir });
+        assert.ok(body.includes(author), `${target} ${hash} author=${author} ne correspond pas au contenu=${body}`);
+      }
+    }
+    const { stdout: allDupLog } = await execFileAsync('git', ['log', '--format=%an|%s', '--', ':(literal)dup (2).txt', ':(literal)dup (3).txt'], { cwd: dir });
+    assert.equal(allDupLog.trim().split('\n').filter(Boolean).length, 2, `attendu 2 commits distincts:\n${allDupLog}`);
+    assert.equal(store._pathLocks.size, 0);
+
+    // 1c. saveFile collision rename vs removeFile on doc (2).pdf
+    rel = holdQueue();
+    const pPaulPdf2 = store.saveFile({ path: 'doc.pdf', data: Buffer.from('%PDF-1.4 PAUL2'), author: 'paul', overwrite: false });
+    const pDelPdf2 = store.removeFile('doc (2).pdf', { author: 'lea' });
+    await new Promise((r) => setTimeout(r, 40));
+    rel();
+    await Promise.all([pPaulPdf2, pDelPdf2]);
+    assert.equal(store._pathLocks.size, 0);
+    assert.deepEqual(warns, []);
+
+    // 2. move('M.md', 'N.md', paul) racing write('M.md', lea) with held git.queue
+    await store.write('M.md', '# m1', { author: 'init' });
+    rel = holdQueue();
+    const pWriteM = store.write('M.md', '# m2 by lea', { author: 'lea' });
+    await new Promise((r) => setTimeout(r, 40));
+    const pMoveM = store.move('M.md', 'N.md', { author: 'paul' });
+    await new Promise((r) => setTimeout(r, 40));
+    rel();
+    await Promise.all([pWriteM, pMoveM]);
+    const { stdout: mShow } = await execFileAsync('git', ['log', '-p', '--format=%an|%s', '--', ':(literal)M.md'], { cwd: dir });
+    const modLine = mShow.split('\n').find((l) => l.includes('lea|Modifie M.md'));
+    assert.ok(modLine, `attendu lea|Modifie M.md dans:\n${mShow}`);
+    const modBlock = mShow.slice(mShow.indexOf('lea|Modifie M.md'), mShow.indexOf('init|Crée M.md'));
+    assert.ok(modBlock.includes('+# m2 by lea'), `Modifie M.md doit contenir lea:\n${modBlock}`);
+    assert.ok(!modBlock.includes('deleted file mode'), `Modifie M.md ne doit jamais commiter une suppression:\n${modBlock}`);
+    const { stdout: nLog } = await execFileAsync('git', ['log', '--format=%an|%s', '--', ':(literal)N.md'], { cwd: dir });
+    assert.ok(nLog.includes('paul|Déplace M.md vers N.md'), `attendu paul|Déplace M.md vers N.md dans:\n${nLog}`);
+    assert.equal(store._pathLocks.size, 0);
+
+    // 3. removeFolder('dir', { all: true }, lea) racing write('dir/A.md', paul) with held git.queue
+    await store.createFolder('dir');
+    rel = holdQueue();
+    const pWriteDirA = store.write('dir/A.md', '# A by paul', { author: 'paul' });
+    await new Promise((r) => setTimeout(r, 40));
+    const pRemDir = store.removeFolder('dir', { author: 'lea', all: true });
+    await new Promise((r) => setTimeout(r, 40));
+    rel();
+    await Promise.all([pWriteDirA, pRemDir]);
+    const { stdout: dirALog } = await execFileAsync('git', ['log', '--format=%an|%s', '--', ':(literal)dir/A.md'], { cwd: dir });
+    assert.ok(dirALog.includes('paul|Crée dir/A.md'), `dir/A.md doit être commité par paul avant suppression:\n${dirALog}`);
+    assert.ok(dirALog.includes('lea|Supprime le dossier dir (corbeille)'), `dir/A.md doit ensuite être supprimé par lea:\n${dirALog}`);
+    assert.equal(store._pathLocks.size, 0);
+    assert.deepEqual(warns, []);
+
+    // 4. Suppression de fichiers non suivis (jamais commités) après scan(true) -> zéro warning et git status propre
+    await fs.writeFile(path.join(dir, 'never.md'), '# untracked note');
+    await fs.writeFile(path.join(dir, 'never.txt'), 'untracked text');
+    await store.scan(true);
+    await store.remove('never.md', { author: 'paul' });
+    await store.removeFile('never.txt', { author: 'paul' });
+    assert.deepEqual(warns, [], `warnings inattendus: ${JSON.stringify(warns)}`);
+    const { stdout: statusOut } = await execFileAsync('git', ['status', '--porcelain'], { cwd: dir });
+    assert.equal(statusOut.trim(), '', `git status non propre: ${statusOut}`);
+
+    // 5. store.history('draft [v1].md') avec draft v.md suivi -> ne retourne que draft [v1].md
+    await store.write('draft v.md', '# decoy tracked', { author: 'paul' });
+    await store.write('draft [v1].md', '# bracketed tracked', { author: 'lea' });
+    const bracketHist = await store.history('draft [v1].md');
+    assert.equal(bracketHist.length, 1, `attendu 1 commit pour draft [v1].md, obtenu ${JSON.stringify(bracketHist)}`);
+    assert.equal(bracketHist[0].author, 'lea');
+    assert.equal(bracketHist[0].message, 'Crée draft [v1].md');
+
+    assert.equal(store._pathLocks.size, 0);
+    assert.deepEqual(warns, []);
+    store.close();
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

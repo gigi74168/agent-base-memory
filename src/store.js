@@ -440,6 +440,24 @@ export class NoteStore extends EventEmitter {
     return run;
   }
 
+  _withPathLocks(keys, fn) {
+    const uniq = [...new Set(keys)].sort();
+    const acquire = (i) => (i >= uniq.length ? fn() : this._withPathLock(uniq[i], () => acquire(i + 1)));
+    return acquire(0);
+  }
+
+  async _drainPathLocks(prefix) {
+    const slash = `${prefix}/`;
+    for (;;) {
+      const pending = [];
+      for (const [k, p] of this._pathLocks) {
+        if (k === prefix || k.startsWith(slash)) pending.push(p);
+      }
+      if (!pending.length) return;
+      await Promise.all(pending);
+    }
+  }
+
   async atomicWrite(abs, data) {
     await fs.mkdir(path.dirname(abs), { recursive: true });
     const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.${Date.now()}.tmp`);
@@ -513,6 +531,7 @@ export class NoteStore extends EventEmitter {
   // Un dossier vide est supprimé ; un dossier plein part entier à la corbeille seulement avec { all: true }.
   async removeFolder(input, { author = 'web', all = false } = {}) {
     const rel = cleanRelPath(input);
+    await this._drainPathLocks(rel);
     const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, rel);
       const st = await fs.stat(abs).catch(() => null);
@@ -755,37 +774,41 @@ export class NoteStore extends EventEmitter {
     if (!from) throw notFound(`Note introuvable : ${fromInput}`, 'note_not_found');
     const to = notePath(toInput);
     if (from === to) return { from, to, updatedLinks: 0 };
-    const li = this.linkIndex();
-    const referrers = [...(li.incoming.get(from) || [])];
-    const { result, commit } = await this.withLock(async () => {
-      const absTo = resolveInside(this.root, to);
-      if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
-      await fs.mkdir(path.dirname(absTo), { recursive: true });
-      await fs.rename(resolveInside(this.root, from), absTo);
-      let updated = 0;
-      if (updateLinks && baseName(from) !== baseName(to)) {
-        const oldName = baseName(from);
-        const newName = baseName(to);
-        const esc = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const re = new RegExp(`\\[\\[((?:[^\\]|#]*/)?)${esc}((?:#[^\\]|]*)?(?:\\|[^\\]]*)?)\\]\\]`, 'gi');
-        for (const r of referrers) {
-          const rp = r === from ? to : r;
-          const abs = resolveInside(this.root, rp);
-          const text = await fs.readFile(abs, 'utf8').catch(() => null);
-          if (text == null) continue;
-          const next = text.replace(re, (_m, prefix, rest) => `[[${prefix ? dirName(to) + (dirName(to) ? '/' : '') : ''}${newName}${rest}]]`);
-          if (next !== text) { await this.atomicWrite(abs, next); updated++; }
+    return this._withPathLocks([from, to], async () => {
+      const { result, commit } = await this.withLock(async () => {
+        const absFrom = resolveInside(this.root, from);
+        const absTo = resolveInside(this.root, to);
+        if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Note introuvable : ${from}`, 'note_not_found');
+        if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
+        const li = this.linkIndex();
+        const referrers = [...(li.incoming.get(from) || [])];
+        await fs.mkdir(path.dirname(absTo), { recursive: true });
+        await fs.rename(absFrom, absTo);
+        let updated = 0;
+        if (updateLinks && baseName(from) !== baseName(to)) {
+          const oldName = baseName(from);
+          const newName = baseName(to);
+          const esc = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(`\\[\\[((?:[^\\]|#]*/)?)${esc}((?:#[^\\]|]*)?(?:\\|[^\\]]*)?)\\]\\]`, 'gi');
+          for (const r of referrers) {
+            const rp = r === from ? to : r;
+            const abs = resolveInside(this.root, rp);
+            const text = await fs.readFile(abs, 'utf8').catch(() => null);
+            if (text == null) continue;
+            const next = text.replace(re, (_m, prefix, rest) => `[[${prefix ? dirName(to) + (dirName(to) ? '/' : '') : ''}${newName}${rest}]]`);
+            if (next !== text) { await this.atomicWrite(abs, next); updated++; }
+          }
         }
-      }
-      await this.afterWrite(`Déplace ${from} vers ${to}`, author);
-      this.emit('moved', { from, to });
-      return {
-        result: { from, to, updatedLinks: updated },
-        commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
-      };
+        await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+        this.emit('moved', { from, to });
+        return {
+          result: { from, to, updatedLinks: updated },
+          commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
+        };
+      });
+      await this._commit(commit);
+      return result;
     });
-    await this._commit(commit);
-    return result;
   }
 
   // ---------- images ----------
@@ -970,44 +993,54 @@ export class NoteStore extends EventEmitter {
   async saveFile({ path: input, data, author = 'web', overwrite = false }) {
     if (!Buffer.isBuffer(data)) throw badRequest('Fichier vide');
     // Un fichier de code ou de texte peut être vide (nouveau fichier) ; pas un PDF, une image, etc.
-    if (!data.length && !TEXT_KINDS.has(fileKind(cleanRelPath(input)))) {
-      throw badRequest(fileKind(cleanRelPath(input)) === 'other'
+    const target = cleanRelPath(input);
+    if (!data.length && !TEXT_KINDS.has(fileKind(target))) {
+      throw badRequest(fileKind(target) === 'other'
         ? 'Extension inconnue pour un fichier vide : choisis par exemple .txt, .js, .py ou .json'
         : 'Fichier vide');
     }
     if (data.length > this.maxFileBytes) throw badRequest(`Fichier trop lourd (max ${Math.round(this.maxFileBytes / 1048576)} Mo)`, 'too_large');
-    let p = cleanRelPath(input);
-    const lockPath = p;
-    await this.assertSpace(data.length, overwrite ? (this.files.get(p)?.size || 0) : 0);
-    const kind = fileKind(p);
-    if (['docx', 'xlsx', 'pptx', 'office'].includes(kind) && /\.(docx|xlsx|pptx|odt|ods|odp)$/i.test(p) && !(data[0] === 0x50 && data[1] === 0x4b)) {
+    await this.assertSpace(data.length, overwrite ? (this.files.get(target)?.size || 0) : 0);
+    const kind = fileKind(target);
+    if (['docx', 'xlsx', 'pptx', 'office'].includes(kind) && /\.(docx|xlsx|pptx|odt|ods|odp)$/i.test(target) && !(data[0] === 0x50 && data[1] === 0x4b)) {
       throw badRequest('Ce fichier n\'est pas un document Office valide', 'unsupported_type');
     }
     if (kind === 'pdf' && data.slice(0, 5).toString('latin1') !== '%PDF-') throw badRequest('Ce fichier n\'est pas un PDF valide', 'unsupported_type');
-    if (/\.glb$/i.test(p) && data.slice(0, 4).toString('latin1') !== 'glTF') throw badRequest('Ce fichier n\'est pas un modèle .glb valide', 'unsupported_type');
-    if (/\.3mf$/i.test(p) && !(data[0] === 0x50 && data[1] === 0x4b)) throw badRequest('Ce fichier n\'est pas un modèle .3mf valide', 'unsupported_type');
-    return this._withPathLock(lockPath, async () => {
-      const { result, commit } = await this.withLock(async () => {
-        let abs = resolveInside(this.root, p);
-        if (!overwrite) {
-          const ext = path.posix.extname(p);
-          const stem = p.slice(0, p.length - ext.length);
-          for (let i = 2; await fs.stat(abs).then(() => true, () => false); i++) {
-            p = `${stem} (${i})${ext}`;
-            abs = resolveInside(this.root, p);
+    if (/\.glb$/i.test(target) && data.slice(0, 4).toString('latin1') !== 'glTF') throw badRequest('Ce fichier n\'est pas un modèle .glb valide', 'unsupported_type');
+    if (/\.3mf$/i.test(target) && !(data[0] === 0x50 && data[1] === 0x4b)) throw badRequest('Ce fichier n\'est pas un modèle .3mf valide', 'unsupported_type');
+    const ext = path.posix.extname(target);
+    const stem = target.slice(0, target.length - ext.length);
+    let candidate = target;
+    let nextIdx = 2;
+    for (;;) {
+      const out = await this._withPathLock(candidate, async () => {
+        const { result, commit, retry } = await this.withLock(async () => {
+          const abs = resolveInside(this.root, candidate);
+          if (!overwrite && await fs.stat(abs).then(() => true, () => false)) {
+            let p = `${stem} (${nextIdx})${ext}`;
+            while (await fs.stat(resolveInside(this.root, p)).then(() => true, () => false)) {
+              nextIdx++;
+              p = `${stem} (${nextIdx})${ext}`;
+            }
+            nextIdx++;
+            return { retry: p, result: null, commit: null };
           }
-        }
-        await this.atomicWrite(abs, data);
-        const st = await fs.stat(abs);
-        this._applyFileMeta(p, st, author);
-        return {
-          result: { ...this.fileMeta(p, st), url: `/files/${p.split('/').map(encodeURIComponent).join('/')}` },
-          commit: { message: `Ajoute ${p}`, author, paths: [p] },
-        };
+          await this.atomicWrite(abs, data);
+          const st = await fs.stat(abs);
+          this._applyFileMeta(candidate, st, author);
+          return {
+            retry: null,
+            result: { ...this.fileMeta(candidate, st), url: `/files/${candidate.split('/').map(encodeURIComponent).join('/')}` },
+            commit: { message: `Ajoute ${candidate}`, author, paths: [candidate] },
+          };
+        });
+        if (retry) return { retry };
+        await this._commit(commit);
+        return { result };
       });
-      await this._commit(commit);
-      return result;
-    });
+      if (!out.retry) return out.result;
+      candidate = out.retry;
+    }
   }
 
   async removeFile(input, { author = 'web' } = {}) {
@@ -1035,22 +1068,24 @@ export class NoteStore extends EventEmitter {
     if (fileKind(from) === 'note' || fileKind(from) === 'slides') return this.move(from, toInput, { author });
     const to = cleanRelPath(toInput);
     if (from === to) return { from, to };
-    const { result, commit } = await this.withLock(async () => {
-      const absFrom = resolveInside(this.root, from);
-      const absTo = resolveInside(this.root, to);
-      if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Fichier introuvable : ${from}`, 'file_not_found');
-      if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Un fichier existe déjà à ${to}`);
-      await fs.mkdir(path.dirname(absTo), { recursive: true });
-      await fs.rename(absFrom, absTo);
-      await this.afterWrite(`Déplace ${from} vers ${to}`, author);
-      this.emit('moved', { from, to });
-      return {
-        result: { from, to },
-        commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
-      };
+    return this._withPathLocks([from, to], async () => {
+      const { result, commit } = await this.withLock(async () => {
+        const absFrom = resolveInside(this.root, from);
+        const absTo = resolveInside(this.root, to);
+        if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Fichier introuvable : ${from}`, 'file_not_found');
+        if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Un fichier existe déjà à ${to}`);
+        await fs.mkdir(path.dirname(absTo), { recursive: true });
+        await fs.rename(absFrom, absTo);
+        await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+        this.emit('moved', { from, to });
+        return {
+          result: { from, to },
+          commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
+        };
+      });
+      await this._commit(commit);
+      return result;
     });
-    await this._commit(commit);
-    return result;
   }
 
   async history(input, limit = 20) {

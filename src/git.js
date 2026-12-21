@@ -50,7 +50,6 @@ export class GitHistory {
   commitAll(message, author = 'web', paths = null) {
     if (!this.ready) return Promise.resolve(false);
     const hasPaths = Array.isArray(paths) && paths.length > 0;
-    const pathspecs = hasPaths ? paths.map((p) => `:(literal)${p}`) : [];
     const job = this.queue.then(async () => {
       const name = String(author).replace(/[<>\n]/g, '').slice(0, 60) || 'inconnu';
       const env = {
@@ -58,7 +57,24 @@ export class GitHistory {
         GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: `${name.replace(/\s+/g, '-')}@agent-base-memory.local`,
         GIT_COMMITTER_NAME: 'agent-base-memory', GIT_COMMITTER_EMAIL: 'app@agent-base-memory.local',
       };
-      await run(this.root, ['-c', `safe.directory=${this.root}`, 'add', '-A', ...(hasPaths ? ['--', ...pathspecs] : [])]);
+      let pathspecs = [];
+      if (hasPaths) {
+        const existing = [];
+        const missing = [];
+        for (const p of paths) {
+          const exists = await fs.lstat(path.join(this.root, p)).then(() => true, () => false);
+          if (exists) existing.push(p);
+          else missing.push(p);
+        }
+        if (missing.length) {
+          const missingSpecs = missing.map((p) => `:(literal)${p}`);
+          const trackedOut = await run(this.root, ['-c', `safe.directory=${this.root}`, 'ls-files', '-z', '--', ...missingSpecs], env).catch(() => '');
+          for (const p of trackedOut.split('\0').filter(Boolean)) existing.push(p);
+        }
+        if (!existing.length) return false;
+        pathspecs = [...new Set(existing)].map((p) => `:(literal)${p}`);
+      }
+      await run(this.root, ['-c', `safe.directory=${this.root}`, 'add', '-A', ...(hasPaths ? ['--', ...pathspecs] : [])], env);
       try {
         await run(this.root, ['-c', `safe.directory=${this.root}`, 'commit', '-q', '--no-verify', '-m', message, ...(hasPaths ? ['--', ...pathspecs] : [])], env);
         return true;
@@ -76,7 +92,7 @@ export class GitHistory {
 
   async history(relPath, limit = 20) {
     if (!this.ready) return [];
-    const out = await run(this.root, ['-c', `safe.directory=${this.root}`, 'log', `-n${limit}`, '--format=%H%x1f%an%x1f%aI%x1f%s', '--', relPath]).catch(() => '');
+    const out = await run(this.root, ['-c', `safe.directory=${this.root}`, 'log', `-n${limit}`, '--format=%H%x1f%an%x1f%aI%x1f%s', '--', `:(literal)${relPath}`]).catch(() => '');
     return out.split('\n').filter(Boolean).map((l) => {
       const [hash, author, date, subject] = l.split('\x1f');
       return { hash, author, date, message: subject };
