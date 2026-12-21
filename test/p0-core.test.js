@@ -511,3 +511,206 @@ test('CORE-04 R3 : saveFile collision lock, move/removeFolder races, untracked d
     store.close();
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('CORE-04 R4 : explicit paths (no hijack), move referrer lock/retry, _folderLocks barrier et isolation préfixe', async () => {
+  const dir = await tmpDir();
+  try {
+    const warns = [];
+    const log = { log() {}, warn(...a) { warns.push(a.join(' ')); }, error() {}, info() {} };
+    const git = new GitHistory(dir, { enabled: true, log });
+    await git.init();
+    const store = new NoteStore(dir, { git, log });
+    await store.init();
+
+    const holdQueue = () => {
+      let release;
+      const orig = git.queue;
+      git.queue = orig.then(() => new Promise((r) => { release = r; }));
+      return () => release();
+    };
+
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+    const withTimeout = (promise, ms, label) => Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`timeout (${ms}ms): ${label}`)), ms)),
+    ]);
+
+    // 1a. move_hijack_other
+    await store.write('TargetH.md', '# target', { author: 'init' });
+    let rel = holdQueue();
+    const pMoveH = store.move('TargetH.md', 'MovedH.md', { author: 'lea' });
+    await waitMs(30);
+    const pOther1 = store.write('other-move.md', '# from paul', { author: 'paul' });
+    await waitMs(30);
+    rel();
+    await Promise.all([pMoveH, pOther1]);
+    const { stdout: other1Log } = await execFileAsync('git', ['log', '--format=%an|%s', '--', ':(literal)other-move.md'], { cwd: dir });
+    assert.deepEqual(other1Log.trim().split('\n').filter(Boolean), ['paul|Crée other-move.md']);
+
+    // 1b. moveFile_hijack_other
+    await store.writeText('x.txt', 'hello', { author: 'init' });
+    rel = holdQueue();
+    const pMoveFileH = store.moveFile('x.txt', 'y.txt', { author: 'lea' });
+    await waitMs(30);
+    const pOther2 = store.write('other-movefile.md', '# from paul', { author: 'paul' });
+    await waitMs(30);
+    rel();
+    await Promise.all([pMoveFileH, pOther2]);
+    const { stdout: other2Log } = await execFileAsync('git', ['log', '--format=%an|%s', '--', ':(literal)other-movefile.md'], { cwd: dir });
+    assert.deepEqual(other2Log.trim().split('\n').filter(Boolean), ['paul|Crée other-movefile.md']);
+
+    // 1c. removeFolder_hijack_other
+    await store.write('hijackdir/a.md', '# a', { author: 'init' });
+    rel = holdQueue();
+    const pRemDirH = store.removeFolder('hijackdir', { all: true, author: 'lea' });
+    await waitMs(30);
+    const pOther3 = store.write('other-remdir.md', '# from paul', { author: 'paul' });
+    await waitMs(30);
+    rel();
+    await Promise.all([pRemDirH, pOther3]);
+    const { stdout: other3Log } = await execFileAsync('git', ['log', '--format=%an|%s', '--', ':(literal)other-remdir.md'], { cwd: dir });
+    assert.deepEqual(other3Log.trim().split('\n').filter(Boolean), ['paul|Crée other-remdir.md']);
+
+    // 1d. removeFolder + dossier vide de fichiers (sous-dossier vide) -> pas de git add -A
+    await store.createFolder('onlysub/empty');
+    rel = holdQueue();
+    const pRemOnlySub = store.removeFolder('onlysub', { all: true, author: 'lea' });
+    await waitMs(30);
+    const pOther4 = store.write('other-onlysub.md', '# from paul', { author: 'paul' });
+    await waitMs(30);
+    rel();
+    await Promise.all([pRemOnlySub, pOther4]);
+    const { stdout: other4Log } = await execFileAsync('git', ['log', '--format=%an|%s', '--', ':(literal)other-onlysub.md'], { cwd: dir });
+    assert.deepEqual(other4Log.trim().split('\n').filter(Boolean), ['paul|Crée other-onlysub.md']);
+
+    // 2. removeFolder + concurrent recreate of dir/tracked.md (held git.queue)
+    await store.write('recdir/tracked.md', '# v1', { author: 'init' });
+    rel = holdQueue();
+    const pRemRec = store.removeFolder('recdir', { all: true, author: 'lea' });
+    await waitMs(30);
+    const pWriteRec = store.write('recdir/tracked.md', '# v2 by paul', { author: 'paul' });
+    await waitMs(30);
+    rel();
+    await Promise.all([pRemRec, pWriteRec]);
+    const { stdout: recLog } = await execFileAsync('git', ['log', '-p', '--format=COMMIT|%H|%an|%s', '--', ':(literal)recdir/tracked.md'], { cwd: dir });
+    const recBlocks = recLog.split('COMMIT|').filter(Boolean);
+    assert.equal(recBlocks.length, 3, `attendu 3 commits pour recdir/tracked.md:\n${recLog}`);
+    const paulRecBlock = recBlocks.find((b) => b.includes('|paul|Crée recdir/tracked.md'));
+    const leaRecBlock = recBlocks.find((b) => b.includes('|lea|Supprime le dossier recdir (corbeille)'));
+    assert.ok(paulRecBlock && paulRecBlock.includes('+# v2 by paul') && !paulRecBlock.includes('deleted file mode'), `commit paul invalide:\n${recLog}`);
+    assert.ok(leaRecBlock && leaRecBlock.includes('deleted file mode') && !leaRecBlock.includes('+# v2 by paul'), `commit lea invalide:\n${recLog}`);
+
+    // 3. move() referrer rewrite race (zero-mock)
+    await store.write('Target.md', '# Target', { author: 'init' });
+    await store.write('ref.md', '# Ref\nSee [[Target]]', { author: 'init' });
+    rel = holdQueue();
+    const pWriteRef = store.write('ref.md', '# Ref edited by paul\nSee [[Target]]', { author: 'paul' });
+    await waitMs(30);
+    const pMoveRef = store.move('Target.md', 'Moved.md', { author: 'lea', updateLinks: true });
+    await waitMs(30);
+    rel();
+    await Promise.all([pWriteRef, pMoveRef]);
+    const { stdout: refLog } = await execFileAsync('git', ['log', '--format=%H|%an|%s', '--', ':(literal)ref.md'], { cwd: dir });
+    const refCommits = refLog.trim().split('\n').filter(Boolean).map((line) => {
+      const [hash, author, subject] = line.split('|');
+      return { hash, author, subject };
+    });
+    assert.equal(refCommits.length, 3, `attendu 3 commits pour ref.md:\n${refLog}`);
+    const paulRef = refCommits.find((c) => c.author === 'paul' && c.subject === 'Modifie ref.md');
+    const leaRef = refCommits.find((c) => c.author === 'lea' && c.subject === 'Déplace Target.md vers Moved.md');
+    assert.ok(paulRef, `manque commit paul sur ref.md:\n${refLog}`);
+    assert.ok(leaRef, `manque commit lea sur ref.md:\n${refLog}`);
+    const { stdout: paulRefBody } = await execFileAsync('git', ['show', `${paulRef.hash}:ref.md`], { cwd: dir });
+    const { stdout: leaRefBody } = await execFileAsync('git', ['show', `${leaRef.hash}:ref.md`], { cwd: dir });
+    assert.equal(paulRefBody, '# Ref edited by paul\nSee [[Target]]');
+    assert.equal(leaRefBody, '# Ref edited by paul\nSee [[Moved]]');
+
+    // 3b. move() expanding referrer set retry loop
+    await store.write('T2.md', '# T2', { author: 'init' });
+    await store.write('newref.md', '# No link yet', { author: 'init' });
+    rel = holdQueue();
+    const pAddLink = store.write('newref.md', '# Now links\nSee [[T2]]', { author: 'paul' });
+    const pHoldT2 = store.write('T2.md', '# T2 updated', { author: 'paul' });
+    const origLinkIndex = store.linkIndex.bind(store);
+    let hideCount = 0;
+    store.linkIndex = () => {
+      const li = origLinkIndex();
+      if (hideCount === 0) {
+        hideCount++;
+        return { ...li, incoming: new Map() };
+      }
+      hideCount++;
+      return li;
+    };
+    let pMoveT2;
+    try {
+      pMoveT2 = store.move('T2.md', 'M2.md', { author: 'lea', updateLinks: true });
+      await waitMs(40);
+      rel();
+      await Promise.all([pAddLink, pHoldT2, pMoveT2]);
+    } finally {
+      store.linkIndex = origLinkIndex;
+    }
+    assert.ok(hideCount >= 2, `attendu un retry move() après expansion des rétroliens, hideCount=${hideCount}`);
+    const { stdout: newrefLog } = await execFileAsync('git', ['log', '--format=%H|%an|%s', '--', ':(literal)newref.md'], { cwd: dir });
+    const newrefCommits = newrefLog.trim().split('\n').filter(Boolean).map((l) => l.split('|'));
+    const paulNewRef = newrefCommits.find(([, a, s]) => a === 'paul' && s === 'Modifie newref.md');
+    const leaNewRef = newrefCommits.find(([, a, s]) => a === 'lea' && s === 'Déplace T2.md vers M2.md');
+    assert.ok(paulNewRef && leaNewRef, `attendu commits paul + lea sur newref.md:\n${newrefLog}`);
+    assert.equal((await execFileAsync('git', ['show', `${paulNewRef[0]}:newref.md`], { cwd: dir })).stdout, '# Now links\nSee [[T2]]');
+    assert.equal((await execFileAsync('git', ['show', `${leaNewRef[0]}:newref.md`], { cwd: dir })).stdout, '# Now links\nSee [[M2]]');
+
+    // 4. removeFolder() gap test (hook right after _drainPathLocks resolves)
+    await store.write('gapdir/tracked.md', '# v1', { author: 'init' });
+    const origDrain = store._drainPathLocks.bind(store);
+    let paulGapPromise = null;
+    store._drainPathLocks = async (prefix) => {
+      await origDrain(prefix);
+      if (prefix === 'gapdir' && !paulGapPromise) {
+        paulGapPromise = store.write('gapdir/tracked.md', '# v2 by paul', { author: 'paul' });
+        await waitMs(25);
+      }
+    };
+    try {
+      await withTimeout(store.removeFolder('gapdir', { all: true, author: 'lea' }), 5000, 'removeFolder gapdir');
+      await withTimeout(paulGapPromise, 5000, 'paul write gapdir/tracked.md');
+    } finally {
+      store._drainPathLocks = origDrain;
+    }
+    const { stdout: gapLog } = await execFileAsync('git', ['log', '-p', '--format=COMMIT|%H|%an|%s', '--', ':(literal)gapdir/tracked.md'], { cwd: dir });
+    const gapBlocks = gapLog.split('COMMIT|').filter(Boolean);
+    const paulGapBlock = gapBlocks.find((b) => b.includes('|paul|'));
+    assert.ok(paulGapBlock, `commit paul manquant:\n${gapLog}`);
+    assert.ok(!paulGapBlock.includes('deleted file mode'), `paul ne doit jamais commiter deleted file mode:\n${paulGapBlock}`);
+    assert.ok(paulGapBlock.includes('+# v2 by paul'), `contenu paul perdu:\n${paulGapBlock}`);
+    assert.equal(await fs.readFile(path.join(dir, 'gapdir/tracked.md'), 'utf8'), '# v2 by paul');
+    assert.equal(store._pathLocks.size, 0);
+    assert.equal(store._folderLocks.size, 0);
+
+    // 5. removeFolder('dir') does NOT wait on dir2/B.md lock + cleans _folderLocks on 404/409
+    await store.write('dir/A.md', '# a', { author: 'init' });
+    await store.write('dir2/B.md', '# b', { author: 'init' });
+    let releaseDir2;
+    let dir2Locked;
+    const dir2Entered = new Promise((r) => { dir2Locked = r; });
+    const pHoldDir2 = store._withPathLock('dir2/B.md', async () => {
+      dir2Locked();
+      await new Promise((r) => { releaseDir2 = r; });
+    });
+    await dir2Entered;
+    const t0 = Date.now();
+    await withTimeout(store.removeFolder('dir', { all: true, author: 'lea' }), 2000, 'removeFolder dir while dir2/B.md locked');
+    assert.ok(Date.now() - t0 < 1500, 'removeFolder(dir) ne doit pas attendre dir2/B.md');
+    releaseDir2();
+    await pHoldDir2;
+
+    await store.write('nonempty/x.md', '# x', { author: 'init' });
+    await assert.rejects(() => store.removeFolder('missing-folder'), (e) => e.status === 404);
+    await assert.rejects(() => store.removeFolder('nonempty'), (e) => e.status === 409);
+
+    assert.equal(store._pathLocks.size, 0);
+    assert.equal(store._folderLocks.size, 0);
+    assert.deepEqual(warns, []);
+    store.close();
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

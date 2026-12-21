@@ -59,6 +59,7 @@ export class NoteStore extends EventEmitter {
     this.dirty = true;
     this.lock = Promise.resolve();
     this._pathLocks = new Map();
+    this._folderLocks = new Map();
     this.watcher = null;
   }
 
@@ -96,6 +97,7 @@ export class NoteStore extends EventEmitter {
   async scan(force = false) {
     if (this._scanning) return this._scanning;
     this._scanning = (async () => {
+      const startRev = this.revision;
       this.dirty = false;
       const seenNotes = new Map();
       const seenFiles = new Map();
@@ -127,6 +129,10 @@ export class NoteStore extends EventEmitter {
         }
       };
       await walk(this.root, '');
+      if (this.revision !== startRev) {
+        this.dirty = true;
+        return;
+      }
       for (const k of this.cache.keys()) if (!seenNotes.has(k)) this.cache.delete(k);
       const changes = [];
       if (this.lastScan) {
@@ -429,21 +435,60 @@ export class NoteStore extends EventEmitter {
     return run;
   }
 
+  _overlapsFolder(a, b) {
+    return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  }
+
+  _matchingFolderLocks(keys) {
+    const blocking = [];
+    for (const [folder, promise] of this._folderLocks) {
+      if (keys.some((k) => k === folder || k.startsWith(`${folder}/`))) blocking.push(promise);
+    }
+    return blocking;
+  }
+
   _withPathLock(p, fn) {
-    const prev = this._pathLocks.get(p) || Promise.resolve();
-    const run = prev.then(fn, fn);
+    return this._withPathLocks([p], fn);
+  }
+
+  async _withPathLocks(keys, fn) {
+    const uniq = [...new Set(keys)].sort();
+    if (!uniq.length) return fn();
+    for (;;) {
+      const blocking = this._matchingFolderLocks(uniq);
+      if (!blocking.length) break;
+      await Promise.all(blocking);
+    }
+    const prevs = uniq.map((k) => this._pathLocks.get(k) || Promise.resolve());
+    const run = (prevs.length === 1 ? prevs[0] : Promise.all(prevs)).then(fn, fn);
     const tail = run.catch(() => {});
-    this._pathLocks.set(p, tail);
+    for (const k of uniq) this._pathLocks.set(k, tail);
     tail.finally(() => {
-      if (this._pathLocks.get(p) === tail) this._pathLocks.delete(p);
+      for (const k of uniq) {
+        if (this._pathLocks.get(k) === tail) this._pathLocks.delete(k);
+      }
     });
     return run;
   }
 
-  _withPathLocks(keys, fn) {
-    const uniq = [...new Set(keys)].sort();
-    const acquire = (i) => (i >= uniq.length ? fn() : this._withPathLock(uniq[i], () => acquire(i + 1)));
-    return acquire(0);
+  async _withFolderLock(rel, fn) {
+    for (;;) {
+      const blocking = [];
+      for (const [folder, promise] of this._folderLocks) {
+        if (this._overlapsFolder(rel, folder)) blocking.push(promise);
+      }
+      if (!blocking.length) break;
+      await Promise.all(blocking);
+    }
+    let release;
+    const barrier = new Promise((r) => { release = r; });
+    this._folderLocks.set(rel, barrier);
+    try {
+      return await fn();
+    } finally {
+      if (this._folderLocks.get(rel) === barrier) this._folderLocks.delete(rel);
+      release();
+    }
   }
 
   async _drainPathLocks(prefix) {
@@ -456,6 +501,25 @@ export class NoteStore extends EventEmitter {
       if (!pending.length) return;
       await Promise.all(pending);
     }
+  }
+
+  async _collectFolderFiles(abs, rel) {
+    const set = new Set();
+    const prefix = `${rel}/`;
+    for (const k of this.notes.keys()) if (k.startsWith(prefix)) set.add(k);
+    for (const k of this.files.keys()) if (k.startsWith(prefix)) set.add(k);
+    const walk = async (dirAbs, curRel) => {
+      const entries = await fs.readdir(dirAbs, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+        const childRel = `${curRel}/${e.name}`;
+        const childAbs = path.join(dirAbs, e.name);
+        if (e.isDirectory()) await walk(childAbs, childRel);
+        else if (e.isFile() || e.isSymbolicLink()) set.add(childRel);
+      }
+    };
+    await walk(abs, rel);
+    return [...set].sort();
   }
 
   async atomicWrite(abs, data) {
@@ -513,6 +577,7 @@ export class NoteStore extends EventEmitter {
     this.dirty = true;
     this._author = author;
     await this.scan();
+    if (this.dirty) await this.scan();
   }
 
   // Applique un modèle de structure : crée les dossiers et les notes qui manquent, ne remplace rien.
@@ -531,24 +596,32 @@ export class NoteStore extends EventEmitter {
   // Un dossier vide est supprimé ; un dossier plein part entier à la corbeille seulement avec { all: true }.
   async removeFolder(input, { author = 'web', all = false } = {}) {
     const rel = cleanRelPath(input);
-    await this._drainPathLocks(rel);
-    const { result, commit } = await this.withLock(async () => {
-      const abs = resolveInside(this.root, rel);
-      const st = await fs.stat(abs).catch(() => null);
-      if (!st?.isDirectory()) throw new HttpError(404, 'not_found', `Dossier introuvable : ${rel}`);
-      const entries = (await fs.readdir(abs)).filter((n) => !n.startsWith('.'));
-      if (!entries.length) {
-        await fs.rm(abs, { recursive: true, force: true });
-        this.dirty = true;
-        return { result: { path: rel, deleted: true }, commit: null };
-      }
-      if (!all) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
-      const trashed = await this.toTrash(rel, abs, { author, folder: true });
-      await this.afterWrite(`Supprime le dossier ${rel} (corbeille)`, author);
-      return { result: { path: rel, deleted: true, trashId: trashed.id }, commit: { message: `Supprime le dossier ${rel} (corbeille)`, author, paths: null } };
+    return this._withFolderLock(rel, async () => {
+      await this._drainPathLocks(rel);
+      const { result, commit } = await this.withLock(async () => {
+        const abs = resolveInside(this.root, rel);
+        const st = await fs.stat(abs).catch(() => null);
+        if (!st?.isDirectory()) throw new HttpError(404, 'not_found', `Dossier introuvable : ${rel}`);
+        const entries = (await fs.readdir(abs)).filter((n) => !n.startsWith('.'));
+        if (!entries.length) {
+          await fs.rm(abs, { recursive: true, force: true });
+          this.dirty = true;
+          return { result: { path: rel, deleted: true }, commit: null };
+        }
+        if (!all) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
+        const deletedPaths = await this._collectFolderFiles(abs, rel);
+        const trashed = await this.toTrash(rel, abs, { author, folder: true });
+        await this.afterWrite(`Supprime le dossier ${rel} (corbeille)`, author);
+        return {
+          result: { path: rel, deleted: true, trashId: trashed.id },
+          commit: deletedPaths.length
+            ? { message: `Supprime le dossier ${rel} (corbeille)`, author, paths: deletedPaths }
+            : null,
+        };
+      });
+      await this._commit(commit);
+      return result;
     });
-    await this._commit(commit);
-    return result;
   }
 
   // ---------- corbeille ----------
@@ -774,41 +847,63 @@ export class NoteStore extends EventEmitter {
     if (!from) throw notFound(`Note introuvable : ${fromInput}`, 'note_not_found');
     const to = notePath(toInput);
     if (from === to) return { from, to, updatedLinks: 0 };
-    return this._withPathLocks([from, to], async () => {
-      const { result, commit } = await this.withLock(async () => {
-        const absFrom = resolveInside(this.root, from);
-        const absTo = resolveInside(this.root, to);
-        if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Note introuvable : ${from}`, 'note_not_found');
-        if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
-        const li = this.linkIndex();
-        const referrers = [...(li.incoming.get(from) || [])];
-        await fs.mkdir(path.dirname(absTo), { recursive: true });
-        await fs.rename(absFrom, absTo);
-        let updated = 0;
-        if (updateLinks && baseName(from) !== baseName(to)) {
-          const oldName = baseName(from);
-          const newName = baseName(to);
-          const esc = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const re = new RegExp(`\\[\\[((?:[^\\]|#]*/)?)${esc}((?:#[^\\]|]*)?(?:\\|[^\\]]*)?)\\]\\]`, 'gi');
-          for (const r of referrers) {
-            const rp = r === from ? to : r;
-            const abs = resolveInside(this.root, rp);
-            const text = await fs.readFile(abs, 'utf8').catch(() => null);
-            if (text == null) continue;
-            const next = text.replace(re, (_m, prefix, rest) => `[[${prefix ? dirName(to) + (dirName(to) ? '/' : '') : ''}${newName}${rest}]]`);
-            if (next !== text) { await this.atomicWrite(abs, next); updated++; }
+    const willUpdateLinks = updateLinks && baseName(from) !== baseName(to);
+    const lockKeys = new Set([from, to]);
+    if (willUpdateLinks) {
+      for (const r of this.linkIndex().incoming.get(from) || []) {
+        if (r !== from) lockKeys.add(r);
+      }
+    }
+    for (;;) {
+      const heldKeys = new Set(lockKeys);
+      const out = await this._withPathLocks([...heldKeys], async () => {
+        const { result, commit, missingKeys } = await this.withLock(async () => {
+          const absFrom = resolveInside(this.root, from);
+          const absTo = resolveInside(this.root, to);
+          if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Note introuvable : ${from}`, 'note_not_found');
+          if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
+          const li = this.linkIndex();
+          const referrers = willUpdateLinks ? [...(li.incoming.get(from) || [])] : [];
+          const missing = referrers.filter((r) => r !== from && !heldKeys.has(r));
+          if (missing.length) return { missingKeys: missing, result: null, commit: null };
+          await fs.mkdir(path.dirname(absTo), { recursive: true });
+          await fs.rename(absFrom, absTo);
+          let updated = 0;
+          const updatedPaths = [];
+          if (willUpdateLinks) {
+            const oldName = baseName(from);
+            const newName = baseName(to);
+            const esc = oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const re = new RegExp(`\\[\\[((?:[^\\]|#]*/)?)${esc}((?:#[^\\]|]*)?(?:\\|[^\\]]*)?)\\]\\]`, 'gi');
+            for (const r of referrers) {
+              const rp = r === from ? to : r;
+              const abs = resolveInside(this.root, rp);
+              const text = await fs.readFile(abs, 'utf8').catch(() => null);
+              if (text == null) continue;
+              const next = text.replace(re, (_m, prefix, rest) => `[[${prefix ? dirName(to) + (dirName(to) ? '/' : '') : ''}${newName}${rest}]]`);
+              if (next !== text) {
+                await this.atomicWrite(abs, next);
+                updated++;
+                if (rp !== from && rp !== to) updatedPaths.push(rp);
+              }
+            }
           }
-        }
-        await this.afterWrite(`Déplace ${from} vers ${to}`, author);
-        this.emit('moved', { from, to });
-        return {
-          result: { from, to, updatedLinks: updated },
-          commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
-        };
+          await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+          this.emit('moved', { from, to });
+          const commitPaths = [...new Set([from, to, ...updatedPaths])];
+          return {
+            missingKeys: null,
+            result: { from, to, updatedLinks: updated },
+            commit: { message: `Déplace ${from} vers ${to}`, author, paths: commitPaths },
+          };
+        });
+        if (missingKeys) return { missingKeys };
+        await this._commit(commit);
+        return { result };
       });
-      await this._commit(commit);
-      return result;
-    });
+      if (!out.missingKeys) return out.result;
+      for (const k of out.missingKeys) lockKeys.add(k);
+    }
   }
 
   // ---------- images ----------
@@ -1080,7 +1175,7 @@ export class NoteStore extends EventEmitter {
         this.emit('moved', { from, to });
         return {
           result: { from, to },
-          commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
+          commit: { message: `Déplace ${from} vers ${to}`, author, paths: [...new Set([from, to])] },
         };
       });
       await this._commit(commit);
