@@ -21,10 +21,12 @@ const tmpBase = `http://127.0.0.1:${tmp.address().port}`;
 const base = `http://127.0.0.1:${PORT}`;
 const post = (url, body, extraHeaders = {}) => fetch(tmpBase + url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ABM': '1', ...extraHeaders }, body: JSON.stringify(body) });
 const sr = await post('/api/auth/setup', { username: 'paul', password: 'motdepasse-e2e', setupToken: 'e2e-setup' });
-const setupCookie = sr.headers.get('set-cookie')?.split(';')[0] || '';
+const setupCookie = (sr.headers.getSetCookie?.() || []).find((x) => x.startsWith('abm_setup='))?.split(';')[0] || '';
 const s = await sr.json();
 const c = await post('/api/auth/setup/confirm', { code: totp(s.secret) }, setupCookie ? { Cookie: setupCookie } : {});
-const cookie = c.headers.get('set-cookie').split(';')[0].split('=');
+const sessionSet = (c.headers.getSetCookie?.() || []).find((x) => x.startsWith('abm_session='));
+if (!sessionSet) throw new Error(`setup/confirm failed (${c.status}): ${await c.text()}`);
+const cookie = sessionSet.split(';')[0].split('=');
 await fs.mkdir('e2e/.auth', { recursive: true });
 await fs.writeFile('e2e/.auth/state.json', JSON.stringify({
   cookies: [{ name: cookie[0], value: cookie.slice(1).join('='), domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }],

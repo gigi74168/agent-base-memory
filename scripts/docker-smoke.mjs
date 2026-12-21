@@ -4,7 +4,12 @@ const B = process.argv[2];
 let cookie = '';
 const req = async (m, p, body, h = {}) => {
   const r = await fetch(B + p, { method: m, headers: { 'content-type': 'application/json', 'X-ABM': '1', cookie, ...h }, body: body ? JSON.stringify(body) : undefined });
-  const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+  const sets = r.headers.getSetCookie ? r.headers.getSetCookie() : (r.headers.get('set-cookie') ? [r.headers.get('set-cookie')] : []);
+  for (const sc of sets) {
+    const pair = sc.split(';')[0];
+    if (pair.startsWith('abm_session=')) cookie = pair;
+    else if (pair.startsWith('abm_setup=') && pair.length > 'abm_setup='.length) cookie = pair;
+  }
   const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; } return { s: r.status, j };
 };
 const s = await req('POST', '/api/auth/setup', { username: 'paul', password: 'motdepasse-docker', setupToken: process.env.SETUP_TOKEN || 'ci-setup' });

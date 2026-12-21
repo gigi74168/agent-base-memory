@@ -161,8 +161,8 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
     const cookies = parseCookies(req.get('Cookie'));
     const setupNonce = req.body?.setupNonce || cookies[SETUP_COOKIE] || '';
     const s = await auth.confirmSetup({ code: req.body?.code, setupNonce, ip: req.ip });
-    res.clearCookie(SETUP_COOKIE, { path: '/api/auth/setup' });
     setCookie(req, res, s);
+    res.clearCookie(SETUP_COOKIE, { path: '/api/auth/setup' });
     res.json({ ok: true });
   }));
   authR.post('/login', ah(async (req, res) => {
