@@ -482,7 +482,12 @@ function startLive() {
   const es = new EventSource('/api/v1/events');
   state.es = es;
   es.addEventListener('hello', () => { state.liveOn = true; document.documentElement.dataset.live = '1'; });
-  es.addEventListener('change', () => liveRefresh());
+  es.addEventListener('change', (e) => {
+    let ev = null;
+    try { ev = JSON.parse(e.data); } catch { /* fallback */ }
+    if (ev?.revision != null && state.revision != null && ev.revision <= state.revision) return;
+    liveRefresh();
+  });
   es.onerror = () => { state.liveOn = false; delete document.documentElement.dataset.live; };
 }
 const liveRefresh = debounce(() => pollStatus({ force: true }), 120);
@@ -925,6 +930,13 @@ async function saveNow({ force = false } = {}) {
   try {
     const r = await notesApi.put(c.path, content, force ? undefined : c.version);
     c.version = r.version;
+    if (r.revision != null && state.revision != null && r.revision === state.revision + 1) {
+      state.revision = r.revision;
+    }
+    if (c.data) {
+      c.data.version = r.version; c.data.title = r.title;
+      c.data.tags = r.tags; c.data.size = r.size; c.data.mtime = r.mtime;
+    }
     c.dirty = c.content !== content;
     setSaveState(c.dirty ? T('Modifié…') : T('Enregistré'), '');
     if (c.dirty) scheduleSave();

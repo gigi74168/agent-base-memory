@@ -6,7 +6,7 @@ import path from 'node:path';
 function run(cwd, args, env = {}) {
   return new Promise((resolve, reject) => {
     execFile('git', args, { cwd, env: { ...process.env, ...env }, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) { err.stderr = stderr; reject(err); } else resolve(stdout);
+      if (err) { err.stdout = stdout; err.stderr = stderr; reject(err); } else resolve(stdout);
     });
   });
 }
@@ -47,19 +47,23 @@ export class GitHistory {
   }
 
   // Sérialise les commits (une écriture à la fois dans .git).
-  commitAll(message, author = 'web') {
+  commitAll(message, author = 'web', paths = null) {
     if (!this.ready) return Promise.resolve(false);
+    const hasPaths = Array.isArray(paths) && paths.length > 0;
     const job = this.queue.then(async () => {
       const name = String(author).replace(/[<>\n]/g, '').slice(0, 60) || 'inconnu';
       const env = {
         GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: `${name.replace(/\s+/g, '-')}@agent-base-memory.local`,
         GIT_COMMITTER_NAME: 'agent-base-memory', GIT_COMMITTER_EMAIL: 'app@agent-base-memory.local',
       };
-      await run(this.root, ['-c', `safe.directory=${this.root}`, 'add', '-A']);
-      const status = await run(this.root, ['-c', `safe.directory=${this.root}`, 'status', '--porcelain']);
-      if (!status.trim()) return false;
-      await run(this.root, ['-c', `safe.directory=${this.root}`, 'commit', '-q', '--no-verify', '-m', message], env);
-      return true;
+      await run(this.root, ['-c', `safe.directory=${this.root}`, 'add', '-A', ...(hasPaths ? ['--', ...paths] : [])]);
+      try {
+        await run(this.root, ['-c', `safe.directory=${this.root}`, 'commit', '-q', '--no-verify', '-m', message, ...(hasPaths ? ['--', ...paths] : [])], env);
+        return true;
+      } catch (err) {
+        if (/nothing to commit|no changes added/i.test(`${err.stdout || ''}\n${err.stderr || ''}`)) return false;
+        throw err;
+      }
     }).catch((err) => {
       this.log.warn?.('[git] commit impossible :', err.stderr || err.message);
       return false;

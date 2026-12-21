@@ -435,11 +435,54 @@ export class NoteStore extends EventEmitter {
     await fs.rename(tmp, abs);
   }
 
-  async afterWrite(message, author) {
+  _emitChange(changes, author) {
+    if (!changes.length) return;
+    try { this.emit('change', { changes, author: author || null, revision: this.revision }); } catch (e) { this.log.warn?.(`change: ${e.message}`); }
+  }
+
+  async _commit(commit) {
+    if (this.git && commit) await this.git.commitAll(commit.message, commit.author, commit.paths ?? null);
+  }
+
+  _applyNoteMeta(p, content, st, author) {
+    const had = this.notes.has(p);
+    const meta = this.buildMeta(p, content, st);
+    this.notes.set(p, meta);
+    this.cache.set(p, { mtimeMs: st.mtimeMs, size: st.size, meta });
+    if (!had) this._noteIdx = null;
+    this._linkCache = null;
+    this.revision++;
+    this._emitChange([{ path: p, kind: 'note', version: meta.version }], author);
+    return meta;
+  }
+
+  _applyFileMeta(p, st, author) {
+    const had = this.files.has(p);
+    this.files.set(p, { size: st.size, mtimeMs: st.mtimeMs });
+    if (!had) this._fileIdx = null;
+    this._linkCache = null;
+    this.revision++;
+    this._emitChange([{ path: p, kind: 'file' }], author);
+  }
+
+  _applyRemoved(p, kind, author) {
+    if (kind === 'note') {
+      this.notes.delete(p);
+      this.cache.delete(p);
+      this._noteIdx = null;
+    } else {
+      this.files.delete(p);
+      this._fileIdx = null;
+    }
+    this._linkCache = null;
+    this.revision++;
+    this._emitChange([{ path: p, kind, deleted: true }], author);
+  }
+
+  async afterWrite(_message, author) {
     this.dirty = true;
     this._author = author;
     await this.scan();
-    if (this.git) await this.git.commitAll(message, author);
   }
 
   // Applique un modèle de structure : crée les dossiers et les notes qui manquent, ne remplace rien.
@@ -458,7 +501,7 @@ export class NoteStore extends EventEmitter {
   // Un dossier vide est supprimé ; un dossier plein part entier à la corbeille seulement avec { all: true }.
   async removeFolder(input, { author = 'web', all = false } = {}) {
     const rel = cleanRelPath(input);
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, rel);
       const st = await fs.stat(abs).catch(() => null);
       if (!st?.isDirectory()) throw new HttpError(404, 'not_found', `Dossier introuvable : ${rel}`);
@@ -466,13 +509,15 @@ export class NoteStore extends EventEmitter {
       if (!entries.length) {
         await fs.rm(abs, { recursive: true, force: true });
         this.dirty = true;
-        return { path: rel, deleted: true };
+        return { result: { path: rel, deleted: true }, commit: null };
       }
       if (!all) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
       const trashed = await this.toTrash(rel, abs, { author, folder: true });
       await this.afterWrite(`Supprime le dossier ${rel} (corbeille)`, author);
-      return { path: rel, deleted: true, trashId: trashed.id };
+      return { result: { path: rel, deleted: true, trashId: trashed.id }, commit: { message: `Supprime le dossier ${rel} (corbeille)`, author, paths: null } };
     });
+    await this._commit(commit);
+    return result;
   }
 
   // ---------- corbeille ----------
@@ -528,7 +573,7 @@ export class NoteStore extends EventEmitter {
 
   async trashRestore(id, { author = 'web' } = {}) {
     const dir = this.trashEntry(id);
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const meta = await fs.readFile(path.join(dir, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
       if (!meta) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
       await this.assertSpace(meta.size || 0);
@@ -548,8 +593,10 @@ export class NoteStore extends EventEmitter {
       await fs.rename(src, dest);
       await fs.rm(dir, { recursive: true, force: true });
       await this.afterWrite(`Restaure ${rel} depuis la corbeille`, author);
-      return { id, path: rel, type: meta.type, renamed: rel !== rel0 };
+      return { result: { id, path: rel, type: meta.type, renamed: rel !== rel0 }, commit: { message: `Restaure ${rel} depuis la corbeille`, author, paths: null } };
     });
+    await this._commit(commit);
+    return result;
   }
 
   async trashDelete(id) {
@@ -572,7 +619,7 @@ export class NoteStore extends EventEmitter {
   }
 
   async applyTemplate({ folders = [], files = {} }, { author = 'web', name = 'modèle' } = {}) {
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const created = { folders: [], files: [], skipped: [] };
       for (const f of folders) {
         const rel = cleanRelPath(f);
@@ -588,9 +635,15 @@ export class NoteStore extends EventEmitter {
         await this.atomicWrite(abs, content);
         created.files.push(rel);
       }
-      if (created.files.length || created.folders.length) await this.afterWrite(`Applique le modèle ${name}`, author);
-      return created;
+      let c = null;
+      if (created.files.length || created.folders.length) {
+        await this.afterWrite(`Applique le modèle ${name}`, author);
+        c = { message: `Applique le modèle ${name}`, author, paths: null };
+      }
+      return { result: created, commit: c };
     });
+    await this._commit(commit);
+    return result;
   }
 
   // mode : 'create' (échoue si existe), 'update' (échoue si absente), 'upsert'
@@ -598,7 +651,7 @@ export class NoteStore extends EventEmitter {
     if (typeof content !== 'string') throw badRequest('Contenu manquant (texte attendu)');
     if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw badRequest('Note trop grosse (5 Mo max)', 'too_large');
     const p = notePath(input);
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, p);
       const existing = await fs.readFile(abs, 'utf8').catch(() => null);
       if (mode === 'create' && existing != null) throw conflict(`La note existe déjà : ${p}`, { currentVersion: versionOf(existing) });
@@ -608,18 +661,23 @@ export class NoteStore extends EventEmitter {
       }
       if (expectedVersion && existing == null) throw conflict('La note n\'existe plus.', { currentVersion: null });
       await this.assertSpace(Buffer.byteLength(content), existing == null ? 0 : Buffer.byteLength(existing));
-      if (existing === content) return { ...this.publicMeta(this.buildMeta(p, content, null)), created: false, changed: false };
+      if (existing === content) return { result: { ...this.publicMeta(this.buildMeta(p, content, null)), revision: this.revision, created: false, changed: false }, commit: null };
       await this.atomicWrite(abs, content);
-      await this.afterWrite(`${existing == null ? 'Crée' : 'Modifie'} ${p}`, author);
-      const meta = this.notes.get(p) || this.buildMeta(p, content, null);
-      return { ...this.publicMeta(meta), created: existing == null, changed: true };
+      const st = await fs.stat(abs);
+      const meta = this._applyNoteMeta(p, content, st, author);
+      return {
+        result: { ...this.publicMeta(meta), revision: this.revision, created: existing == null, changed: true },
+        commit: { message: `${existing == null ? 'Crée' : 'Modifie'} ${p}`, author, paths: [p] },
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   async append(input, text, { author = 'web', heading = null } = {}) {
     if (typeof text !== 'string' || !text) throw badRequest('Texte à ajouter manquant');
     const p = (await this.findPath(input)) || notePath(input);
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, p);
       let existing = await fs.readFile(abs, 'utf8').catch(() => null);
       let next;
@@ -631,15 +689,21 @@ export class NoteStore extends EventEmitter {
       }
       await this.assertSpace(Buffer.byteLength(next), existing == null ? 0 : Buffer.byteLength(existing));
       await this.atomicWrite(abs, next);
-      await this.afterWrite(`Complète ${p}`, author);
-      return { ...this.publicMeta(this.notes.get(p) || this.buildMeta(p, next, null)), created: existing == null };
+      const st = await fs.stat(abs);
+      const meta = this._applyNoteMeta(p, next, st, author);
+      return {
+        result: { ...this.publicMeta(meta), revision: this.revision, created: existing == null },
+        commit: { message: `Complète ${p}`, author, paths: [p] },
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   async remove(input, { author = 'web', expectedVersion = null } = {}) {
     const p = await this.findPath(input);
     if (!p) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, p);
       if (expectedVersion) {
         const cur = await fs.readFile(abs, 'utf8').catch(() => null);
@@ -654,9 +718,14 @@ export class NoteStore extends EventEmitter {
         await fs.rmdir(dir).catch(() => {});
         dir = path.dirname(dir);
       }
-      await this.afterWrite(`Supprime ${p} (corbeille)`, author);
-      return { path: p, deleted: true, trashId: trashed.id };
+      this._applyRemoved(p, 'note', author);
+      return {
+        result: { path: p, deleted: true, trashId: trashed.id },
+        commit: { message: `Supprime ${p} (corbeille)`, author, paths: null },
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   // Déplace/renomme une note et met à jour les [[liens]] qui pointaient vers elle.
@@ -667,7 +736,7 @@ export class NoteStore extends EventEmitter {
     if (from === to) return { from, to, updatedLinks: 0 };
     const li = this.linkIndex();
     const referrers = [...(li.incoming.get(from) || [])];
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const absTo = resolveInside(this.root, to);
       if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
       await fs.mkdir(path.dirname(absTo), { recursive: true });
@@ -689,8 +758,13 @@ export class NoteStore extends EventEmitter {
       }
       await this.afterWrite(`Déplace ${from} vers ${to}`, author);
       this.emit('moved', { from, to });
-      return { from, to, updatedLinks: updated };
+      return {
+        result: { from, to, updatedLinks: updated },
+        commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   // ---------- images ----------
@@ -711,25 +785,33 @@ export class NoteStore extends EventEmitter {
     const now = new Date();
     const folder = `${this.attachmentsDir}/${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const rel = cleanRelPath(`${folder}/${stem}-${hash}${ext}`);
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, rel);
       const exists = await fs.stat(abs).then(() => true, () => false);
+      let c = null;
       if (!exists) {
         await this.atomicWrite(abs, data);
-        await this.afterWrite(`Ajoute l'image ${rel}`, author);
+        const st = await fs.stat(abs);
+        this._applyFileMeta(rel, st, author);
+        c = { message: `Ajoute l'image ${rel}`, author, paths: [rel] };
       }
       const name = rel.split('/').pop();
       const fromDir = forNote ? dirName(notePath(forNote)) : '';
       const relLink = relPosix(fromDir, rel).split('/').map(encodeURIComponent).join('/');
       return {
-        path: rel,
-        size: data.length,
-        mimeType: sniffed,
-        markdown: `![${stem}](${relLink})`,
-        wikiEmbed: `![[${name}]]`,
-        url: `/files/${rel.split('/').map(encodeURIComponent).join('/')}`,
+        result: {
+          path: rel,
+          size: data.length,
+          mimeType: sniffed,
+          markdown: `![${stem}](${relLink})`,
+          wikiEmbed: `![[${name}]]`,
+          url: `/files/${rel.split('/').map(encodeURIComponent).join('/')}`,
+        },
+        commit: c,
       };
     });
+    await this._commit(commit);
+    return result;
   }
 
   // Place une image déjà enregistrée dans une note, une présentation (.slides.md, diapo n° slide)
@@ -829,7 +911,7 @@ export class NoteStore extends EventEmitter {
     if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw badRequest('Fichier trop gros (5 Mo max)', 'too_large');
     const { p, kind } = this.textPath(input);
     if (kind === 'board') parseBoard(content); // un tableau de projet doit rester du JSON lisible
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, p);
       const existing = await fs.readFile(abs, 'utf8').catch(() => null);
       if (mode === 'create' && existing != null) throw conflict(`Le fichier existe déjà : ${p}`, { currentVersion: versionOf(existing) });
@@ -839,13 +921,23 @@ export class NoteStore extends EventEmitter {
       }
       if (expectedVersion && existing == null) throw conflict('Le fichier n\'existe plus.', { currentVersion: null });
       await this.assertSpace(Buffer.byteLength(content), existing == null ? 0 : Buffer.byteLength(existing));
+      let st;
+      let c = null;
       if (existing !== content) {
         await this.atomicWrite(abs, content);
-        await this.afterWrite(`${existing == null ? 'Crée' : 'Modifie'} ${p}`, author);
+        st = await fs.stat(abs);
+        this._applyFileMeta(p, st, author);
+        c = { message: `${existing == null ? 'Crée' : 'Modifie'} ${p}`, author, paths: [p] };
+      } else {
+        st = await fs.stat(abs);
       }
-      const st = await fs.stat(abs);
-      return { ...this.fileMeta(p, st), version: versionOf(content), created: existing == null, changed: existing !== content };
+      return {
+        result: { ...this.fileMeta(p, st), version: versionOf(content), revision: this.revision, created: existing == null, changed: existing !== content },
+        commit: c,
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   // Dépose un fichier tel quel (docx, xlsx, pptx, pdf, csv…). Ne remplace jamais sans overwrite.
@@ -867,7 +959,7 @@ export class NoteStore extends EventEmitter {
     if (kind === 'pdf' && data.slice(0, 5).toString('latin1') !== '%PDF-') throw badRequest('Ce fichier n\'est pas un PDF valide', 'unsupported_type');
     if (/\.glb$/i.test(p) && data.slice(0, 4).toString('latin1') !== 'glTF') throw badRequest('Ce fichier n\'est pas un modèle .glb valide', 'unsupported_type');
     if (/\.3mf$/i.test(p) && !(data[0] === 0x50 && data[1] === 0x4b)) throw badRequest('Ce fichier n\'est pas un modèle .3mf valide', 'unsupported_type');
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       let abs = resolveInside(this.root, p);
       if (!overwrite) {
         const ext = path.posix.extname(p);
@@ -878,23 +970,33 @@ export class NoteStore extends EventEmitter {
         }
       }
       await this.atomicWrite(abs, data);
-      await this.afterWrite(`Ajoute ${p}`, author);
       const st = await fs.stat(abs);
-      return { ...this.fileMeta(p, st), url: `/files/${p.split('/').map(encodeURIComponent).join('/')}` };
+      this._applyFileMeta(p, st, author);
+      return {
+        result: { ...this.fileMeta(p, st), url: `/files/${p.split('/').map(encodeURIComponent).join('/')}` },
+        commit: { message: `Ajoute ${p}`, author, paths: [p] },
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   async removeFile(input, { author = 'web' } = {}) {
     const p = cleanRelPath(input);
     if (fileKind(p) === 'note' || fileKind(p) === 'slides') return this.remove(p, { author });
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const abs = resolveInside(this.root, p);
       const st = await fs.stat(abs).catch(() => null);
       if (!st?.isFile()) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
       const trashed = await this.toTrash(p, abs, { author });
-      await this.afterWrite(`Supprime ${p} (corbeille)`, author);
-      return { path: p, deleted: true, trashId: trashed.id };
+      this._applyRemoved(p, 'file', author);
+      return {
+        result: { path: p, deleted: true, trashId: trashed.id },
+        commit: { message: `Supprime ${p} (corbeille)`, author, paths: null },
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   async moveFile(fromInput, toInput, { author = 'web' } = {}) {
@@ -902,7 +1004,7 @@ export class NoteStore extends EventEmitter {
     if (fileKind(from) === 'note' || fileKind(from) === 'slides') return this.move(from, toInput, { author });
     const to = cleanRelPath(toInput);
     if (from === to) return { from, to };
-    return this.withLock(async () => {
+    const { result, commit } = await this.withLock(async () => {
       const absFrom = resolveInside(this.root, from);
       const absTo = resolveInside(this.root, to);
       if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Fichier introuvable : ${from}`, 'file_not_found');
@@ -911,8 +1013,13 @@ export class NoteStore extends EventEmitter {
       await fs.rename(absFrom, absTo);
       await this.afterWrite(`Déplace ${from} vers ${to}`, author);
       this.emit('moved', { from, to });
-      return { from, to };
+      return {
+        result: { from, to },
+        commit: { message: `Déplace ${from} vers ${to}`, author, paths: null },
+      };
     });
+    await this._commit(commit);
+    return result;
   }
 
   async history(input, limit = 20) {
