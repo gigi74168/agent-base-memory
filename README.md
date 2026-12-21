@@ -23,6 +23,7 @@
   <a href="#ce-que-ça-fait">Fonctionnalités</a> ·
   <a href="#lassistant-ia">Assistant IA</a> ·
   <a href="#captures">Captures</a> ·
+  <a href="#cartographie-de-linfrastructure">Infrastructure</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="#in-english">In English</a>
 </p>
@@ -114,21 +115,130 @@ Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou u
 
 ## Captures
 
-| Carte des notes | Éditeur avec aperçu |
+| Assistant IA · Studio | Note et résumé IA · Studio |
 |---|---|
-| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur](docs/screenshots/ordi-editeur-paul.png) |
-| **Tableur avec formules** | **Présentation** |
-| ![Tableur](docs/screenshots/ordi-tableur-paul.png) | ![Éditeur de présentation](docs/screenshots/ordi-presentation-obsidian.png) |
-| **Document** | **Premier lancement** |
-| ![Document](docs/screenshots/ordi-document-basique.png) | ![Choix de la structure de la mémoire](docs/screenshots/ordi-assistant-structure.png) |
-| **Brancher un agent (MCP)** | **Réglages** |
-| ![Page de validation MCP](docs/screenshots/ordi-validation-mcp.png) | ![Réglages](docs/screenshots/ordi-reglages-basique.png) |
+| ![Assistant IA avec réflexion, recherche web et nouvelle zone de message](docs/screenshots/ordi-chat-studio.png) | ![Note Markdown avec carte de résumé IA, carte locale et rétroliens](docs/screenshots/ordi-note-studio.png) |
+| **Carte des notes · Obsidian** | **Éditeur visuel · Style Paul** |
+| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur visuel](docs/screenshots/ordi-editeur-paul.png) |
+| **Tableur avec formules · Style Paul** | **Présentation · Obsidian** |
+| ![Tableur](docs/screenshots/ordi-tableur-paul.png) | ![Présentation](docs/screenshots/ordi-presentation-obsidian.png) |
+| **Document · Basique** | **Éditeur de code · GitHub** |
+| ![Document](docs/screenshots/ordi-document-basique.png) | ![Éditeur de code](docs/screenshots/ordi-code-github.png) |
+| **Explorateur de fichiers · Studio** | **Apparence et 11 thèmes · Studio** |
+| ![Explorateur de fichiers](docs/screenshots/ordi-explorateur-studio.png) | ![Réglages Apparence et 11 thèmes](docs/screenshots/ordi-apparence-studio.png) |
+| **Statistiques et latence · Studio** | **Agents IA et MCP · Basique** |
+| ![Statistiques API, MCP et temps de réponse](docs/screenshots/ordi-stats-studio.png) | ![Réglages des agents IA et jetons MCP](docs/screenshots/ordi-reglages-basique.png) |
+| **Premier lancement · Studio** | **Brancher un agent (MCP) · Studio** |
+| ![Choix de la structure de la mémoire](docs/screenshots/ordi-assistant-structure.png) | ![Page de validation MCP OAuth 2.1](docs/screenshots/ordi-validation-mcp.png) |
 
-Sur téléphone :
+Sur téléphone (iPhone 14, WebKit) :
 
-| Note | Fichiers | Carte | Éditeur | Tableur |
+| Note · OLED | Fichiers · Paul | Carte · Obsidian | Éditeur · GitHub | Tableur · Paul |
 |---|---|---|---|---|
 | ![Note sur téléphone](docs/screenshots/mobile-note-oled.png) | ![Fichiers sur téléphone](docs/screenshots/mobile-fichiers-paul.png) | ![Carte sur téléphone](docs/screenshots/mobile-graphe-obsidian.png) | ![Éditeur sur téléphone](docs/screenshots/mobile-editeur-github.png) | ![Tableur sur téléphone](docs/screenshots/mobile-tableur-paul.png) |
+
+## Cartographie de l'infrastructure
+
+Agent Base Memory repose sur **un conteneur principal léger** (Node 22 Alpine, sans base de données externe) et, en option, un second conteneur sans port exposé pour les captures d'écran demandées par les agents IA.
+
+```mermaid
+flowchart TB
+  subgraph CLIENTS["Clients et acteurs"]
+    WEB["Navigateur / PWA (ordi, iPhone, Android)"]
+    GUEST["Visiteur externe (lien /s/:id + PIN 4 chiffres)"]
+    MCP["Agents IA MCP (Claude, ChatGPT, Open WebUI, Cursor)"]
+    API["Scripts / clients API REST"]
+  end
+
+  subgraph EDGE["Exposition et accès (au choix)"]
+    CF["Cloudflare Tunnel / Access (HTTPS sans port ouvert)"]
+    RP["Reverse proxy local (Nginx, Traefik, Caddy)"]
+    LAN["Réseau local / VPN (Tailscale, WireGuard)"]
+  end
+
+  subgraph DOCKER["Pile Docker (docker-compose.yml / ugreen.yml / zimaos.yml)"]
+    subgraph MEM["Conteneur agent-base-memory (amd64 + arm64, read_only, 512 Mo)"]
+      CFD["cloudflared embarqué (optionnel, TUNNEL_TOKEN)"]
+      SRV["Serveur HTTP Node 22 / Express (port 3000)"]
+      AUTH["Auth + 2FA TOTP / OAuth 2.1 PKCE"]
+      ENDPOINTS["API REST /api/v1 · MCP /mcp · SSE /events"]
+      SHARE["Partages /s/:id et entre comptes /g/:id"]
+      STORE["Moteur multi-bases, index mémoire, corbeille et Git"]
+      AI["Assistant IA, Code AI, résumés auto, recherche web"]
+      UI["Interface web statique (public/) et bac à sable CSP"]
+      STATS["Stats, latence ms et vérif. mises à jour"]
+    end
+
+    RENDU["Conteneur optionnel agent-base-memory-rendu (chromedp/headless-shell, profil captures, 768 Mo)"]
+  end
+
+  subgraph DATA["Volume persistant /data (PUID:PGID)"]
+    OWNER["Base propriétaire : *.md, pièces jointes, attachments/, .git/"]
+    META[".agent-base-memory/ : auth.json, tunnel.token, code-ai.json, shares.json, grants.json, stats.json, chats/, trash/, uploads/"]
+    SHARED[".agent-base-memory/shared/ (espace Partagé + .git/)"]
+    USERS[".agent-base-memory/users/{id}/ (bases isolées + .git/)"]
+  end
+
+  subgraph EXT["Services externes sortants (optionnels)"]
+    LLM["Fournisseur IA (Ollama local ou API OpenAI-compatible)"]
+    SEARCH["Recherche web (Tavily / Wikipédia / DuckDuckGo ou SearXNG)"]
+    UPD["Lecture numéro de version (GitHub package.json)"]
+  end
+
+  WEB --> CF & RP & LAN
+  GUEST --> CF & RP & LAN
+  MCP --> CF & RP & LAN
+  API --> CF & RP & LAN
+
+  CF -.-> CFD
+  CFD --> SRV
+  RP --> SRV
+  LAN --> SRV
+
+  SRV --> AUTH & ENDPOINTS & SHARE & UI & STATS
+  ENDPOINTS --> STORE
+  SHARE --> STORE
+  UI --> AI
+  AI --> STORE
+
+  STORE <--> OWNER
+  STORE <--> META
+  STORE <--> SHARED
+  STORE <--> USERS
+
+  SRV -- "RENDER_URL http://rendu:9222 (CDP)" --> RENDU
+  RENDU -- "RENDER_APP_URL http://memory:3000 (session lecture seule)" --> SRV
+
+  AI -. "HTTPS / LAN (clé serveur)" .-> LLM
+  AI -. "HTTPS / LAN" .-> SEARCH
+  STATS -. "toutes les 6 h (UPDATE_CHECK)" .-> UPD
+```
+
+### Composants et exposition réseau
+
+| Composant | Rôle | Image / modules principaux | Réseau / port | Sécurité / persistance |
+|---|---|---|---|---|
+| `memory` (`agent-base-memory`) | Application web, API REST, serveur MCP (33 outils), SSE, OAuth 2.1, IA, Git | `ghcr.io/gigi74168/agent-base-memory:latest` (`src/server.js`, `src/app.js`, `public/`) | `3000/tcp` (configurable via `PORT_HOTE`), `GET /healthz` | `read_only: true`, `tmpfs /tmp`, `no-new-privileges`, `tini`, `su-exec PUID:PGID`, limite `512m` |
+| `cloudflared` (embarqué) | Tunnel sortant Cloudflare HTTPS sans ouverture de port sur la box | `cloudflare/cloudflared:2026.12.0` (`docker/entrypoint.sh`, `src/tunnel.js`) | Sortant uniquement → `http://127.0.0.1:3000` | Inactif sans jeton ; `tunnel.token` en mode `600`, jeton retiré de l'environnement de Node |
+| `rendu` (`agent-base-memory-rendu`) | Navigateur sans écran pour l'outil MCP `screenshot` (facultatif) | `chromedp/headless-shell:latest` (`src/render.js`, profil `captures`) | Interne Compose uniquement : `rendu:9222` (aucun port hôte) | `shm_size: 256m`, limite `768m`, session éphémère en lecture seule |
+| Stockage `/data` | Source de vérité en fichiers Markdown + métadonnées + historique Git | `src/store.js`, `src/bases.js`, `src/git.js`, `src/uploads.js` | Volume local monté sur `/data` | Dossier caché `.agent-base-memory/` jamais servi par HTTP, droits `PUID:PGID` |
+| Fournisseur IA (externe) | Chat, réflexion, recherche web agentique, résumés auto, assistant & prédiction de code | `src/codeai.js`, `src/assistant.js`, `src/autosum.js`, `src/websearch.js` | Sortant vers Ollama ou API OpenAI-compatible (+ Tavily/Wikipédia/DuckDuckGo ou SearXNG) | Clé stockée côté serveur (`code-ai.json` ou `CODE_AI_KEY`), jamais exposée au navigateur |
+
+### Flux clés et cloisonnement
+
+- **Utilisateurs web (`/`, `/note/*`, `/file/*`, `/chat/*`, `/graph`, `/settings/*`)** : mot de passe (`scrypt`) + 2FA TOTP obligatoire, cookie signé `HttpOnly` (`SameSite=Lax`, `Secure` en HTTPS), protection anti-CSRF (`X-ABM: 1`) et limite d'essais par IP.
+- **Temps réel (`GET /api/v1/events`, `/api/share/:id/events`)** : flux Server-Sent Events avec `X-Accel-Buffering: no` et keep-alive toutes les 25 s ; fonctionne nativement derrière Cloudflare Tunnel et reverse proxys sans buffering.
+- **Agents IA (`/mcp`, `/mcp/<jeton>`, `/api/v1/*`)** : découverte OAuth 2.1 (`/.well-known/oauth-protected-resource/mcp`), échange `/oauth/register` → `/oauth/authorize` → `/oauth/token` avec PKCE, ou jeton Bearer (`abm_…`, empreinte SHA-256 uniquement), limité en `read` ou `write`.
+- **Contenus rendus (`/files/*`, `/view/*`, `/view-frame/slide`)** : servis avec une CSP stricte en bac à sable opaque (les scripts d'une page HTML ou d'un SVG ne peuvent ni lire les cookies ni appeler l'API).
+- **Partages externes (`/s/:id`) et entre comptes (`/g/:id`)** : lien court (8 caractères) + PIN chiffré `scrypt` bloqué après 5 échecs ; partage ciblé d'un seul document entre comptes du serveur, avec propagation en direct.
+
+### Pipeline CI/CD (GitHub Actions)
+
+| Workflow | Déclencheur | Ce qu'il vérifie / produit |
+|---|---|---|
+| [`tests.yml`](.github/workflows/tests.yml) | Push `main`, PR, manuel | Tests unitaires/HTTP (`npm test` avec `chromedp/headless-shell`) et tests navigateur Playwright sur ordinateur, iPhone 14 (WebKit) et Pixel 7 (Chromium) |
+| [`docker.yml`](.github/workflows/docker.yml) | Push `main`, tags `v*`, PR | Build `amd64` + smoke test (`scripts/docker-smoke.sh` en lecture seule/`PUID:PGID`), puis publication multi-arch `linux/amd64` + `linux/arm64` sur `ghcr.io` |
+| [`release.yml`](.github/workflows/release.yml) | Tags `v*`, manuel | Tag Git, image GHCR (`X.Y.Z`, `X.Y`, `latest`), notes du `CHANGELOG.md` et artefacts (`docker-compose.yml`, `compose/*.yml`, `.env.example`, skill `.zip`, `SHA256SUMS.txt`) |
 
 ## Documentation
 
@@ -159,8 +269,20 @@ donnees/
 ├── projets/
 │   └── Serveur maison.md
 ├── attachments/2026-12/        ← images envoyées par l'appli ou les agents
-├── .agent-base-memory/         ← compte et jetons (fichier en 600, ne le partage pas)
-└── .git/                       ← historique de chaque modification
+├── .git/                       ← historique git de la base propriétaire
+└── .agent-base-memory/         ← métadonnées internes (jamais servies par HTTP)
+    ├── auth.json               ← comptes, secrets 2FA, empreintes SHA-256 des jetons (mode 600)
+    ├── tunnel.token            ← jeton Cloudflare Tunnel si réglé dans l'appli (mode 600)
+    ├── code-ai.json            ← configuration fournisseur IA et clé API
+    ├── autosum.json            ← dossiers suivis pour les résumés automatiques
+    ├── shares.json             ← liens de partage courts (PIN chiffré scrypt)
+    ├── grants.json             ← partages de documents entre comptes
+    ├── stats.json              ← statistiques API / MCP / IA et latences (90 jours)
+    ├── chats/                  ← discussions du chatbot IA (propriétaire)
+    ├── trash/                  ← corbeille (purge auto après 30 jours)
+    ├── uploads/                ← transferts de gros fichiers en morceaux
+    ├── shared/                 ← espace « Partagé » (ses notes, sa corbeille, son .git/)
+    └── users/<id>/             ← base isolée de chaque compte invité (notes, chats/, .git/)
 ```
 
 Sauvegarder la base = copier ce dossier. Les fichiers qui commencent par un point sont cachés dans l'appli mais restent dans le dossier.
