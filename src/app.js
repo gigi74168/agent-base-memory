@@ -21,6 +21,7 @@ import { StatsStore, apiAction, mcpActions, estimateTokens } from './stats.js';
 import { Bases, BASE_COOKIE, SHARED } from './bases.js';
 import { GrantStore } from './grants.js';
 import { grantsRouter } from './grant-api.js';
+import { cleanRelPath } from './paths.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../public');
@@ -266,8 +267,9 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
 
   // ---------- fichiers du coffre (images, pièces jointes) ----------
   app.get('/files/*', requireScope('read'), ah(async (req, res) => {
-    if (/\.md$/i.test(req.params[0])) throw new HttpError(404, 'file_not_found', 'Fichier introuvable');
-    const f = await req.store.readFile(req.params[0]);
+    const rel = cleanRelPath(req.params[0]);
+    if (rel.toLowerCase().endsWith('.md')) throw new HttpError(404, 'file_not_found', 'Fichier introuvable');
+    const f = await req.store.readFile(rel);
     res.set({
       'Content-Type': f.type,
       // un SVG ou un HTML ouvert directement ne peut exécuter aucun script
