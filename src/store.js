@@ -472,8 +472,15 @@ export class NoteStore extends EventEmitter {
       size = (await fs.stat(abs).catch(() => ({ size: 0 }))).size; count = 1;
     }
     const name = path.basename(abs);
-    await fs.rename(abs, path.join(dir, name));
-    const meta = { id, path: rel, name, type: folder ? 'folder' : 'file', kind: folder ? 'folder' : fileKind(rel), size, count, deletedAt: new Date().toISOString(), author };
+    const payloadDir = path.join(dir, 'payload');
+    await fs.mkdir(payloadDir, { recursive: true });
+    try {
+      await fs.rename(abs, path.join(payloadDir, name));
+    } catch (e) {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw e;
+    }
+    const meta = { id, path: rel, name, payload: 'payload', type: folder ? 'folder' : 'file', kind: folder ? 'folder' : fileKind(rel), size, count, deletedAt: new Date().toISOString(), author };
     await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
     return meta;
   }
@@ -499,8 +506,11 @@ export class NoteStore extends EventEmitter {
       const meta = await fs.readFile(path.join(dir, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
       if (!meta) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
       await this.assertSpace(meta.size || 0);
-      const src = path.join(dir, meta.name);
-      if (!(await fs.stat(src).catch(() => null))) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
+      const itemName = path.basename(String(meta.name || ''));
+      const src = meta.payload === 'payload'
+        ? path.join(dir, 'payload', itemName)
+        : path.join(dir, itemName);
+      if (!itemName || !(await fs.stat(src).catch(() => null))) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
       // chemin libre : l'ancien, sinon « nom (2).ext », « nom (3).ext »…
       const rel0 = cleanRelPath(meta.path);
       const ext = meta.type === 'folder' ? '' : path.posix.extname(rel0);
