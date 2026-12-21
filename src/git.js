@@ -50,15 +50,17 @@ export class GitHistory {
   commitAll(message, author = 'web', paths = null) {
     if (!this.ready) return Promise.resolve(false);
     const hasPaths = Array.isArray(paths) && paths.length > 0;
+    const pathspecs = hasPaths ? paths.map((p) => `:(literal)${p}`) : [];
     const job = this.queue.then(async () => {
       const name = String(author).replace(/[<>\n]/g, '').slice(0, 60) || 'inconnu';
       const env = {
+        LC_ALL: 'C',
         GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: `${name.replace(/\s+/g, '-')}@agent-base-memory.local`,
         GIT_COMMITTER_NAME: 'agent-base-memory', GIT_COMMITTER_EMAIL: 'app@agent-base-memory.local',
       };
-      await run(this.root, ['-c', `safe.directory=${this.root}`, 'add', '-A', ...(hasPaths ? ['--', ...paths] : [])]);
+      await run(this.root, ['-c', `safe.directory=${this.root}`, 'add', '-A', ...(hasPaths ? ['--', ...pathspecs] : [])]);
       try {
-        await run(this.root, ['-c', `safe.directory=${this.root}`, 'commit', '-q', '--no-verify', '-m', message, ...(hasPaths ? ['--', ...paths] : [])], env);
+        await run(this.root, ['-c', `safe.directory=${this.root}`, 'commit', '-q', '--no-verify', '-m', message, ...(hasPaths ? ['--', ...pathspecs] : [])], env);
         return true;
       } catch (err) {
         if (/nothing to commit|no changes added/i.test(`${err.stdout || ''}\n${err.stderr || ''}`)) return false;
