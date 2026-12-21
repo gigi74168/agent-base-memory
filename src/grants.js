@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { APP_DIR } from './store.js';
 import { baseKey, SHARED } from './bases.js';
 import { cleanRelPath } from './paths.js';
+import { shareAttachments } from './shares.js';
 import { badRequest, notFound, HttpError } from './errors.js';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
@@ -90,7 +91,7 @@ export class GrantStore {
   }
 
   // { path, to: identifiant de la personne, mode } depuis la base de `me` (pas depuis l'espace « Partagé »).
-  async create(me, key, { path: rawPath, to, mode = 'read' } = {}) {
+  async create(me, key, { path: rawPath, to, mode = 'read', refreshAttachments = false } = {}) {
     if (key === SHARED) throw new HttpError(409, 'grant_base', 'Ce document est déjà dans l\'espace « Partagé » : tout le monde le voit.');
     if (key !== baseKey(me, 'me')) throw new HttpError(403, 'forbidden', 'Tu ne peux partager que les documents de ta base.');
     if (!MODES.includes(mode)) throw badRequest('mode : read ou edit');
@@ -101,22 +102,38 @@ export class GrantStore {
     const store = await this.bases.get(key);
     await store.ensureFresh();
     if (!store.notes.has(p) && !store.files.has(p)) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
-    // déjà partagé avec cette personne : on change seulement le droit
+    // déjà partagé avec cette personne : on change seulement le droit (on ne re-fige pas après un mode edit sans demande explicite)
     let g = this.data.grants.find((x) => x.from === me && x.to === who.id && x.path === p);
-    if (g) g.mode = mode;
-    else {
-      g = { id: crypto.randomBytes(9).toString('base64url'), from: me, to: who.id, path: p, mode, createdAt: new Date().toISOString(), lastOpened: null };
+    if (g) {
+      const prevMode = g.mode;
+      g.mode = mode;
+      if (refreshAttachments === true || (prevMode === 'read' && refreshAttachments !== false)) {
+        g.attachments = shareAttachments(store, { type: 'file', path: p });
+      }
+    } else {
+      g = {
+        id: crypto.randomBytes(9).toString('base64url'),
+        from: me, to: who.id, path: p, mode,
+        attachments: shareAttachments(store, { type: 'file', path: p }),
+        createdAt: new Date().toISOString(), lastOpened: null,
+      };
       this.data.grants.push(g);
     }
     await this.save();
     return this.view(g, me);
   }
 
-  async update(me, id, { mode } = {}) {
+  async update(me, id, { mode, refreshAttachments = false } = {}) {
     const g = this.find(id);
     if (!g || g.from !== me) throw notFound('Partage introuvable', 'grant_not_found');
     if (!MODES.includes(mode)) throw badRequest('mode : read ou edit');
+    const prevMode = g.mode;
     g.mode = mode;
+    if (refreshAttachments === true || (prevMode === 'read' && refreshAttachments !== false)) {
+      const store = await this.bases.get(baseKey(g.from, 'me'));
+      await store.ensureFresh();
+      g.attachments = shareAttachments(store, { type: 'file', path: g.path });
+    }
     await this.save();
     return this.view(g, me);
   }
@@ -149,6 +166,13 @@ export class GrantStore {
       if (baseKey(g.from, 'me') !== key) continue;
       if (g.path === from) { g.path = to; changed = true; }
       else if (from && g.path.startsWith(`${from}/`)) { g.path = to + g.path.slice(from.length); changed = true; }
+      if (Array.isArray(g.attachments)) {
+        const next = g.attachments.map((a) => (a === from ? to : (from && a.startsWith(`${from}/`) ? to + a.slice(from.length) : a)));
+        if (next.some((a, i) => a !== g.attachments[i])) {
+          g.attachments = [...new Set(next)].sort();
+          changed = true;
+        }
+      }
     }
     if (changed) await this.save();
   }
@@ -160,7 +184,11 @@ export class GrantStore {
     const g = this.find(id);
     if (!g || g.to !== me || !this.alive(g)) throw notFound('Ce document n\'est pas (ou plus) partagé avec toi.', 'grant_not_found');
     const store = await this.bases.get(baseKey(g.from, 'me'));
-    return { grant: g, store, share: { id: g.id, type: 'file', path: g.path, mode: g.mode } };
+    return {
+      grant: g,
+      store,
+      share: { id: g.id, type: 'file', path: g.path, mode: g.mode, attachments: Array.isArray(g.attachments) ? g.attachments : [] },
+    };
   }
 
   async opened(g) {

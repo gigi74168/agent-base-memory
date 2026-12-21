@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { APP_DIR } from './store.js';
 import { hashPassword, verifyPassword, RateLimiter } from './auth.js';
-import { cleanRelPath, NOTE_EXT } from './paths.js';
+import { cleanRelPath, NOTE_EXT, RASTER_IMAGE_TYPES } from './paths.js';
 import { badRequest, notFound, HttpError } from './errors.js';
 
 export const SHARE_COOKIE_PREFIX = 'abm_share_';
@@ -36,6 +36,29 @@ function parseExpiry(v) {
 export const isExpired = (s) => !!s.expiresAt && Date.parse(s.expiresAt) <= Date.now();
 
 const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+function toShareRel(s, vaultPath) {
+  if (s.type === 'file') return vaultPath === s.path ? s.path.split('/').pop() : null;
+  if (!s.path) return vaultPath;
+  return vaultPath.startsWith(`${s.path}/`) ? vaultPath.slice(s.path.length + 1) : null;
+}
+
+// Pièces jointes (images matricielles intégrées) hors du partage, figées à la création ou sur décision du propriétaire.
+export function shareAttachments(store, s) {
+  const out = new Set();
+  for (const [noteVp, meta] of store.notes) {
+    if (toShareRel(s, noteVp) == null) continue;
+    for (const l of meta.rawLinks || []) {
+      if (l.embed !== true) continue;
+      const vp = store.resolveLink(l.target, noteVp);
+      if (!vp || !store.files.has(vp)) continue;
+      if (toShareRel(s, vp) != null) continue;
+      if (!RASTER_IMAGE_TYPES[path.posix.extname(vp).toLowerCase()]) continue;
+      out.add(vp);
+    }
+  }
+  return [...out].sort();
+}
 
 export class ShareStore {
   constructor(root, { store, log = console } = {}) {
@@ -111,6 +134,7 @@ export class ShareStore {
       path: p, type, mode,
       pinHash: await hashPassword(String(pin)),
       gen: 1, fails: 0, locked: false, expiresAt: exp,
+      attachments: shareAttachments(this.store, { type, path: p }),
       createdAt: new Date().toISOString(), lastUsed: null, visitors: [],
     };
     this.data.shares.push(s);
@@ -121,6 +145,7 @@ export class ShareStore {
   async update(id, { mode, pin, unlock, ...rest } = {}) {
     const s = this.find(id);
     if (!s) throw notFound('Partage introuvable', 'share_not_found');
+    const prevMode = s.mode;
     if (mode != null) {
       if (!['read', 'edit'].includes(mode)) throw badRequest('mode : read ou edit');
       s.mode = mode;
@@ -133,6 +158,10 @@ export class ShareStore {
     }
     if (unlock) { s.fails = 0; s.locked = false; }
     if (Object.prototype.hasOwnProperty.call(rest, 'expiresAt')) s.expiresAt = parseExpiry(rest.expiresAt);
+    if (rest.refreshAttachments === true || (prevMode === 'read' && rest.refreshAttachments !== false)) {
+      await this.store.ensureFresh();
+      s.attachments = shareAttachments(this.store, s);
+    }
     await this.save();
     return this.publicView(s);
   }
@@ -151,6 +180,13 @@ export class ShareStore {
     for (const s of this.data.shares) {
       if (s.type === 'file' && s.path === from) { s.path = to; changed = true; }
       else if (s.type === 'folder' && from && (s.path === from || s.path.startsWith(`${from}/`))) { s.path = to + s.path.slice(from.length); changed = true; }
+      if (Array.isArray(s.attachments)) {
+        const next = s.attachments.map((a) => (a === from ? to : (from && a.startsWith(`${from}/`) ? to + a.slice(from.length) : a)));
+        if (next.some((a, i) => a !== s.attachments[i])) {
+          s.attachments = [...new Set(next)].sort();
+          changed = true;
+        }
+      }
     }
     if (changed) await this.save();
   }
@@ -227,9 +263,7 @@ export class ShareStore {
 
   // Chemin de la mémoire -> chemin relatif au partage, ou null s'il n'en fait pas partie.
   toShare(s, vaultPath) {
-    if (s.type === 'file') return vaultPath === s.path ? s.path.split('/').pop() : null;
-    if (!s.path) return vaultPath;
-    return vaultPath.startsWith(`${s.path}/`) ? vaultPath.slice(s.path.length + 1) : null;
+    return toShareRel(s, vaultPath);
   }
 
   // Ce que contient le partage : notes et fichiers, chemins relatifs.

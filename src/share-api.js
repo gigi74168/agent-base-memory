@@ -8,7 +8,7 @@ import { requireScope } from './api.js';
 import { SHARE_COOKIE_PREFIX } from './shares.js';
 import { badRequest, notFound, HttpError } from './errors.js';
 import { liveStream } from './live.js';
-import { fileKind, TEXT_KINDS } from './paths.js';
+import { fileKind, TEXT_KINDS, RASTER_IMAGE_TYPES } from './paths.js';
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -132,13 +132,18 @@ export function docRoutes(r, { shares, need, canEdit, author }) {
     if (typeof req.query.link === 'string') {
       const noteVp = shares.toVault(s, typeof req.query.note === 'string' ? req.query.note : '');
       await store.ensureFresh();
-      if (!store.notes.has(noteVp)) throw notFound('Note introuvable', 'note_not_found');
+      const meta = store.notes.get(noteVp);
+      if (!meta) throw notFound('Note introuvable', 'note_not_found');
       const link = req.query.link.replace(/^\.\//, '');
-      vp = store.resolveLink(link, noteVp) || path.posix.normalize(path.posix.join(path.posix.dirname(noteVp), link)).replace(/^(\.\.\/|\/)+/, '');
-      if (!store.files.has(vp)) throw notFound('Fichier introuvable', 'file_not_found');
-      const text = store.notes.get(noteVp)?._text || '';
-      const cited = text.includes(link) || text.includes(encodeURI(link));
-      if (shares.toShare(s, vp) == null && !cited) throw notFound('Fichier introuvable', 'file_not_found');
+      vp = store.resolveLink(link, noteVp);
+      if (!vp || !store.files.has(vp)) throw notFound('Fichier introuvable', 'file_not_found');
+      if (!RASTER_IMAGE_TYPES[path.posix.extname(vp).toLowerCase()]) throw notFound('Fichier introuvable', 'file_not_found');
+      const embedded = (meta.rawLinks || []).some((l) => l.embed === true && store.resolveLink(l.target, noteVp) === vp);
+      if (!embedded) throw notFound('Fichier introuvable', 'file_not_found');
+      if (shares.toShare(s, vp) == null) {
+        const allowed = Array.isArray(s.attachments) ? s.attachments : [];
+        if (!allowed.includes(vp)) throw notFound('Fichier introuvable', 'file_not_found');
+      }
     } else {
       vp = shares.toVault(s, raw);
     }
