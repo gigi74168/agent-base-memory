@@ -101,7 +101,7 @@ export function docRoutes(r, { shares, need, canEdit, author }) {
     await store.ensureFresh();
     // un lien vers un fichier ne permet pas d'en créer d'autres
     if (s.type === 'file' && !store.notes.has(vp)) throw notFound('Note introuvable', 'note_not_found');
-    const out = await store.write(vp, String(req.body?.content ?? ''), { expectedVersion: req.body?.expected_version || null, author: author(req) });
+    const out = await store.write(vp, String(req.body?.content ?? ''), { mode: s.type === 'file' ? 'update' : 'upsert', expectedVersion: req.body?.expected_version || null, author: author(req) });
     res.json({ path: shares.toShare(s, vp), version: out.version, created: out.created });
   }));
 
@@ -116,6 +116,7 @@ export function docRoutes(r, { shares, need, canEdit, author }) {
   r.put('/:id/text', need, canEdit, express.json({ limit: '6mb' }), ah(async (req, res) => {
     const { share: s, store } = req.visitor;
     const vp = shares.toVault(s, relParam(req));
+    await store.ensureFresh();
     if (!store.files.has(vp)) throw notFound('Fichier introuvable', 'file_not_found');
     if (!TEXT_KINDS.has(fileKind(vp))) throw badRequest('Ce fichier ne se modifie pas ici.', 'not_text');
     const out = await store.writeText(vp, String(req.body?.content ?? ''), { mode: 'update', expectedVersion: req.body?.expected_version || null, author: author(req) });

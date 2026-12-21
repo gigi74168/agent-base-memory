@@ -7,6 +7,7 @@ import { HttpError } from './errors.js';
 import { relatedNotes, linkText } from './assistant.js';
 import { ChunkedUploads } from './uploads.js';
 import { normalizeBoard, parseBoard, boardText, addCard, moveCard, emptyBoard, PRIORITIES } from './board.js';
+import { fileKind } from './paths.js';
 
 
 const THEMES = ['studio', 'studio-clair', 'studio-sombre', 'paul', 'paul-clair', 'paul-sombre', 'obsidian', 'basique', 'oled', 'github', 'galet'];
@@ -215,7 +216,10 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
       const { grant, from } = await sharedDoc(id);
       if (grant.mode !== 'edit') throw new HttpError(403, 'read_only', 'Ce document t\'est partagé en lecture seule.');
       const opts = { mode: 'update', expectedVersion: expected_version || null, author: `${principal.name || 'agent'} (partage)` };
-      const out = from.notes.has(grant.path) ? await from.write(grant.path, content, opts) : await from.writeText(grant.path, content, opts);
+      const kind = fileKind(grant.path);
+      const out = kind === 'note' || kind === 'slides'
+        ? await from.write(grant.path, content, opts)
+        : await from.writeText(grant.path, content, opts);
       return json({ id, version: out.version });
     }));
   }

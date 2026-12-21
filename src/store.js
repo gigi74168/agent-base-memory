@@ -807,6 +807,7 @@ export class NoteStore extends EventEmitter {
       const abs = resolveInside(this.root, p);
       const existing = await fs.readFile(abs, 'utf8').catch(() => null);
       if (mode === 'create' && existing != null) throw conflict(`Le fichier existe déjà : ${p}`, { currentVersion: versionOf(existing) });
+      if (mode === 'update' && existing == null) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
       if (expectedVersion && existing != null && versionOf(existing) !== expectedVersion) {
         throw conflict('Le fichier a été modifié entre-temps. Relis-le puis réessaie.', { currentVersion: versionOf(existing) });
       }
