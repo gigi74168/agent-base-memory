@@ -101,6 +101,7 @@ export class NoteStore extends EventEmitter {
       this.dirty = false;
       const seenNotes = new Map();
       const seenFiles = new Map();
+      const seenCache = new Map();
       const walk = async (dirAbs, rel) => {
         let entries;
         try { entries = await fs.readdir(dirAbs, { withFileTypes: true }); } catch { return; }
@@ -115,13 +116,14 @@ export class NoteStore extends EventEmitter {
           if (e.name.toLowerCase().endsWith(NOTE_EXT)) {
             const cached = this.cache.get(relPath);
             if (!force && cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+              seenCache.set(relPath, cached);
               seenNotes.set(relPath, cached.meta);
               continue;
             }
             const content = await fs.readFile(abs, 'utf8').catch(() => null);
             if (content == null) continue;
             const meta = this.buildMeta(relPath, content, st);
-            this.cache.set(relPath, { mtimeMs: st.mtimeMs, size: st.size, meta });
+            seenCache.set(relPath, { mtimeMs: st.mtimeMs, size: st.size, meta });
             seenNotes.set(relPath, meta);
           } else {
             seenFiles.set(relPath, { size: st.size, mtimeMs: st.mtimeMs });
@@ -133,7 +135,7 @@ export class NoteStore extends EventEmitter {
         this.dirty = true;
         return;
       }
-      for (const k of this.cache.keys()) if (!seenNotes.has(k)) this.cache.delete(k);
+      this.cache = seenCache;
       const changes = [];
       if (this.lastScan) {
         for (const [k, v] of seenNotes) if (this.notes.get(k) !== v && this.notes.get(k)?.version !== v.version) changes.push({ path: k, kind: 'note', version: v.version });
@@ -148,8 +150,22 @@ export class NoteStore extends EventEmitter {
       if (changed) { this.revision++; this._noteIdx = null; this._fileIdx = null; this._linkCache = null; }
       this.lastScan = Date.now();
       if (changes.length) {
-        const author = this._author || null; this._author = null;
-        try { this.emit('change', { changes, author, revision: this.revision }); } catch (e) { this.log.warn?.(`change: ${e.message}`); }
+        const author = this._author || null;
+        const authorPaths = this._authorPaths;
+        this._author = null;
+        this._authorPaths = null;
+        if (author && authorPaths) {
+          const own = changes.filter((c) => authorPaths.has(c.path));
+          const other = changes.filter((c) => !authorPaths.has(c.path));
+          if (other.length) {
+            try { this.emit('change', { changes: other, author: null, revision: this.revision }); } catch (e) { this.log.warn?.(`change: ${e.message}`); }
+          }
+          if (own.length) {
+            try { this.emit('change', { changes: own, author, revision: this.revision }); } catch (e) { this.log.warn?.(`change: ${e.message}`); }
+          }
+        } else {
+          try { this.emit('change', { changes, author, revision: this.revision }); } catch (e) { this.log.warn?.(`change: ${e.message}`); }
+        }
       }
     })().finally(() => { this._scanning = null; });
     return this._scanning;
@@ -573,11 +589,22 @@ export class NoteStore extends EventEmitter {
     this._emitChange([{ path: p, kind, deleted: true }], author);
   }
 
-  async afterWrite(_message, author) {
+  async afterWrite(_message, author, paths = null) {
+    this.revision++;
     this.dirty = true;
+    while (this._scanning) await this._scanning;
+    const authorPaths = paths ? new Set(paths) : null;
     this._author = author;
-    await this.scan();
-    if (this.dirty) await this.scan();
+    this._authorPaths = authorPaths;
+    try {
+      await this.scan();
+      if (this.dirty) await this.scan();
+    } finally {
+      if (this._author === author && this._authorPaths === authorPaths) {
+        this._author = null;
+        this._authorPaths = null;
+      }
+    }
   }
 
   // Applique un modèle de structure : crée les dossiers et les notes qui manquent, ne remplace rien.
@@ -611,7 +638,7 @@ export class NoteStore extends EventEmitter {
         if (!all) throw new HttpError(409, 'folder_not_empty', 'Ce dossier n\'est pas vide : supprime ou déplace d\'abord ce qu\'il contient.');
         const deletedPaths = await this._collectFolderFiles(abs, rel);
         const trashed = await this.toTrash(rel, abs, { author, folder: true });
-        await this.afterWrite(`Supprime le dossier ${rel} (corbeille)`, author);
+        await this.afterWrite(`Supprime le dossier ${rel} (corbeille)`, author, deletedPaths);
         return {
           result: { path: rel, deleted: true, trashId: trashed.id },
           commit: deletedPaths.length
@@ -699,7 +726,7 @@ export class NoteStore extends EventEmitter {
       await fs.mkdir(path.dirname(dest), { recursive: true });
       await fs.rename(src, dest);
       await fs.rm(dir, { recursive: true, force: true });
-      await this.afterWrite(`Restaure ${rel} depuis la corbeille`, author);
+      await this.afterWrite(`Restaure ${rel} depuis la corbeille`, author, meta.type === 'file' ? [rel] : null);
       return { result: { id, path: rel, type: meta.type, renamed: rel !== rel0 }, commit: { message: `Restaure ${rel} depuis la corbeille`, author, paths: null } };
     });
     await this._commit(commit);
@@ -744,7 +771,7 @@ export class NoteStore extends EventEmitter {
       }
       let c = null;
       if (created.files.length || created.folders.length) {
-        await this.afterWrite(`Applique le modèle ${name}`, author);
+        await this.afterWrite(`Applique le modèle ${name}`, author, created.files);
         c = { message: `Applique le modèle ${name}`, author, paths: null };
       }
       return { result: created, commit: c };
@@ -888,9 +915,9 @@ export class NoteStore extends EventEmitter {
               }
             }
           }
-          await this.afterWrite(`Déplace ${from} vers ${to}`, author);
-          this.emit('moved', { from, to });
           const commitPaths = [...new Set([from, to, ...updatedPaths])];
+          await this.afterWrite(`Déplace ${from} vers ${to}`, author, commitPaths);
+          this.emit('moved', { from, to });
           return {
             missingKeys: null,
             result: { from, to, updatedLinks: updated },
@@ -1171,11 +1198,12 @@ export class NoteStore extends EventEmitter {
         if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Un fichier existe déjà à ${to}`);
         await fs.mkdir(path.dirname(absTo), { recursive: true });
         await fs.rename(absFrom, absTo);
-        await this.afterWrite(`Déplace ${from} vers ${to}`, author);
+        const commitPaths = [...new Set([from, to])];
+        await this.afterWrite(`Déplace ${from} vers ${to}`, author, commitPaths);
         this.emit('moved', { from, to });
         return {
           result: { from, to },
-          commit: { message: `Déplace ${from} vers ${to}`, author, paths: [...new Set([from, to])] },
+          commit: { message: `Déplace ${from} vers ${to}`, author, paths: commitPaths },
         };
       });
       await this._commit(commit);

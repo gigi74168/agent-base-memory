@@ -714,3 +714,228 @@ test('CORE-04 R4 : explicit paths (no hijack), move referrer lock/retry, _folder
     store.close();
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('CORE-04 R5 : scan() staged cache (no zombie / no same-mtime poisoning) et afterWrite() author + revision', async () => {
+  // 1. Zombie cache entry : remove('victim.md') pendant scan() suspendu
+  {
+    const dir = await tmpDir();
+    try {
+      const store = new NoteStore(dir, { log: quiet });
+      await store.init();
+      await store.write('victim.md', '# victim', { author: 'init' });
+      await store.write('after.md', '# after', { author: 'init' });
+
+      let pausedResolve;
+      let resumeResolve;
+      const paused = new Promise((r) => { pausedResolve = r; });
+      const resume = new Promise((r) => { resumeResolve = r; });
+      const origBuildMeta = store.buildMeta.bind(store);
+      const origStat = fs.stat;
+      const origReaddir = fs.readdir;
+      let victimBuilt = false;
+      let statPaused = false;
+
+      fs.readdir = async (p, opts) => {
+        const entries = await origReaddir(p, opts);
+        if (path.resolve(String(p)) === store.root && opts?.withFileTypes) {
+          return [...entries].sort((a, b) => (a.name === 'victim.md' ? -1 : b.name === 'victim.md' ? 1 : a.name.localeCompare(b.name)));
+        }
+        return entries;
+      };
+      store.buildMeta = (relPath, content, st) => {
+        const meta = origBuildMeta(relPath, content, st);
+        if (relPath === 'victim.md' && !victimBuilt) victimBuilt = true;
+        return meta;
+      };
+      fs.stat = async (p, ...args) => {
+        const st = await origStat(p, ...args);
+        if (victimBuilt && !statPaused && String(p).endsWith(`${path.sep}after.md`)) {
+          statPaused = true;
+          pausedResolve();
+          await resume;
+        }
+        return st;
+      };
+
+      const scanP = store.scan(true);
+      try {
+        await paused;
+        await store.remove('victim.md', { author: 'lea' });
+        resumeResolve();
+        await scanP;
+      } finally {
+        resumeResolve();
+        fs.stat = origStat;
+        fs.readdir = origReaddir;
+        store.buildMeta = origBuildMeta;
+      }
+
+      assert.equal(store.dirty, true, 'scan() doit abandonner et laisser dirty=true');
+      assert.equal(store.cache.has('victim.md'), false, 'victim.md ne doit pas ressusciter dans store.cache');
+      assert.equal(store.notes.has('victim.md'), false, 'victim.md ne doit pas ressusciter dans store.notes');
+
+      await store.ensureFresh();
+      assert.equal(store.dirty, false);
+      assert.equal(store.cache.has('victim.md'), false);
+      assert.equal(store.notes.has('victim.md'), false);
+      store.close();
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  }
+
+  // 2. Cache poisoning à taille/mtimeMs identiques : [[T2]] -> [[M2]] pendant scan()
+  {
+    const dir = await tmpDir();
+    try {
+      const store = new NoteStore(dir, { log: quiet });
+      await store.init();
+      await store.write('ref.md', 'See [[T2]]', { author: 'init' });
+      await store.write('zzz.md', '# zzz', { author: 'init' });
+      const refAbs = path.join(dir, 'ref.md');
+      const st0 = await fs.stat(refAbs);
+
+      let pausedResolve;
+      let resumeResolve;
+      const paused = new Promise((r) => { pausedResolve = r; });
+      const resume = new Promise((r) => { resumeResolve = r; });
+      const origStat = fs.stat;
+      const origReaddir = fs.readdir;
+      const origBuildMeta = store.buildMeta.bind(store);
+      let refBuilt = false;
+      let zzzPaused = false;
+
+      fs.readdir = async (p, opts) => {
+        const entries = await origReaddir(p, opts);
+        if (path.resolve(String(p)) === store.root && opts?.withFileTypes) {
+          return [...entries].sort((a, b) => (a.name === 'ref.md' ? -1 : b.name === 'ref.md' ? 1 : a.name.localeCompare(b.name)));
+        }
+        return entries;
+      };
+      fs.stat = async (p, ...args) => {
+        const st = await origStat(p, ...args);
+        if (String(p) === refAbs) {
+          return Object.assign(Object.create(Object.getPrototypeOf(st)), st, {
+            mtimeMs: st0.mtimeMs,
+            size: st0.size,
+          });
+        }
+        if (refBuilt && !zzzPaused && String(p).endsWith(`${path.sep}zzz.md`)) {
+          zzzPaused = true;
+          pausedResolve();
+          await resume;
+        }
+        return st;
+      };
+      store.buildMeta = (relPath, content, st) => {
+        const meta = origBuildMeta(relPath, content, st);
+        if (relPath === 'ref.md' && !refBuilt && content.includes('[[T2]]')) refBuilt = true;
+        return meta;
+      };
+
+      try {
+        const scanP = store.scan(true);
+        await paused;
+        await store.write('ref.md', 'See [[M2]]', { author: 'lea' });
+        resumeResolve();
+        await scanP;
+
+        assert.equal(store.dirty, true);
+        assert.deepEqual(store.cache.get('ref.md').meta.rawLinks.map((l) => l.target), ['M2']);
+        assert.deepEqual(store.notes.get('ref.md').rawLinks.map((l) => l.target), ['M2']);
+
+        await store.ensureFresh();
+        assert.equal(store.dirty, false);
+        assert.deepEqual(store.cache.get('ref.md').meta.rawLinks.map((l) => l.target), ['M2']);
+        assert.deepEqual(store.notes.get('ref.md').rawLinks.map((l) => l.target), ['M2']);
+      } finally {
+        resumeResolve();
+        fs.stat = origStat;
+        fs.readdir = origReaddir;
+        store.buildMeta = origBuildMeta;
+      }
+      store.close();
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  }
+
+  // 3. afterWrite() : revision++ + pas d'attribution d'un changement externe à 'lea' pendant move()
+  {
+    const dir = await tmpDir();
+    try {
+      const store = new NoteStore(dir, { log: quiet });
+      await store.init();
+      await store.write('A.md', '# A', { author: 'init' });
+      await store.write('external.md', '# ext1', { author: 'init' });
+
+      const events = [];
+      store.on('change', (ev) => events.push(ev));
+
+      await fs.writeFile(path.join(dir, 'external.md'), '# ext2');
+      const revBefore = store.revision;
+
+      let pausedResolve;
+      let resumeResolve;
+      const paused = new Promise((r) => { pausedResolve = r; });
+      const resume = new Promise((r) => { resumeResolve = r; });
+      const origStat = fs.stat;
+      const origReaddir = fs.readdir;
+      const origBuildMeta = store.buildMeta.bind(store);
+      let extBuilt = false;
+      let aPaused = false;
+
+      fs.readdir = async (p, opts) => {
+        const entries = await origReaddir(p, opts);
+        if (path.resolve(String(p)) === store.root && opts?.withFileTypes) {
+          return [...entries].sort((a, b) => (a.name === 'external.md' ? -1 : b.name === 'external.md' ? 1 : a.name.localeCompare(b.name)));
+        }
+        return entries;
+      };
+      store.buildMeta = (relPath, content, st) => {
+        const meta = origBuildMeta(relPath, content, st);
+        if (relPath === 'external.md' && !extBuilt && content === '# ext2') extBuilt = true;
+        return meta;
+      };
+      fs.stat = async (p, ...args) => {
+        const st = await origStat(p, ...args);
+        if (extBuilt && !aPaused && String(p).endsWith(`${path.sep}A.md`)) {
+          aPaused = true;
+          pausedResolve();
+          await resume;
+        }
+        return st;
+      };
+
+      try {
+        const scan1 = store.scan();
+        await paused;
+        const moveP = store.move('A.md', 'B.md', { author: 'lea' });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.ok(store.revision > revBefore, 'afterWrite() doit incrémenter revision');
+        assert.equal(events.length, 0, 'scan1 ne doit pas émettre avant la reprise');
+        resumeResolve();
+        await Promise.all([scan1, moveP]);
+      } finally {
+        resumeResolve();
+        fs.stat = origStat;
+        fs.readdir = origReaddir;
+        store.buildMeta = origBuildMeta;
+      }
+
+      assert.equal(store.dirty, false);
+      assert.equal(store.notes.has('A.md'), false);
+      assert.equal(store.notes.has('B.md'), true);
+      assert.equal(store.cache.has('A.md'), false);
+      assert.equal(store.cache.has('B.md'), true);
+      assert.equal(store.notes.get('external.md')._text, '# ext2');
+
+      const extEvents = events.filter((e) => e.changes.some((c) => c.path === 'external.md'));
+      assert.ok(extEvents.length >= 1, `attendu un événement pour external.md dans ${JSON.stringify(events)}`);
+      for (const ev of extEvents) {
+        assert.notEqual(ev.author, 'lea', `external.md ne doit jamais être attribué à lea : ${JSON.stringify(events)}`);
+      }
+      const moveEvents = events.filter((e) => e.changes.some((c) => c.path === 'A.md' || c.path === 'B.md'));
+      assert.ok(moveEvents.length >= 1, `attendu un événement pour A.md/B.md dans ${JSON.stringify(events)}`);
+      assert.ok(moveEvents.every((e) => e.author === 'lea'), `A.md/B.md doivent être attribués à lea : ${JSON.stringify(events)}`);
+      store.close();
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  }
+});
+
