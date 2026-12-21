@@ -145,7 +145,6 @@ export class ShareStore {
   async update(id, { mode, pin, unlock, ...rest } = {}) {
     const s = this.find(id);
     if (!s) throw notFound('Partage introuvable', 'share_not_found');
-    const prevMode = s.mode;
     if (mode != null) {
       if (!['read', 'edit'].includes(mode)) throw badRequest('mode : read ou edit');
       s.mode = mode;
@@ -158,7 +157,7 @@ export class ShareStore {
     }
     if (unlock) { s.fails = 0; s.locked = false; }
     if (Object.prototype.hasOwnProperty.call(rest, 'expiresAt')) s.expiresAt = parseExpiry(rest.expiresAt);
-    if (rest.refreshAttachments === true || (prevMode === 'read' && rest.refreshAttachments !== false)) {
+    if (rest.refreshAttachments === true) {
       await this.store.ensureFresh();
       s.attachments = shareAttachments(this.store, s);
     }

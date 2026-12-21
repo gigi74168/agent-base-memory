@@ -105,9 +105,8 @@ export class GrantStore {
     // déjà partagé avec cette personne : on change seulement le droit (on ne re-fige pas après un mode edit sans demande explicite)
     let g = this.data.grants.find((x) => x.from === me && x.to === who.id && x.path === p);
     if (g) {
-      const prevMode = g.mode;
       g.mode = mode;
-      if (refreshAttachments === true || (prevMode === 'read' && refreshAttachments !== false)) {
+      if (refreshAttachments === true) {
         g.attachments = shareAttachments(store, { type: 'file', path: p });
       }
     } else {
@@ -127,9 +126,8 @@ export class GrantStore {
     const g = this.find(id);
     if (!g || g.from !== me) throw notFound('Partage introuvable', 'grant_not_found');
     if (!MODES.includes(mode)) throw badRequest('mode : read ou edit');
-    const prevMode = g.mode;
     g.mode = mode;
-    if (refreshAttachments === true || (prevMode === 'read' && refreshAttachments !== false)) {
+    if (refreshAttachments === true) {
       const store = await this.bases.get(baseKey(g.from, 'me'));
       await store.ensureFresh();
       g.attachments = shareAttachments(store, { type: 'file', path: g.path });
