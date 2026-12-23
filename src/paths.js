@@ -12,14 +12,6 @@ export const IMAGE_TYPES = {
   '.avif': 'image/avif',
   '.svg': 'image/svg+xml',
 };
-export const RASTER_IMAGE_TYPES = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-};
 // Modèles 3D : aperçu dans l'appli (glTF, OBJ, STL des imprimantes 3D, 3MF, PLY).
 export const MODEL_TYPES = {
   '.glb': 'model/gltf-binary',

@@ -2,6 +2,20 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.18.1] - 2026-12-23
+
+### Corrigé
+- **Images des partages** (liens et partages entre comptes) : une image que tu ajoutes après avoir partagé s'affiche, et les liens créés avant la 0.18 retrouvent les leurs au démarrage (SVG compris). Une image ajoutée par la personne invitée reste refusée, pour qu'elle ne puisse pas ouvrir une photo privée. Nouveau bouton **Actualiser les images** dans Réglages › Partages et Entre comptes, qui accepte tout ce que la note affiche.
+- **Diapos HTML** : les SVG et les images de fond (CSS) de la base s'affichent de nouveau.
+- **Direct** : une page restée ouverte se met à jour tout de suite après un redémarrage du serveur, et la liste de gauche suit toujours quand le titre change.
+- **Recherche** : une note modifiée directement sur le disque est retrouvée avec ses nouveaux mots, et l'index est mis à jour note par note au lieu d'être refait à chaque écriture.
+- **Connexion** : quelqu'un qui tape de faux mots de passe sur ton identifiant ne bloque plus ton compte (60 essais en 15 minutes au lieu de 12, et jamais pour une adresse déjà connectée depuis le démarrage).
+- **Envois en morceaux** (`upload_chunk`) : des morceaux envoyés en même temps ne créent plus le fichier en plusieurs exemplaires.
+
+### CI
+- **Release** : elle attend que tous les tests, navigateur compris, soient verts sur le commit, et ne crée le tag qu'après.
+- Test du graphe au doigt : la note est recentrée avant le toucher.
+
 ## [0.18.0] - 2026-12-21
 
 ### Sécurité

@@ -31,7 +31,7 @@ Le lien ressemble à `https://memoire.ton-domaine.fr/s/Xy12…`.
 - Elle ouvre le lien, tape **son nom** et **le code PIN**. Son nom est retenu sur son appareil pour la prochaine fois, et elle reste connectée à ce lien 30 jours (ou jusqu'à ce que tu changes le code).
 - Pour un **fichier** : seulement ce fichier.
 - Pour un **dossier** : tout ce qu'il contient, sous-dossiers compris, et rien d'autre. Les liens `[[…]]` vers une note du dossier s'ouvrent dans le partage ; les liens vers le reste de ta base s'affichent comme du simple texte.
-- Les images d'une note partagée s'affichent, même rangées dans `attachments/` hors du dossier, mais seulement celles que la note affiche vraiment.
+- Les images d'une note partagée s'affichent, même rangées dans `attachments/` hors du dossier, mais seulement celles que la note affiche vraiment. Celles que tu ajoutes ensuite suivent toutes seules ; celles ajoutées par la personne invitée restent masquées tant que tu ne cliques pas sur **Actualiser les images**.
 - Elle voit tes changements en direct, et toi les siens. Ses modifications sont enregistrées dans l'historique git **à son nom**, suivi de « (partage) ».
 - Si vous modifiez le même fichier au même moment, rien n'est écrasé : elle voit un message et peut recharger.
 
@@ -41,6 +41,7 @@ Le lien ressemble à `https://memoire.ton-domaine.fr/s/Xy12…`.
 
 - **Copier le lien** ;
 - **Modifier le lien** : passer de lecture à modification (ou l'inverse) et mettre un **nouveau code PIN**. Un nouveau code déconnecte tout de suite les personnes qui avaient déjà ouvert le lien ;
+- **Actualiser les images** : la personne voit toutes les images que la note affiche maintenant ;
 - **Débloquer** ;
 - **Supprimer le lien** : il ne marche plus pour personne. Tes fichiers ne bougent pas.
 
@@ -61,7 +62,7 @@ Le lien ressemble à `https://memoire.ton-domaine.fr/s/Xy12…`.
 | `GET` | `/api/v1/events` | Flux en direct des changements (session du propriétaire) |
 | `GET` | `/api/v1/shares` | Liste des liens |
 | `POST` | `/api/v1/shares` | Créer un lien : `{ "path": "projets", "type": "folder", "mode": "edit", "pin": "4827", "expiresAt": "2027-01-12T18:00:00Z" }` (`expiresAt` : date ISO, ou `null` pour sans limite) |
-| `PATCH` | `/api/v1/shares/:id` | Changer `mode`, `pin`, `expiresAt`, ou `unlock: true` |
+| `PATCH` | `/api/v1/shares/:id` | Changer `mode`, `pin`, `expiresAt`, `unlock: true` ou `refreshAttachments: true` (actualiser les images) |
 | `DELETE` | `/api/v1/shares/:id` | Supprimer un lien |
 
 Ces adresses demandent ta session dans l'appli (pas un jeton d'agent). Les adresses `/api/share/:id/…` servent la page du lien et ne marchent qu'avec le cookie obtenu par le nom et le code PIN.
@@ -79,9 +80,9 @@ Pour une personne qui a déjà un compte sur ton serveur, pas besoin de lien ni 
 | `GET` | `/api/v1/grants/people` | Les autres comptes du serveur, à qui partager |
 | `GET` | `/api/v1/grants` | `{ out, in }` : ce que tu partages, ce qu'on te partage (`?path=` : les partages d'un document) |
 | `POST` | `/api/v1/grants` | Partager : `{ "path": "projets/Recette.md", "to": "lea", "mode": "edit" }` (repartager avec la même personne change seulement le droit) |
-| `PATCH` | `/api/v1/grants/:id` | Changer `mode` (seulement la personne qui partage) |
+| `PATCH` | `/api/v1/grants/:id` | Changer `mode`, avec `refreshAttachments: true` pour actualiser les images (seulement la personne qui partage) |
 | `DELETE` | `/api/v1/grants/:id` | Ne plus partager (ou, pour celle qui reçoit, l'enlever de sa liste) |
 | `GET` | `/api/v1/grants/:id/info`, `/items`, `/note`, `/text`, `/raw`, `/events` | Ouvrir le document partagé avec toi (mêmes réponses que `/api/share/:id/…`) |
 | `PUT` | `/api/v1/grants/:id/note`, `/text` | Le modifier, avec `expected_version` (si le partage le permet) |
 
-Ces adresses marchent avec la session de l'appli et avec un jeton d'agent du compte (`read` pour lire, `write` pour modifier).
+Ces adresses marchent avec la session de l'appli et avec un jeton d'agent du compte (`read` pour lire, `write` pour modifier un document) ; créer, changer ou retirer un partage demande la session.

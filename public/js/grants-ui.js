@@ -28,7 +28,7 @@ export function grantModal(path, { modal }) {
       avatarEl({ name: g.to, size: 26 }),
       h('div', { class: 'meta' }, h('b', { text: g.to }), h('small', { text: g.lastOpened ? T('ouvert le {date}', { date: fmtDate(g.lastOpened) }) : T('Pas encore ouvert') })),
       h('select', { class: 'input', 'aria-label': T('Ce que la personne peut faire'), style: { maxWidth: '200px', width: 'auto' }, onchange: async (e) => {
-        try { await api('PATCH', `/api/v1/grants/${encodeURIComponent(g.id)}`, { body: { mode: e.target.value } }); toast(T('Partage modifié')); } catch (ex) { toast(T(ex.message), { err: true }); }
+        try { await api('PATCH', `/api/v1/grants/${encodeURIComponent(g.id)}`, { body: { mode: e.target.value } }); g.mode = e.target.value; toast(T('Partage modifié')); } catch (ex) { toast(T(ex.message), { err: true }); }
       } }, h('option', { value: 'read', text: T('Lecture seule'), selected: g.mode === 'read' }), h('option', { value: 'edit', text: T('Lecture et modification'), selected: g.mode === 'edit' })),
       iconBtn('trash', T('Ne plus partager'), async () => { await api('DELETE', `/api/v1/grants/${encodeURIComponent(g.id)}`).catch(() => {}); toast(T('Partage retiré')); draw(); }));
     api('GET', '/api/v1/grants/people').then(({ people }) => {
@@ -100,8 +100,11 @@ export function grantsSection({ handleAuthError, openPath }) {
         h('small', { text: `${T('avec {name}', { name: g.to })} · ${T('créé le {date}', { date: fmtDate(g.createdAt) })}${g.lastOpened ? ` · ${T('ouvert le {date}', { date: fmtDate(g.lastOpened) })}` : ''}` })),
       g.missing ? h('span', { class: 'badge err', text: T('supprimé') }) : null,
       h('select', { class: 'input', 'aria-label': T('Ce que la personne peut faire'), style: { maxWidth: '200px', width: 'auto' }, onchange: async (e) => {
-        try { await api('PATCH', `/api/v1/grants/${encodeURIComponent(g.id)}`, { body: { mode: e.target.value } }); toast(T('Partage modifié')); } catch (ex) { toast(T(ex.message), { err: true }); }
+        try { await api('PATCH', `/api/v1/grants/${encodeURIComponent(g.id)}`, { body: { mode: e.target.value } }); g.mode = e.target.value; toast(T('Partage modifié')); } catch (ex) { toast(T(ex.message), { err: true }); }
       } }, h('option', { value: 'read', text: T('Lecture seule'), selected: g.mode === 'read' }), h('option', { value: 'edit', text: T('Lecture et modification'), selected: g.mode === 'edit' })),
+      g.missing ? null : iconBtn('image', T('Actualiser les images'), async () => {
+        try { await api('PATCH', `/api/v1/grants/${encodeURIComponent(g.id)}`, { body: { mode: g.mode, refreshAttachments: true } }); toast(T('Images du partage actualisées')); } catch (ex) { toast(T(ex.message), { err: true }); }
+      }),
       iconBtn('trash', T('Ne plus partager'), async () => { await api('DELETE', `/api/v1/grants/${encodeURIComponent(g.id)}`).catch(() => {}); toast(T('Partage retiré')); load(); })))
       : [empty(T('Tu ne partages aucun document avec un autre compte. Menu d\'une note ou d\'un fichier, puis « Partager avec un compte… ».'))]));
     inc.replaceChildren(...(data.in.length ? data.in.map((g) => incomingRow(g, load)) : [empty(T('Personne ne t\'a encore partagé de document.'))]));

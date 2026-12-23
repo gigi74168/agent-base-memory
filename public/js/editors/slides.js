@@ -125,8 +125,10 @@ const FRAME_W = 1280; const FRAME_H = 720;
 const frameObs = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
   for (const e of entries) { const f = e.target.querySelector(':scope > .slide-frame'); if (f) f.style.transform = `scale(${e.contentRect.width / FRAME_W})`; }
 }) : null;
-const RASTER_EXT_RE = /\.(png|jpe?g|gif|webp|avif)$/i;
-const RASTER_MIME_RE = /^image\/(png|jpeg|gif|webp|avif)(?:;|$)/i;
+// Images seulement (SVG compris : en data: dans une image, il ne peut rien exécuter)
+const IMG_EXT_RE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
+const IMG_MIME_RE = /^image\/(png|jpeg|gif|webp|avif|svg\+xml)(?:;|$)/i;
+const CSS_URL_RE = /url\(\s*(?:"(\/files\/[^"]*)"|'(\/files\/[^']*)'|(\/files\/[^"'()\s]*))\s*\)/gi;
 const dataUrlCache = new Map();
 function blobToDataUrl(b) {
   return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); });
@@ -140,7 +142,6 @@ export async function inlineFiles(html, {
   const source = String(html || '');
   if (!source.includes('/files/')) return source;
   const doc = parseHtml(source);
-  const imgs = doc.querySelectorAll('img[src]');
   const useCache = fetchImpl === globalThis.fetch && toDataUrl === blobToDataUrl;
   const localCache = new Map();
   let fetched = 0;
@@ -149,25 +150,46 @@ export async function inlineFiles(html, {
     const r = await fetchImpl(ref, { credentials: 'same-origin' });
     if (!r?.ok) return null;
     const ct = r.headers?.get?.('content-type') || '';
-    if (ct && !RASTER_MIME_RE.test(ct)) return null;
+    if (ct && !IMG_MIME_RE.test(ct)) return null;
     const b = await r.blob();
-    if (!b || b.size > 8 * 1024 * 1024 || !RASTER_MIME_RE.test(b.type || '')) return null;
+    if (!b || b.size > 8 * 1024 * 1024 || !IMG_MIME_RE.test(b.type || '')) return null;
     return toDataUrl(b);
   };
-  for (const img of imgs) {
-    const src = img.getAttribute('src') || '';
-    if (!src.startsWith('/files/')) continue;
+  const inline = async (ref) => {
     let u;
-    try { u = new URL(src, origin); } catch { continue; }
-    if (u.origin !== origin || !u.pathname.startsWith('/files/') || !RASTER_EXT_RE.test(u.pathname)) continue;
+    try { u = new URL(ref, origin); } catch { return null; }
+    if (u.origin !== origin || !u.pathname.startsWith('/files/') || !IMG_EXT_RE.test(u.pathname)) return null;
     const cache = useCache ? dataUrlCache : localCache;
-    if (!cache.has(src)) {
-      if (fetched >= 40) continue;
+    if (!cache.has(ref)) {
+      if (fetched >= 40) return null;
       fetched++;
-      cache.set(src, loadRef(src).catch(() => null));
+      cache.set(ref, loadRef(ref).catch(() => null));
     }
-    const url = await cache.get(src);
-    if (url) { img.setAttribute('src', url); changed = true; }
+    return cache.get(ref);
+  };
+  const inlineCss = async (css) => {
+    let out = css;
+    for (const m of css.matchAll(CSS_URL_RE)) {
+      const url = await inline(m[1] ?? m[2] ?? m[3]);
+      if (url) out = out.split(m[0]).join(`url("${url}")`);
+    }
+    return out;
+  };
+  // <img src>, <image href> d'un dessin SVG, puis les fonds en CSS (style="" et <style>) ; jamais les scripts
+  for (const [sel, attr] of [['img[src]', 'src'], ['image[href]', 'href'], ['image', 'xlink:href']]) {
+    for (const el of doc.querySelectorAll(sel)) {
+      const ref = el.getAttribute(attr) || '';
+      const url = ref.startsWith('/files/') ? await inline(ref) : null;
+      if (url) { el.setAttribute(attr, url); changed = true; }
+    }
+  }
+  for (const el of doc.querySelectorAll('[style*="/files/"]')) {
+    const css = el.getAttribute('style'); const out = await inlineCss(css);
+    if (out !== css) { el.setAttribute('style', out); changed = true; }
+  }
+  for (const el of doc.querySelectorAll('style')) {
+    const out = await inlineCss(el.textContent);
+    if (out !== el.textContent) { el.textContent = out; changed = true; }
   }
   if (!changed) return source;
   const doctype = /^\s*<!doctype\b[^>]*>/i.exec(source)?.[0] || '';

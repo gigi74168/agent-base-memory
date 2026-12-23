@@ -190,6 +190,7 @@ export function sharesSection({ modal, handleAuthError, openPath }) {
       s.locked ? h('button', { class: 'btn small', type: 'button', onclick: () => patch(s, { unlock: true }, T('Lien débloqué')) }, ico('unlock', 'ic-s'), T('Débloquer')) : null,
       iconBtn('copy', T('Copier le lien'), () => copy(shareUrl(s.id))),
       iconBtn('pen', T('Modifier le lien'), () => editModal(s)),
+      iconBtn('image', T('Actualiser les images'), () => patch(s, { refreshAttachments: true }, T('Images du partage actualisées'))),
       iconBtn('trash', T('Supprimer le lien'), () => removeModal(s)));
   };
   load();

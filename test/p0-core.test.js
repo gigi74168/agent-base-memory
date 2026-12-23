@@ -307,7 +307,7 @@ test('CORE-04 : écriture incrémentale sans scan(), lock libéré avant git, re
     // Guard SSE / saveNow dans public/js/app.js
     const appJs = await fs.readFile(path.resolve('public/js/app.js'), 'utf8');
     assert.match(appJs, /r\.revision\s*===\s*state\.revision\s*\+\s*1/);
-    assert.match(appJs, /ev\.revision\s*<=\s*state\.revision/);
+    assert.match(appJs, /ev\.revision\s*===\s*state\.revision/);
   } finally { await s.close(); }
 });
 

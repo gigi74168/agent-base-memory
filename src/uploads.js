@@ -12,20 +12,23 @@ const TTL_MS = 60 * 60 * 1000; // un envoi commencé est oublié au bout d'une h
 const MAX_PARTS = 2000;
 const ID_RE = /^[a-f0-9]{24}$/;
 
+// Commun à tout le processus : le MCP crée un serveur (donc un ChunkedUploads) par requête.
+const LOCKS = new Map();
+
 export class ChunkedUploads {
   constructor(store) {
     this.store = store;
     this.dir = path.join(store.root, APP_DIR, 'uploads');
-    this.locks = new Map();
   }
 
   _withUploadLock(id, fn) {
-    const prev = this.locks.get(id) || Promise.resolve();
+    const key = path.join(this.dir, id);
+    const prev = LOCKS.get(key) || Promise.resolve();
     const run = prev.then(fn, fn);
     const tail = run.catch(() => {});
-    this.locks.set(id, tail);
+    LOCKS.set(key, tail);
     tail.finally(() => {
-      if (this.locks.get(id) === tail) this.locks.delete(id);
+      if (LOCKS.get(key) === tail) LOCKS.delete(key);
     });
     return run;
   }

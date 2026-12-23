@@ -140,7 +140,7 @@ function makeFakeParser() {
 
 // ==================== CAN-SEC-01 ====================
 
-test('CAN-SEC-01 : ?note=&link= restreint aux images matricielles embarquées et liste figée (share + grant)', async () => {
+test('CAN-SEC-01 : ?note=&link= restreint aux images embarquées, jamais celles ajoutées par un visiteur (share + grant)', async () => {
   const s = await startServer();
   try {
     const store = s.ctx.store;
@@ -190,8 +190,8 @@ test('CAN-SEC-01 : ?note=&link= restreint aux images matricielles embarquées et
     assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=taxes.pdf`, asVis)).status, 404);
     assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=secret.json`, asVis)).status, 404);
     assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=page.html`, asVis)).status, 404);
-    // 3. SVG hors partage -> 404 ; SVG dans le partage via ?path= -> 200 ; CSV dans le partage via ?path= -> 200
-    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=icon.svg`, asVis)).status, 404);
+    // 3. SVG embarqué hors partage -> 200 (servi sans script : CSP sandbox) ; SVG dans le partage via ?path= -> 200 ; CSV dans le partage via ?path= -> 200
+    assert.equal((await s.req('GET', `/api/share/${sid}/raw?note=Doc.md&link=icon.svg`, asVis)).status, 200);
     assert.equal((await s.req('GET', `/api/share/${sid}/raw?path=local.svg`, asVis)).status, 200);
     assert.equal((await s.req('GET', `/api/share/${sid}/raw?path=data.csv`, asVis)).status, 200);
     // 4. Image non embarquée (texte brut, [[lien]], bloc de code) -> 404
@@ -355,7 +355,7 @@ test('CAN-SEC-02 : CSP /view-frame/slide, /files/*.md bloqué, téléchargement 
   } finally { await s.close(); }
 });
 
-test('CAN-SEC-02 : inlineFiles() parse le DOM (images matricielles uniquement) et renderSlide gate', async () => {
+test('CAN-SEC-02 : inlineFiles() parse le DOM (images uniquement) et renderSlide gate', async () => {
   const { inlineFiles, renderSlide, cleanup } = await loadSlidesModule();
   try {
     const called = [];
@@ -365,6 +365,9 @@ test('CAN-SEC-02 : inlineFiles() parse le DOM (images matricielles uniquement) e
         return { ok: true, headers: new Headers({ 'content-type': 'image/png' }), blob: async () => new Blob([PNG_1X1], { type: 'image/png' }) };
       }
       if (ref === '/files/bad-mime.png') {
+        return { ok: true, headers: new Headers({ 'content-type': 'text/html' }), blob: async () => new Blob(['<b>x</b>'], { type: 'text/html' }) };
+      }
+      if (ref === '/files/icon.svg') {
         return { ok: true, headers: new Headers({ 'content-type': 'image/svg+xml' }), blob: async () => new Blob([SVG_OK], { type: 'image/svg+xml' }) };
       }
       return { ok: false, headers: new Headers(), blob: async () => null };
@@ -386,11 +389,11 @@ test('CAN-SEC-02 : inlineFiles() parse le DOM (images matricielles uniquement) e
       origin: 'http://localhost',
       toDataUrl: async () => 'data:image/png;base64,AAAA',
     });
-    assert.deepEqual(called, ['/files/bad-mime.png', '/files/ok.png']);
+    assert.deepEqual(called, ['/files/icon.svg', '/files/bad-mime.png', '/files/ok.png']);
     assert.ok(out.includes('const y = "/files/ok.png"'), 'ne doit jamais remplacer dans <script>');
     assert.ok(out.includes('<img src="data:image/png;base64,AAAA">'));
     assert.ok(out.includes('<img src="/files/bad-mime.png">'));
-    assert.ok(out.includes('<img src="/files/icon.svg">'));
+    assert.ok(!out.includes('<img src="/files/icon.svg">'), 'un SVG de la base s\'affiche');
 
     // renderSlide avec allowHtml: false + onRunHtml
     let ran = false;

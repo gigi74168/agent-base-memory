@@ -161,7 +161,9 @@ export class AuthStore {
     this.pending = null; // configuration en cours (secret TOTP pas encore confirmé)
     this.invitePending = new Map(); // invitations en cours : id du compte -> mot de passe et secret TOTP pas encore confirmés
     this.loginLimiter = new RateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
-    this.userLimiter = new RateLimiter({ max: 12, windowMs: 15 * 60 * 1000 });
+    // essais venant de partout sur un même compte ; les adresses déjà connectées à ce compte ne sont pas concernées
+    this.knownIps = new Map();
+    this.userLimiter = new RateLimiter({ max: 60, windowMs: 15 * 60 * 1000 });
     this.setupLimiter = new RateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
     this.passwordLimiter = new RateLimiter({ max: 8, windowMs: 15 * 60 * 1000 });
     this.loginInFlight = new Map();
@@ -293,13 +295,13 @@ export class AuthStore {
     const pIp = this.loginInFlight.get(key) || 0;
     const pUser = this.loginInFlight.get(userKey) || 0;
     this.loginLimiter.check(key, pIp);
-    this.userLimiter.check(userKey, pUser);
+    const found = typeof username === 'string' ? this.findByName(username) : null;
+    const u = found?.u;
+    if (!found || !this.knownIps.has(`${found.id}|${ip}`)) this.userLimiter.check(userKey, pUser);
     this.loginInFlight.set(key, pIp + 1);
     this.loginInFlight.set(userKey, pUser + 1);
-    let found, u, okPass;
+    let okPass;
     try {
-      found = typeof username === 'string' ? this.findByName(username) : null;
-      u = found?.u;
       // même calcul (scrypt) que le compte existe ou non : pas d'indice sur les identifiants
       okPass = await verifyPassword(password ?? '', (u || this.data.user).passwordHash);
     } finally {
@@ -323,6 +325,10 @@ export class AuthStore {
     await this.save();
     this.loginLimiter.reset(key);
     this.userLimiter.reset(userKey);
+    const seen = `${found.id}|${ip}`;
+    this.knownIps.delete(seen);
+    this.knownIps.set(seen, true);
+    if (this.knownIps.size > 500) this.knownIps.delete(this.knownIps.keys().next().value);
     return this.issueSession({ id: found.id, remember: remember !== false && remember !== 'false' && remember !== 0 });
   }
 
