@@ -792,6 +792,8 @@ export default {
   "Le code PIN doit faire 4 chiffres.": "The PIN code must be 4 digits.",
   "Aucun lien pour l'instant. Clic droit (ou appui long) sur une note, un fichier ou un dossier, puis « Partager… ».": "No links yet. Right-click (or long-press) a note, a file or a folder, then “Share…”.",
   "Modifier le lien": "Edit link",
+  "Actualiser les images": "Refresh images",
+  "Images du partage actualisées": "Shared images refreshed",
   "inchangé": "unchanged",
   "Nouveau code PIN (facultatif)": "New PIN code (optional)",
   "Un nouveau code déconnecte les personnes qui avaient déjà ouvert le lien.": "A new code signs out people who had already opened the link.",

@@ -481,11 +481,17 @@ function startLive() {
   if (!window.EventSource) return;
   const es = new EventSource('/api/v1/events');
   state.es = es;
-  es.addEventListener('hello', () => { state.liveOn = true; document.documentElement.dataset.live = '1'; });
+  es.addEventListener('hello', (e) => {
+    state.liveOn = true; document.documentElement.dataset.live = '1';
+    // reconnexion : on rattrape ce qui a changé pendant la coupure (le compteur repart de zéro si le serveur a redémarré)
+    let rev = null;
+    try { rev = JSON.parse(e.data).revision; } catch { /* ancien serveur */ }
+    if (rev != null && state.revision != null && rev !== state.revision) liveRefresh();
+  });
   es.addEventListener('change', (e) => {
     let ev = null;
     try { ev = JSON.parse(e.data); } catch { /* fallback */ }
-    if (ev?.revision != null && state.revision != null && ev.revision <= state.revision) return;
+    if (ev?.revision != null && ev.revision === state.revision) return;
     liveRefresh();
   });
   es.onerror = () => { state.liveOn = false; delete document.documentElement.dataset.live; };
@@ -932,6 +938,8 @@ async function saveNow({ force = false } = {}) {
     c.version = r.version;
     if (r.revision != null && state.revision != null && r.revision === state.revision + 1) {
       state.revision = r.revision;
+      // rien d'autre n'a changé : la liste de gauche n'est relue que si le titre ou les tags bougent
+      if (r.title !== c.data?.title || String(r.tags) !== String(c.data?.tags)) loadIndex().catch(() => {});
     }
     if (c.data) {
       c.data.version = r.version; c.data.title = r.title;

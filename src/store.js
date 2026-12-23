@@ -38,6 +38,9 @@ function buildPathIndex(pool) {
 }
 
 const normSearch = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// Une personne qui modifie par un partage signe « Nom (partage) ».
+const isVisitor = (author) => typeof author === 'string' && author.endsWith(' (partage)');
+const embedTargets = (meta) => [...new Set((meta?.rawLinks || []).filter((l) => l.embed === true).map((l) => l.target))];
 const TOKEN_RE = /[\p{L}\p{N}_]+/gu;
 
 function countTokens(text) {
@@ -215,10 +218,18 @@ export class NoteStore extends EventEmitter {
       }
       const changed = seenNotes.size !== this.notes.size || [...seenNotes].some(([k, v]) => this.notes.get(k) !== v)
         || seenFiles.size !== this.files.size || changes.length > 0;
+      const prevNotes = this.notes;
+      const prevFiles = this.files;
       this.notes = seenNotes;
       this.files = seenFiles;
-      if (changed) { this.revision++; this._noteIdx = null; this._fileIdx = null; this._linkCache = null; this._searchIdx = null; }
+      if (changed) {
+        this.revision++; this._noteIdx = null; this._fileIdx = null; this._linkCache = null;
+        const touched = changes.filter((c) => c.kind === 'note');
+        if (!this.lastScan || touched.length > 200) this._searchIdx = null;
+        else for (const c of touched) this._updateSearch(c.path, prevNotes.get(c.path), seenNotes.get(c.path));
+      }
       this.lastScan = Date.now();
+      if (changes.length) this._emitScanEmbeds(changes, prevNotes, prevFiles, this._author);
       if (changes.length) {
         const author = this._author || null;
         const authorPaths = this._authorPaths;
@@ -395,17 +406,15 @@ export class NoteStore extends EventEmitter {
     const p = await this.findPath(input);
     if (!p) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
     const abs = resolveInside(this.root, p);
+    const startRev = this.revision;
     const content = await fs.readFile(abs, 'utf8').catch(() => null);
     if (content == null) throw notFound(`Note introuvable : ${input}`, 'note_not_found');
     const st = await fs.stat(abs);
     let meta = this.notes.get(p);
     if (!meta || meta.version !== versionOf(content)) {
-      const had = this.notes.has(p);
-      meta = this.buildMeta(p, content, st);
-      this.notes.set(p, meta);
-      this.cache.set(p, { mtimeMs: st.mtimeMs, size: st.size, meta });
-      if (!had) this._noteIdx = null;
-      this._linkCache = null;
+      // modifiée directement sur le disque ; si une écriture de l'appli est passée pendant la lecture, l'index est déjà plus récent
+      if (this.revision === startRev) meta = this._applyNoteMeta(p, content, st, null);
+      else meta = this.buildMeta(p, content, st);
     }
     return { ...this.publicMeta(meta, { withLinks: true }), content };
   }
@@ -493,6 +502,27 @@ export class NoteStore extends EventEmitter {
     }
     this._searchIdx = { byToken, metaNorm };
     return this._searchIdx;
+  }
+
+  // Une seule note a changé : on remplace ses mots dans l'index au lieu de tout refaire.
+  _updateSearch(p, before, after) {
+    const idx = this._searchIdx;
+    if (!idx) return;
+    if (before) {
+      for (const tok of countTokens(before._text).keys()) {
+        const posting = idx.byToken.get(tok);
+        if (!posting) continue;
+        posting.delete(p);
+        if (!posting.size) idx.byToken.delete(tok);
+      }
+    }
+    if (!after) { idx.metaNorm.delete(p); return; }
+    idx.metaNorm.set(p, { title: normSearch(after.title), path: normSearch(after.path), tags: normSearch(after.tags.join(' ')) });
+    for (const [tok, count] of countTokens(after._text)) {
+      let posting = idx.byToken.get(tok);
+      if (!posting) { posting = new Map(); idx.byToken.set(tok, posting); }
+      posting.set(p, count);
+    }
   }
 
   async search(query, { limit = 20, tag = null, folder = null } = {}) {
@@ -677,15 +707,36 @@ export class NoteStore extends EventEmitter {
     if (this.git && commit) await this.git.commitAll(commit.message, commit.author, commit.paths ?? null);
   }
 
+  // « embeds » : images nouvellement affichées par une note ; « file-added » : fichier nouveau.
+  // Les partages s'en servent pour montrer les images ajoutées par le propriétaire, jamais celles d'un visiteur.
+  _emitEmbeds(p, before, after, { author = null, from = null, visitor = isVisitor(author) } = {}) {
+    const known = new Set(embedTargets(before));
+    const targets = embedTargets(after).filter((t) => !known.has(t));
+    if (targets.length) this.emit('embeds', { path: p, from, targets, visitor });
+  }
+
+  _emitScanEmbeds(changes, prevNotes, prevFiles, author) {
+    const gone = new Map();
+    for (const c of changes) if (c.kind === 'note' && c.deleted) gone.set(prevNotes.get(c.path).version, c.path);
+    for (const c of changes) {
+      if (c.deleted) continue;
+      if (c.kind === 'file') { if (!prevFiles.has(c.path)) this.emit('file-added', { path: c.path }); continue; }
+      const before = prevNotes.get(c.path);
+      this._emitEmbeds(c.path, before, this.notes.get(c.path), { author, from: before ? null : gone.get(c.version) || null });
+    }
+  }
+
   _applyNoteMeta(p, content, st, author) {
-    const had = this.notes.has(p);
+    const before = this.notes.get(p);
+    const had = !!before;
     const meta = this.buildMeta(p, content, st);
     this.notes.set(p, meta);
     this.cache.set(p, { mtimeMs: st.mtimeMs, size: st.size, meta });
     if (!had) this._noteIdx = null;
     this._linkCache = null;
-    this._searchIdx = null;
+    this._updateSearch(p, before, meta);
     this.revision++;
+    this._emitEmbeds(p, before, meta, { author });
     this._emitChange([{ path: p, kind: 'note', version: meta.version }], author);
     return meta;
   }
@@ -696,15 +747,16 @@ export class NoteStore extends EventEmitter {
     if (!had) this._fileIdx = null;
     this._linkCache = null;
     this.revision++;
+    if (!had) this.emit('file-added', { path: p });
     this._emitChange([{ path: p, kind: 'file' }], author);
   }
 
   _applyRemoved(p, kind, author) {
     if (kind === 'note') {
+      this._updateSearch(p, this.notes.get(p), null);
       this.notes.delete(p);
       this.cache.delete(p);
       this._noteIdx = null;
-      this._searchIdx = null;
     } else {
       this.files.delete(p);
       this._fileIdx = null;
@@ -925,6 +977,8 @@ export class NoteStore extends EventEmitter {
         if (expectedVersion && existing == null) throw conflict('La note n\'existe plus.', { currentVersion: null });
         await this.assertSpace(Buffer.byteLength(content), existing == null ? 0 : Buffer.byteLength(existing));
         if (existing === content) return { result: { ...this.publicMeta(this.buildMeta(p, content, null)), revision: this.revision, created: false, changed: false }, commit: null };
+        // annoncé avant l'écriture : une lecture du disque au même moment ne doit pas l'attribuer au propriétaire
+        if (isVisitor(author)) this._emitEmbeds(p, existing == null ? null : this.buildMeta(p, existing, null), this.buildMeta(p, content, null), { author });
         await this.atomicWrite(abs, content);
         const st = await fs.stat(abs);
         const meta = this._applyNoteMeta(p, content, st, author);

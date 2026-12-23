@@ -792,6 +792,8 @@ export default {
   "Le code PIN doit faire 4 chiffres.": "Il codice PIN deve avere 4 cifre.",
   "Aucun lien pour l'instant. Clic droit (ou appui long) sur une note, un fichier ou un dossier, puis « Partager… ».": "Ancora nessun link. Clic destro (o pressione lunga) su una nota, un file o una cartella, poi «Condividi…».",
   "Modifier le lien": "Modifica il link",
+  "Actualiser les images": "Aggiorna le immagini",
+  "Images du partage actualisées": "Immagini della condivisione aggiornate",
   "inchangé": "invariato",
   "Nouveau code PIN (facultatif)": "Nuovo codice PIN (facoltativo)",
   "Un nouveau code déconnecte les personnes qui avaient déjà ouvert le lien.": "Un nuovo codice disconnette chi aveva già aperto il link.",

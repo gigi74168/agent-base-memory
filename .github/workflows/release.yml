@@ -31,12 +31,14 @@ env:
 jobs:
   preparer:
     name: Préparer la version
+    # le tag n'est créé qu'après les tests (étape « Créer le tag »)
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
     outputs:
+      ref: ${{ steps.tag.outputs.ref }}
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
       created: ${{ steps.tag.outputs.created }}
@@ -56,27 +58,28 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
       - id: tag
-        name: Créer le tag s'il n'existe pas
+        name: Tag déjà créé ?
         env:
           TAG: ${{ steps.v.outputs.tag }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then echo "created=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then { echo "created=false"; echo "ref=$TAG"; } >> "$GITHUB_OUTPUT"; exit 0; fi
           pkg="$(node -p "require('./package.json').version")"
           if [ "$pkg" != "$VERSION" ]; then echo "::error::Le tag $TAG n'existe pas et package.json est en $pkg. Tape $pkg, ou un tag déjà créé."; exit 1; fi
-          git tag "$TAG" "$GITHUB_SHA"
-          git push origin "$TAG"
-          echo "created=true" >> "$GITHUB_OUTPUT"
+          { echo "created=true"; echo "ref=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
 
   verifier:
     name: Tester avant publication (npm test + smoke Docker)
     needs: preparer
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.preparer.outputs.tag }}
+          ref: ${{ needs.preparer.outputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -93,10 +96,41 @@ jobs:
           cache-to: type=gha,mode=max,scope=amd64
       - name: Test de fumée (PUID/PGID, lecture seule, API, MCP, images, git)
         run: scripts/docker-smoke.sh agent-base-memory:release-test
+      - name: Attendre que « Tests » (navigateur compris) soit vert sur ce commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          for i in $(seq 1 45); do
+            r="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$sha&per_page=50" --jq '[.workflow_runs[] | select(.path == ".github/workflows/tests.yml")] | first | if . == null then "absent" else "\(.status) \(.conclusion) \(.html_url)" end')"
+            echo "$r"
+            case "$r" in
+              "completed success"*) exit 0 ;;
+              completed*) echo "::error::Les tests ne sont pas verts sur ce commit : $r"; exit 1 ;;
+              absent) if [ "$i" -ge 5 ]; then echo "::error::Aucun passage de « Tests » pour $sha : lance-le d'abord (Actions › Tests)."; exit 1; fi ;;
+            esac
+            sleep 60
+          done
+          echo "::error::Tests toujours en cours après 45 minutes."; exit 1
+
+  etiquette:
+    name: Créer le tag
+    needs: [preparer, verifier]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - if: needs.preparer.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preparer.outputs.tag }}
+          SHA: ${{ needs.preparer.outputs.ref }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA"
 
   image:
     name: Image Docker (amd64 + arm64)
-    needs: [preparer, verifier]
+    needs: [preparer, etiquette]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

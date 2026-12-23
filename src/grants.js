@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { APP_DIR } from './store.js';
 import { baseKey, SHARED } from './bases.js';
 import { cleanRelPath } from './paths.js';
-import { shareAttachments } from './shares.js';
+import { shareAttachments, followEmbeds, followFile, refreshAttachments as refreshImages } from './shares.js';
 import { createJsonSaver } from './json-file.js';
 import { badRequest, notFound, HttpError } from './errors.js';
 
@@ -33,6 +33,12 @@ export class GrantStore {
     this.data.grants ||= [];
     // un document déplacé ou renommé : le partage le suit ; supprimé : il est retiré
     this.bases.onOpen((store, key) => {
+      const follow = (fn) => {
+        const mine = this.data.grants.filter((g) => baseKey(g.from, 'me') === key);
+        if (mine.map((g) => this.withShare(g, fn)).some(Boolean)) this.save().catch(() => {});
+      };
+      store.on('embeds', (ev) => follow((s) => followEmbeds(store, s, ev)));
+      store.on('file-added', (ev) => follow((s) => followFile(store, s, ev.path)));
       store.on('moved', ({ from, to }) => { this.followMove(key, from, to).catch(() => {}); });
       store.on('deleted', ({ path: p, kind }) => { this.followDelete(key, p, kind).catch(() => {}); });
     });
@@ -42,6 +48,16 @@ export class GrantStore {
   save() {
     return this._saver.save();
   }
+
+  // Un partage entre comptes se comporte comme un lien vers un fichier : mêmes règles pour ses images.
+  withShare(g, fn) {
+    const s = { type: 'file', path: g.path, attachments: g.attachments, denied: g.denied, frozen: g.frozen };
+    const out = fn(s);
+    for (const k of ['attachments', 'denied', 'frozen']) { if (s[k] === undefined) delete g[k]; else g[k] = s[k]; }
+    return out;
+  }
+
+  refresh(store, g) { this.withShare(g, (s) => refreshImages(store, s)); }
 
   // ---------- comptes ----------
 
@@ -105,7 +121,7 @@ export class GrantStore {
     if (g) {
       g.mode = mode;
       if (refreshAttachments === true) {
-        g.attachments = shareAttachments(store, { type: 'file', path: p });
+        this.refresh(store, g);
       }
     } else {
       g = {
@@ -128,7 +144,7 @@ export class GrantStore {
     if (refreshAttachments === true) {
       const store = await this.bases.get(baseKey(g.from, 'me'));
       await store.ensureFresh();
-      g.attachments = shareAttachments(store, { type: 'file', path: g.path });
+      this.refresh(store, g);
     }
     await this.save();
     return this.view(g, me);
@@ -203,10 +219,15 @@ export class GrantStore {
     const g = this.find(id);
     if (!g || g.to !== me || !this.alive(g)) throw notFound('Ce document n\'est pas (ou plus) partagé avec toi.', 'grant_not_found');
     const store = await this.bases.get(baseKey(g.from, 'me'));
+    if (!Array.isArray(g.attachments)) { // partage créé avant la 0.18
+      await store.ensureFresh();
+      this.refresh(store, g);
+      await this.save();
+    }
     return {
       grant: g,
       store,
-      share: { id: g.id, type: 'file', path: g.path, mode: g.mode, attachments: Array.isArray(g.attachments) ? g.attachments : [] },
+      share: { id: g.id, type: 'file', path: g.path, mode: g.mode, attachments: g.attachments },
     };
   }
 

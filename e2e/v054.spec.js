@@ -29,6 +29,13 @@ test('graphe au doigt : un toucher montre la note, « Ouvrir » l’ouvre', asyn
   await expect.poll(() => page.evaluate(() => !!document.querySelector('#graph')?.__graph?.__fitted), { timeout: 20000 }).toBe(true);
   await page.waitForTimeout(900); // fin du cadrage animé
   // position à l'écran de la note « Bienvenue »
+  // recentrée d'abord : avec beaucoup de notes, elle peut être sous une barre ou bouger encore
+  await page.evaluate(() => {
+    const g = document.querySelector('#graph').__graph;
+    const n = g.graphData().nodes.find((x) => x.title === 'Bienvenue');
+    g.centerAt(n.x, n.y, 0);
+  });
+  await page.waitForTimeout(300);
   const pt = await page.evaluate(() => {
     const el = document.querySelector('#graph'); const g = el.__graph;
     const n = g.graphData().nodes.find((x) => x.title === 'Bienvenue');

@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { APP_DIR } from './store.js';
 import { hashPassword, verifyPassword, RateLimiter } from './auth.js';
-import { cleanRelPath, NOTE_EXT, RASTER_IMAGE_TYPES } from './paths.js';
+import { cleanRelPath, NOTE_EXT, IMAGE_TYPES } from './paths.js';
 import { createJsonSaver } from './json-file.js';
 import { badRequest, notFound, HttpError } from './errors.js';
 
@@ -44,7 +44,8 @@ function toShareRel(s, vaultPath) {
   return vaultPath.startsWith(`${s.path}/`) ? vaultPath.slice(s.path.length + 1) : null;
 }
 
-// Pièces jointes (images matricielles intégrées) hors du partage, figées à la création ou sur décision du propriétaire.
+// Pièces jointes (images intégrées) hors du partage. La liste suit les images que le propriétaire ajoute ;
+// celles ajoutées par un visiteur restent refusées (voir followEmbeds) jusqu'à « Actualiser les images ».
 export function shareAttachments(store, s) {
   const out = new Set();
   for (const [noteVp, meta] of store.notes) {
@@ -54,11 +55,65 @@ export function shareAttachments(store, s) {
       const vp = store.resolveLink(l.target, noteVp);
       if (!vp || !store.files.has(vp)) continue;
       if (toShareRel(s, vp) != null) continue;
-      if (!RASTER_IMAGE_TYPES[path.posix.extname(vp).toLowerCase()]) continue;
+      if (!IMAGE_TYPES[path.posix.extname(vp).toLowerCase()]) continue;
       out.add(vp);
     }
   }
   return [...out].sort();
+}
+
+const MAX_DENIED = 2000;
+
+// Une note a de nouvelles images : ajoutées par le propriétaire, elles rejoignent le partage ; par un visiteur, elles
+// sont notées comme refusées (sinon il lui suffirait d'écrire ![[photo privée.png]] pour la voir). Renvoie true si changé.
+export function followEmbeds(store, s, { path: p, from = null, targets, visitor }) {
+  if (toShareRel(s, p) == null) return false;
+  const allowed = Array.isArray(s.attachments) ? s.attachments : null;
+  let changed = false;
+  if (visitor) {
+    const denied = new Set(s.denied || []);
+    for (const t of targets) {
+      const vp = store.resolveLink(t, p);
+      if (vp && (toShareRel(s, vp) != null || allowed?.includes(vp))) continue;
+      denied.add(`lien:${t.toLowerCase()}`);
+      if (vp) denied.add(vp);
+    }
+    if (denied.size > MAX_DENIED) s.frozen = true;
+    else if (denied.size !== (s.denied || []).length) s.denied = [...denied];
+    else return false;
+    return true;
+  }
+  if (!allowed || s.frozen) return false;
+  if (from && toShareRel(s, from) != null) return false; // simple déplacement : rien de nouveau
+  for (const t of targets) {
+    const vp = store.resolveLink(t, p);
+    if (!vp || !store.files.has(vp) || allowed.includes(vp) || toShareRel(s, vp) != null) continue;
+    if (!IMAGE_TYPES[path.posix.extname(vp).toLowerCase()]) continue;
+    if (s.denied?.includes(vp) || s.denied?.includes(`lien:${t.toLowerCase()}`)) continue;
+    allowed.push(vp);
+    changed = true;
+  }
+  if (changed) allowed.sort();
+  return changed;
+}
+
+// Une image arrive après la note qui l'affiche (agent qui écrit la note d'abord, image restaurée de la corbeille).
+export function followFile(store, s, vp) {
+  if (!IMAGE_TYPES[path.posix.extname(vp).toLowerCase()] || toShareRel(s, vp) != null) return false;
+  let changed = false;
+  for (const [noteVp, meta] of store.notes) {
+    if (toShareRel(s, noteVp) == null) continue;
+    const targets = (meta.rawLinks || []).filter((l) => l.embed === true && store.resolveLink(l.target, noteVp) === vp).map((l) => l.target);
+    if (targets.length && followEmbeds(store, s, { path: noteVp, targets, visitor: false })) changed = true;
+  }
+  return changed;
+}
+
+// « Actualiser les images » : le propriétaire accepte tout ce que ses notes affichent maintenant.
+export function refreshAttachments(store, s) {
+  s.attachments = shareAttachments(store, s);
+  delete s.denied;
+  delete s.frozen;
 }
 
 export class ShareStore {
@@ -78,6 +133,16 @@ export class ShareStore {
     if (raw) { try { this.data = { ...this.data, ...JSON.parse(raw) }; } catch { this.log.warn?.('shares.json illisible : partages ignorés'); } }
     this.data.shares ||= [];
     if (!this.data.secret) { this.data.secret = crypto.randomBytes(32).toString('base64'); await this.save(); }
+    // liens créés avant la 0.18 : ils n'ont pas encore de liste d'images
+    const old = this.store ? this.data.shares.filter((s) => !Array.isArray(s.attachments)) : [];
+    if (old.length) {
+      await this.store.ensureFresh();
+      for (const s of old) s.attachments = shareAttachments(this.store, s);
+      await this.save();
+    }
+    const follow = (fn) => { if (this.data.shares.map(fn).some(Boolean)) this.save().catch(() => {}); };
+    this.store?.on?.('embeds', (ev) => follow((s) => followEmbeds(this.store, s, ev)));
+    this.store?.on?.('file-added', (ev) => follow((s) => followFile(this.store, s, ev.path)));
     this.store?.on?.('moved', ({ from, to }) => { this.followMove(from, to).catch(() => {}); });
     this.store?.on?.('deleted', ({ path: p, kind }) => { this.followDelete(p, kind).catch(() => {}); });
     return this;
@@ -156,7 +221,7 @@ export class ShareStore {
     if (Object.prototype.hasOwnProperty.call(rest, 'expiresAt')) s.expiresAt = parseExpiry(rest.expiresAt);
     if (rest.refreshAttachments === true) {
       await this.store.ensureFresh();
-      s.attachments = shareAttachments(this.store, s);
+      refreshAttachments(this.store, s);
     }
     await this.save();
     return this.publicView(s);
