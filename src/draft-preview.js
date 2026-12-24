@@ -161,10 +161,17 @@ export async function bundlePage(ws, page, { steps = [] } = {}) {
         const raw = html.slice(...t.body);
         try { ownMap = { ...ownMap, ...JSON.parse(raw) }; edits.push([...t.body, `{}${raw.replace(/[^\n]/g, '')}`]); } catch { /* la page le verra */ }
       } else if (t.body && (!type || type === 'module' || /javascript/.test(type))) {
-        // le nom posé à la fin dit de quelle ligne du fichier part ce script : le navigateur compte à partir de lui
+        // Chaque script passe par une adresse data: qui dit de quelle ligne du fichier il part. Sans ça, Safari cache
+        // le détail des erreurs (« Script error. ») dans un cadre isolé, et ignore les commentaires sourceURL.
         const code = html.slice(...t.body);
         const line = t.line + html.slice(t.start, t.end).split('\n').length - 1;
-        if (code.trim()) edits.push([...t.body, `${await guarded(type === 'module' ? await moduleCode(page, code) : code, { module: type === 'module' })}\n//# sourceURL=abm-line-${line}\n`]);
+        if (!code.trim()) continue;
+        const js = await guarded(type === 'module' ? await moduleCode(page, code) : code, { module: type === 'module' });
+        const at = t.start + '<script'.length;
+        edits.push([at, at, ` src="data:text/javascript;charset=utf-8;abm-line=${line};base64,${Buffer.from(js).toString('base64')}"`]);
+        edits.push([...t.body, code.replace(/[^\n]/g, '')]);
+        // sans effet sur un script écrit dans la page, ces attributs changeraient l'ordre d'un script à adresse
+        if (type !== 'module') for (const n of ['defer', 'async']) { const x = attr(t, n); if (x) edits.push([x.start, x.end, '']); }
       }
       continue;
     }
@@ -222,7 +229,7 @@ export function cleanReport(r) {
   };
 }
 const placeOf = (e) => {
-  const inline = /abm-line-(\d{1,6})$/.exec(String(e.file || ''));
+  const inline = /^data:text\/javascript;charset=utf-8;abm-line=(\d{1,6});/.exec(String(e.file || ''));
   return inline ? { file: '', line: num(e.line) + Number(inline[1]) - 1 } : { file: fileOf(e.file), line: num(e.line) };
 };
 const fileOf = (u) => {
@@ -244,7 +251,7 @@ function deviceText(k, r, page) {
   const L = [`== ${d.name} (${d.w}x${d.h}) ==`, `Title: ${r.title || '(none)'} | page size ${r.docW}x${r.docH}${r.late ? ' | measured before the page finished loading' : ''}`];
   const list = (name, items) => { if (items.length) L.push(`${name}:`, ...items.map((x) => `- ${x}`)); };
   if (r.blank) L.push('THE PAGE LOOKS BLANK: no visible text, image or drawing.');
-  list('JavaScript errors', r.errors.map((e) => `${e.text}${e.line ? ` (${e.file || page} line ${e.line})` : ''}${/localStorage|sessionStorage|document\.cookie|allow-same-origin/i.test(e.text) ? ' [this preview has no storage or cookies: guard it with try/catch]' : /failed to fetch|load failed/i.test(e.text) ? ' [network requests are blocked in this preview]' : ''}`));
+  list('JavaScript errors', r.errors.map((e) => `${e.text}${e.line ? ` (${e.file || page} line ${e.line})` : ''}${/localStorage|sessionStorage|document\.cookie|allow-same-origin|operation is insecure/i.test(e.text) ? ' [this preview has no storage or cookies: guard it with try/catch]' : /failed to fetch|load failed/i.test(e.text) ? ' [network requests are blocked in this preview]' : /^Script error\.?$/.test(e.text) ? ' [the browser hides the details: look at the code written in attributes such as onclick="..."]' : ''}`));
   list('Files that did not load', r.failed.map((f) => `<${f.tag}> ${f.url}`));
   list('Blocked by this preview (not a bug by itself)', r.blocked.map((b) => `${b.what} ${b.url}`));
   list('Console', r.logs.map((l) => `${l.kind}: ${l.text}`));

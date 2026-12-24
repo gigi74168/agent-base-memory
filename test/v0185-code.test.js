@@ -111,13 +111,23 @@ test('page assemblée : css, js, modules, images voisines ; hors du dossier refu
   const b = await bundlePage(ws, 'site/index.html');
   assert.ok(b.html.startsWith('<!doctype html><script>new Function('));
   assert.deepEqual([...b.used].sort(), ['site/css/a.css', 'site/css/b.css', 'site/img/p.png', 'site/js/x.js', 'site/js/y.js']);
-  assert.match(b.html, /import \{ x \} from "abm:site\/js\/x\.js"/);
+  const [, at, code] = /<script src="data:text\/javascript;charset=utf-8;abm-line=(\d+);base64,([^"]+)" type="module">\n\n<\/script>/.exec(b.html);
+  assert.equal(at, '2'); assert.match(Buffer.from(code, 'base64').toString(), /^\nimport \{ x \} from "abm:site\/js\/x\.js"/);
   assert.match(b.html, /"abm:site\/js\/y\.js":"data:text\/javascript;x-file=site%2Fjs%2Fy\.js;base64,/);
   assert.match(b.html, /https:\/\/cdn\.jsdelivr\.net\/a\.js/);
   assert.deepEqual(b.missing.map((m) => m.ref), ['../secret.png', 'manque.js']);
   assert.equal(siblingPath('site/index.html', '../../x'), null);
   assert.match(DRAFT_HEADERS['Content-Security-Policy'], /connect-src 'none'/);
   assert.match(DRAFT_HEADERS['Content-Security-Policy'], /sandbox allow-scripts$/);
+});
+
+test('scripts de la page : une adresse data: avec leur ligne (Safari cache sinon les erreurs), même ordre d\'exécution', async () => {
+  const page = '<p>a</p>\n<script defer async id="s">\nconst é = "</p>";\nboum();\n</script>\n<script type="application/json">{"a":1}</script><script> </script>';
+  const { html } = await bundlePage({ folder: '', text: async () => page, bytes: async () => null }, 'p.html');
+  const tag = /<script (src="data:text\/javascript;charset=utf-8;abm-line=2;base64,([^"]+)"[^>]*)>\n\n\n<\/script>/.exec(html);
+  assert.equal(Buffer.from(tag[2], 'base64').toString(), '\nconst é = "</p>";\nboum();\n');
+  assert.match(tag[1], /id="s"/); assert.doesNotMatch(tag[1], /defer|async/);
+  assert.ok(html.endsWith('<script type="application/json">{"a":1}</script><script> </script>'));
 });
 
 test('boucles : le compteur est posé partout, et le code fait toujours la même chose', async () => {
@@ -144,7 +154,7 @@ test('rapport : borné, nettoyé, présenté comme une donnée', () => {
   assert.match(t, /never finished loading/); assert.match(t, /TEXT report/);
   assert.equal(errorsOf({ desktop: cleanReport(REPORT()), phone: null }), 1);
   assert.equal(cleanReport('x'), null);
-  const inline = cleanReport(REPORT({ errors: [{ text: 'x', file: 'abm-line-14', line: 5 }, { text: 'y', file: 'data:text/javascript;x-file=js%2Fa.js;base64,AAA', line: 3 }] }));
+  const inline = cleanReport(REPORT({ errors: [{ text: 'x', file: 'data:text/javascript;charset=utf-8;abm-line=14;base64,AAA', line: 5 }, { text: 'y', file: 'data:text/javascript;x-file=js%2Fa.js;base64,AAA', line: 3 }] }));
   assert.deepEqual(inline.errors.map((e) => [e.file, e.line]), [['', 18], ['js/a.js', 3]]);
 });
 
@@ -255,7 +265,7 @@ test('l\'IA finit sans regarder : la page est vérifiée, et l\'erreur lui revie
   try {
     await on(s, ai);
     let looks = 0;
-    const { text } = await ask(s, { path: 'site/notes.txt' }, { onPreview: (o) => send(s, o, REPORT(++looks === 1 ? { errors: [{ text: 'ReferenceError: foo is not defined', file: 'abm-line-4', line: 2 }] } : {})) });
+    const { text } = await ask(s, { path: 'site/notes.txt' }, { onPreview: (o) => send(s, o, REPORT(++looks === 1 ? { errors: [{ text: 'ReferenceError: foo is not defined', file: 'data:text/javascript;charset=utf-8;abm-line=4;base64,AAA', line: 2 }] } : {})) });
     assert.equal(looks, 2);
     assert.match(ai.calls[2].messages.at(-1).content, /Message from the app[\s\S]*foo is not defined \(site\/index\.html line 5\)/);
     assert.ok(text.startsWith('Corrigé.')); assert.match(text, /document\.title;/); assert.doesNotMatch(text, /foo\(\)/);

@@ -11,14 +11,17 @@ export function probe(steps) {
   const add = (list, item, max) => { const k = JSON.stringify(item); if (list.length < max && !list.some((x) => JSON.stringify(x) === k)) list.push(item); };
   const show = (v) => { try { return v instanceof Error ? `${v.name}: ${v.message}` : typeof v === 'object' && v ? JSON.stringify(v).slice(0, 200) : String(v); } catch { return Object.prototype.toString.call(v); } };
   // ligne d'une erreur attrapée dans une promesse : on la lit dans la pile
-  const where = (e) => { const m = /((?:data:|blob:|https?:|abm-line-)[^\s)]*?):(\d+):\d+/.exec(String(e?.stack || '')); return m ? { file: m[1].slice(0, 300), line: Number(m[2]) } : {}; };
+  const where = (e) => { const m = /((?:data:|blob:|https?:)[^\s)]*?):(\d+):\d+/.exec(String(e?.stack || '')); return m ? { file: m[1].slice(0, 300), line: Number(m[2]) } : {}; };
   W.addEventListener('error', (e) => {
     const t = e.target;
     if (t && t !== W && t.tagName) {
       const url = t.currentSrc || t.src || t.href?.baseVal || t.href || '';
       return add(failed, { tag: t.tagName.toLowerCase(), url: String(url).slice(0, 300) }, 12);
     }
-    add(errors, { text: cut(e.error ? show(e.error) : e.message, 300), file: String(e.filename || '').slice(0, 300), line: e.lineno || 0 }, 12);
+    // boucle arrêtée par abmTick : la ligne utile est celle de la boucle dans la page, pas celle de cette sonde
+    const loop = e.error && e.error === stopped && /(data:[^\s)]*?):(\d+):\d+/.exec(String(e.error.stack || ''));
+    const at = loop ? { file: loop[1].slice(0, 300), line: Number(loop[2]) } : e.error && e.error === stopped ? {} : { file: String(e.filename || '').slice(0, 300), line: e.lineno || 0 };
+    add(errors, { text: cut(e.error ? show(e.error) : e.message, 300), ...at }, 12);
   }, true);
   W.addEventListener('unhandledrejection', (e) => add(errors, { text: cut(`Unhandled promise: ${show(e.reason)}`, 300), ...where(e.reason) }, 12));
   D.addEventListener('securitypolicyviolation', (e) => add(blocked, { what: String(e.effectiveDirective || '').replace(/-src.*$/, ''), url: String(e.blockedURI || '').slice(0, 160) }, 8));
@@ -28,10 +31,10 @@ export function probe(steps) {
   }
   for (const f of ['alert', 'confirm', 'prompt']) W[f] = (m) => { add(logs, { kind: f, text: cut(m, 200) }, 8); return f === 'confirm' ? true : f === 'prompt' ? '' : undefined; };
   // appelé par chaque boucle (voir loop-guard.js) : une boucle de plus de 3 s sans rendre la main est arrêtée
-  let began = 0; let turns = 0; const now = Date.now;
+  let began = 0; let turns = 0; let stopped = null; const now = Date.now;
   Object.defineProperty(W, 'abmTick', { value: () => {
     if (began && ++turns % 256) return;
-    if (!began) { began = now(); later(() => { began = 0; }, 0); } else if (now() - began > 3000) { began = now(); throw new Error('Endless loop: stopped after 3 seconds'); }
+    if (!began) { began = now(); later(() => { began = 0; }, 0); } else if (now() - began > 3000) { began = now(); stopped = new Error('Endless loop: stopped after 3 seconds'); throw stopped; }
   } });
   // pas de connexion directe vers l'extérieur depuis un aperçu que personne n'a demandé
   for (const f of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) { try { delete W[f]; W[f] = undefined; } catch { /* absent */ } }

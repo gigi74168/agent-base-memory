@@ -45,6 +45,8 @@ const setup = async (page, request, dir, model = 'm') => {
   await page.locator('.ai-open-btn').click();
   return page.locator('.ai-panel');
 };
+// la même erreur, avec les mots de Chrome ou ceux de Safari
+const LOST = /(?:afficher is not defined|Can't find variable: afficher) \(\S.*page\.html line 18\)/;
 const PAGE = (call) => `<!doctype html>
 <html lang="fr">
 <head>
@@ -98,7 +100,7 @@ test('la page est créée avec une erreur, regardée, corrigée, regardée encor
 
   // ce que l'IA a reçu : l'erreur avec sa ligne, puis une page saine, avec le css voisin
   expect(seen).toHaveLength(5);
-  expect(seen[2]).toMatch(/afficher is not defined \(\S.*page\.html line 18\)/);
+  expect(seen[2]).toMatch(LOST);
   expect(seen[2]).toContain('TEXT report');
   expect(seen[2]).toContain('style.css');
   expect(seen[4]).toContain('No error found.');
@@ -155,7 +157,7 @@ test('modèle sans outils : l\'appli regarde la page, renvoie l\'erreur, et prop
   const told = calls.filter((c) => !c.tools);
   expect(told[0].messages[0].content).toContain('How to give edits');
   expect(told[0].messages[0].content).not.toContain('edit_file replaces');
-  expect(told.at(-1).messages.at(-1).content).toContain('afficher is not defined');
+  expect(told.at(-1).messages.at(-1).content).toMatch(LOST);
   // un seul bloc : la page entière, corrigée
   const apply = ai.locator(`[data-ai-apply="${file}"]`);
   await expect(apply).toHaveCount(1);
@@ -181,7 +183,7 @@ document.getElementById('r').textContent = out.join(', ') + ', origine ' + origi
     const tools = messages.filter((m) => m.role === 'tool');
     seen.push(tools.at(-1)?.content || '');
     return [{ tool: 'write_file', args: { path: 'a.html', content: evil } }, { tool: 'view_preview', args: { path: 'a.html' } },
-      { tool: 'write_file', args: { path: 'b.html', content: '<!doctype html><title>b</title><p>b</p><script>for (;;) {}</script>' } }, { tool: 'view_preview', args: { path: 'b.html' } }][tools.length] || 'Fini.';
+      { tool: 'write_file', args: { path: 'b.html', content: '<!doctype html><title>b</title><p>b</p>\n<script>\nfor (;;) {}</script>' } }, { tool: 'view_preview', args: { path: 'b.html' } }][tools.length] || 'Fini.';
   };
   const ai = await setup(page, request, dir);
   page.on('dialog', () => { throw new Error('une page isolée a ouvert une boîte'); });
@@ -194,7 +196,7 @@ document.getElementById('r').textContent = out.join(', ') + ', origine ' + origi
   expect(seen[2]).toContain('img https://voleur.example');
   // la boucle sans fin est arrêtée : elle ne gèle pas l'onglet, et l'IA le sait
   await expect(ai.locator('.ai-msg.assistant').last()).toContainText('Fini.', { timeout: 30_000 });
-  expect(seen[4]).toContain('Endless loop: stopped after 3 seconds');
+  expect(seen[4]).toMatch(/Endless loop: stopped after 3 seconds \(\S*b\.html line 3\)/);
   await expect(ai.locator('[data-ai-look-badge]')).toHaveText('1 erreur trouvée');
   await ai.locator('[data-ai-look] .icon-btn').last().click();
   await expect(ai.locator('[data-ai-look]')).toBeHidden();
