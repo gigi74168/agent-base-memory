@@ -17,9 +17,9 @@ const SVG = {
   lien: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></g>',
 };
 const STATES = () => [
-  { id: 'prive', label: T('Privé'), tone: '#e0912a', hint: T('Toi seul') },
-  { id: 'equipe', label: T('Équipe'), tone: '#3f80f2', hint: T('Des comptes de ce serveur') },
-  { id: 'lien', label: T('Lien public'), tone: '#2fa86a', hint: T('Toute personne qui a le lien et le code') },
+  { id: 'prive', label: T('Privé'), tone: 'var(--warn)', hint: T('Toi seul') },
+  { id: 'equipe', label: T('Équipe'), tone: 'var(--info)', hint: T('Des comptes de ce serveur') },
+  { id: 'lien', label: T('Lien public'), tone: 'var(--ok)', hint: T('Toute personne qui a le lien et le code') },
 ];
 const svgOf = (id) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

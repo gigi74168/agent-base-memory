@@ -31,6 +31,35 @@ scripts/    icônes, test de fumée de l'image Docker
 
 Les tests navigateur tournent **à chaque push et chaque pull request** (GitHub Actions, workflow *Tests*). L'image Docker est construite et testée à chaque fois aussi (workflow *Image Docker*).
 
+## Thèmes
+
+Cinq thèmes, tous dans `public/css/themes.css` : `studio-clair`, `studio-sombre`, `obsidian`, `oled`, `galet`. Un thème est un seul bloc de variables ; aucune autre feuille de style ne contient de couleur en dur ni de règle pour un thème précis. `test/v0185-themes.test.js` échoue si un thème oublie une variable, si une variable utilisée n'existe nulle part, si une couleur est écrite en dur ou si un texte passe sous 4,5:1. `e2e/v0185-themes.spec.js` parcourt les écrans dans les cinq thèmes et repère les surfaces et textes qui n'ont pas suivi (`SHOTS=dossier` garde les captures).
+
+Quand tu ajoutes un élément, prends ses couleurs ici :
+
+| Pour | Variables |
+|---|---|
+| Fonds | `--bg` (page), `--bg-2` (panneau), `--bg-3` (creux), `--surface` (carte, menu, fenêtre), `--hover` |
+| Texte | `--text`, `--text-2` (secondaire), `--text-3` (discret), `--link` |
+| Traits | `--border`, `--border-strong`, `--focus` |
+| Accent | `--accent`, `--accent-2` (survol), `--accent-soft` (fond léger), `--accent-text` (texte posé dessus) |
+| États | `--ok`, `--warn`, `--danger`, `--info`, et `--on-tone` pour le texte posé sur ces couleurs pleines |
+| IA | `--ai` |
+| Surface inversée (message, info-bulle) | `--ink`, `--on-ink` |
+| Boutons, champs, pastilles | `--btn-*`, `--field-*`, `--chip-*` ; prends plutôt les classes `.btn`, `.input`, `.chip` |
+| Élément choisi dans une liste | `--nav-on-bg`, `--nav-on-text`, `--nav-on-shadow` |
+| Chat | `--bubble-bg`, `--bubble-text` |
+| Formes | `--radius-s`, `--radius`, `--radius-l`, `--radius-ctl` (bouton, champ), `--shadow-s`, `--shadow`, `--shadow-l` |
+| Écriture | `--font`, `--font-title`, `--font-mono`, `--title-weight`, `--label-font` |
+| Code | `--code-bg` et `--syn-*` |
+| Graphiques | `--cat-1` à `--cat-6` |
+| Teinte calculée (initiales, sites) | `hsl(H var(--tint-bg))`, `hsl(H var(--tint-text))`, `hsl(H var(--tint-dot))` |
+| Papier d'un document (toujours blanc) | `--paper`, `--on-paper`, `--paper-line` |
+
+Pour une nuance, mélange : `color-mix(in srgb, var(--accent) 12%, transparent)`. Dans un canvas, lis la variable avec `getComputedStyle`.
+
+Ajouter un thème : son bloc complet dans `themes.css`, une ligne dans la liste de `public/js/theme-boot.js` (la seule liste, le serveur et les outils MCP la lisent aussi), son nom et sa description dans les traductions. Retirer ou renommer un thème : ajoute son ancien nom à la table `ANCIENS` du même fichier. Le thème des nouveaux appareils est la constante `DEFAUT`.
+
 ## Publier une version
 
 1. Mettre à jour `version` dans `package.json` et ajouter la section dans `CHANGELOG.md`.
@@ -46,5 +75,5 @@ Les images `latest` et `edge` suivent aussi `main` à chaque push (le workflow n
 ## Règles du projet
 
 - Les notes restent de simples fichiers `.md` lisibles par n'importe quel éditeur.
-- Pas de logo ni de fichier repris d'Obsidian, de GitHub ou d'un fournisseur d'IA : les thèmes reprennent seulement l'esprit des couleurs.
+- Pas de logo ni de fichier repris d'Obsidian ou d'un fournisseur d'IA : les thèmes reprennent seulement l'esprit des couleurs.
 - Tout ce qui touche au téléphone est testé dans les tests navigateur.

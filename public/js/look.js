@@ -1,5 +1,5 @@
 // v0.17.5 : personnalisation de l'apparence (Réglages › Apparence), gardée sur l'appareil.
-// Le thème donne les couleurs ; on peut ensuite changer la couleur d'accent, la taille du texte,
+// Le thème donne les couleurs et les formes ; on peut ensuite changer la couleur d'accent, la taille du texte,
 // la densité, l'arrondi des coins, la police, la vitesse des animations, les info-bulles et les
 // étincelles en tapant. theme-boot.js applique tout avant l'affichage (pas de flash).
 import { T } from './i18n.js';
@@ -61,7 +61,7 @@ export function appearanceSection({ themeGrid, thinkIconPicker, langPicker, setT
   const sub = (title, desc, ...body) => h('div', { class: 'ap-sub' }, h('h3', { text: title }), desc ? h('p', { class: 'muted', text: desc }) : null, ...body);
   const CATS = [
     { id: 'couleurs', icon: 'palette', title: T('Couleurs'), body: () => [
-      sub(T('Thème'), T('Les couleurs de toute l\'appli. « Auto » suit le clair ou le sombre de ton appareil.'), themeGrid({ setTheme })),
+      sub(T('Thème'), T('Couleurs, formes, titres et icône de réflexion : le thème habille toute l\'appli.'), themeGrid({ setTheme })),
       sub(T('Couleur d\'accent'), T('Boutons, liens et sélection. Par défaut, celle du thème.'), swatches),
       sub(T('Contraste'), null, seg('contrast', T('Contraste'), [{ value: 'normal', label: T('Normal') }, { value: 'fort', label: T('Renforcé') }])),
     ] },

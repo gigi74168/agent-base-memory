@@ -174,8 +174,8 @@ function buildPage(ctx) {
     meter.update({ model: aiModel, parts: [
       { label: T('Consignes et notes lues'), chars: 6000, color: 'var(--text-3)' },
       { label: T('Discussion'), chars: hist, color: 'var(--accent)', compactable: true },
-      { label: T('Fichiers et document joints'), chars: attach.reduce((a, f) => a + f.text.length, 0) + (editDoc?.text?.length || 0), color: 'var(--ai, #8b5cf6)' },
-      { label: T('Ton message'), chars: input.value.length, color: 'var(--ok, #16a34a)' },
+      { label: T('Fichiers et document joints'), chars: attach.reduce((a, f) => a + f.text.length, 0) + (editDoc?.text?.length || 0), color: 'var(--ai)' },
+      { label: T('Ton message'), chars: input.value.length, color: 'var(--ok)' },
     ] });
   }
   const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-input': '', accept: '.txt,.md,.csv,.tsv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.css,.sql,.sh,.log,.ini,.toml,text/*,image/*' });
@@ -201,7 +201,7 @@ function buildPage(ctx) {
     }
     drawPending();
   }
-  const MAKE_COLORS = { note: '#e5e5e5', document: '#f59e0b', sheet: '#2f80ff', slides: '#8b5cf6', board: '#ef4444', code: '#14c8a8' };
+  const MAKE_COLORS = { note: 'var(--file-md)', document: 'var(--file-word)', sheet: 'var(--file-excel)', slides: 'var(--file-ppt)', board: 'var(--file-board)', code: 'var(--file-code)' };
   panel = composerPanel({
     input, send, stop, pending, cls: 'chat-composer',
     tab: [notesBtn, webBtn],

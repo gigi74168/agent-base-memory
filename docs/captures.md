@@ -42,7 +42,7 @@ Dans l'appli, **Réglages → Agents IA → Captures d'écran** indique si elles
 | `device` | `ordinateur` (1280 px, par défaut), `tablette` ou `telephone`. |
 | `width` | Largeur exacte en pixels (320 à 2560), à la place de `device`. |
 | `full_page` | Toute la hauteur (par défaut) ou seulement le premier écran. |
-| `theme` | Thème à utiliser pour la capture (`obsidian`, `paul`, `basique`, `oled`, `github`, `galet`). |
+| `theme` | Thème à utiliser pour la capture (`studio-clair`, `studio-sombre`, `obsidian`, `oled`, `galet`). Sans lui : le thème par défaut. Un nom d'avant la v0.18.5 (`paul`, `basique`, `github`…) donne le thème le plus proche. |
 
 ```bash
 curl -H "Authorization: Bearer abm_..." \

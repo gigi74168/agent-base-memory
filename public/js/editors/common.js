@@ -206,7 +206,11 @@ export function contextMenu(el, getItems, { selector = null, label = null } = {}
     press = p;
   });
   el.addEventListener('pointermove', (e) => { if (press && !press.fired && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelPress(); });
-  el.addEventListener('pointerup', () => { if (press && !press.fired) cancelPress(); else if (press) setTimeout(cancelPress, 50); });
+  el.addEventListener('pointerup', () => {
+    if (press && !press.fired) cancelPress();
+    // seulement cet appui : un deuxième appui long juste après ne doit pas être coupé par le premier
+    else if (press) { const p = press; setTimeout(() => { if (press === p) cancelPress(); }, 50); }
+  });
   el.addEventListener('pointercancel', () => { if (press && !press.fired) cancelPress(); });
   if (!selector) el.classList.add('has-ctx');
   else if (el !== document.body) el.classList.add('has-ctx-items');

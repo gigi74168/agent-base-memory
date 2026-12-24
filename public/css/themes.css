@@ -1,4 +1,9 @@
-/* Thèmes : chaque thème ne change que des variables. Pour en créer un, copie un bloc et change les couleurs. */
+/* Les thèmes. Chaque thème définit LE MÊME jeu de variables, au complet, et rien d'autre :
+   aucun composant n'est stylé pour un thème en particulier, il lit seulement ces variables.
+   Le jeu est décrit dans docs/developpement.md ; test/v0185-themes.test.js échoue si un thème en
+   oublie une, ou si un contraste passe sous 4,5:1. La liste des thèmes est dans public/js/theme-boot.js.
+   Les blocs marchent sur n'importe quel élément : data-theme="galet" sur une carte la montre en Galet
+   (c'est ce que font les aperçus de Réglages › Apparence). */
 @font-face {
   font-family: 'SN Pro';
   font-style: normal;
@@ -16,505 +21,587 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
+   web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
+/* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
+   web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
+/* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
+   web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
+/* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
+   web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
 :root {
-  --font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-  --radius-s: 8px;
-  --radius: 12px;
-  --radius-l: 18px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
   --dur: .22s;
   --dur-l: .38s;
-  --shadow: 0 10px 30px rgba(0, 0, 0, .25), 0 2px 6px rgba(0, 0, 0, .18);
+  --paper: #ffffff;
+  --on-paper: #111111;
+  --paper-2: #4b5563;
+  --paper-line: #c4c7cc;
+  --stage: #000000;
+  --on-stage: rgba(255, 255, 255, .75);
+  --slide-light: #f8fafc;
+  --slide-dark: #111827;
+  --hit: rgba(255, 197, 61, .45);
+  --file-word: #2563eb;
+  --file-excel: #15803d;
+  --file-ppt: #c2410c;
+  --file-pdf: #dc2626;
+  --file-code: #0f766e;
+  --file-md: #52525b;
+  --file-board: #7c3aed;
+  --on-file: #ffffff;
 }
 
-/* Obsidian (par défaut) : noir et violet */
-:root, [data-theme="obsidian"] {
+/* Studio clair : gris neutres, boutons et barres en verre, ombres douces. */
+[data-theme="studio-clair"] {
+  color-scheme: light;
+  /* fond et surfaces */
+  --bg: #f4f4f5;
+  --bg-2: #fafafa;
+  --bg-3: #e9e9ec;
+  --surface: #ffffff;
+  --hover: rgba(24, 24, 27, .05);
+  --border: #e0e0e4;
+  --border-strong: #a1a1aa;
+  --ambient: none;
+  /* textes */
+  --text: #18181b;
+  --text-2: #4b4b54;
+  --text-3: #66666f;
+  --link: #1d55d0;
+  --selection: rgba(37, 99, 235, .18);
+  /* accent */
+  --accent: #18181b;
+  --accent-2: #3f3f46;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(24, 24, 27, .07);
+  --ring: rgba(37, 99, 235, .28);
+  --focus: #1d55d0;
+  /* états (texte posé dessus : --on-tone) */
+  --danger: #c81e1e;
+  --ok: #12743a;
+  --warn: #8f4a08;
+  --info: #1d55d0;
+  --on-tone: #ffffff;
+  /* IA */
+  --ai: #5b47e8;
+  --ai-2: #a81cb8;
+  /* encre : messages, info-bulles, bouton envoyer */
+  --ink: #18181b;
+  --on-ink: #fafafa;
+  /* boutons, champs, étiquettes */
+  --btn-bg: #ffffff;
+  --btn-bg-hover: #fafafa;
+  --btn-shadow: 0 1px 2px rgba(24, 24, 27, .07), inset 0 1px 0 rgba(255, 255, 255, .9);
+  --btn-primary-shadow: 0 1px 2px rgba(24, 24, 27, .2), inset 0 1px 0 rgba(255, 255, 255, .16);
+  --field-bg: #ffffff;
+  --field-shadow: 0 1px 2px rgba(24, 24, 27, .05);
+  --chip-bg: #ffffff;
+  --chip-text: #4b4b54;
+  --chip-line: #dcdce1;
+  /* élément choisi (fichier ouvert, rubrique, discussion) */
+  --nav-on-bg: #ffffff;
+  --nav-on-text: #18181b;
+  --nav-on-shadow: 0 1px 2px rgba(24, 24, 27, .07), 0 0 0 1px #dcdce1;
+  /* barres */
+  --rail-bg: #f4f4f5;
+  --bar-bg: rgba(255, 255, 255, .72);
+  --bar-filter: saturate(1.6) blur(14px);
+  --dock-bg: #fafafa;
+  /* bulle de chat, interrupteurs, voile, défilement */
+  --bubble-bg: var(--accent);
+  --bubble-text: var(--accent-text);
+  --switch-on: var(--accent);
+  --switch-off: #c4c4cc;
+  --knob: #ffffff;
+  --overlay: rgba(24, 24, 27, .38);
+  --scroll-thumb: rgba(24, 24, 27, .26);
+  /* profondeur */
+  --shadow-s: 0 1px 2px rgba(24, 24, 27, .07), 0 1px 1px rgba(24, 24, 27, .03);
+  --shadow: 0 12px 32px rgba(24, 24, 27, .12), 0 2px 6px rgba(24, 24, 27, .06);
+  --shadow-l: 0 24px 60px rgba(24, 24, 27, .18), 0 4px 12px rgba(24, 24, 27, .08);
+  /* formes */
+  --radius-s: 10px;
+  --radius: 14px;
+  --radius-l: 20px;
+  --radius-ctl: 10px;
+  --radius-nav: 10px;
+  /* lettres */
+  --font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-title: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --title-weight: 700;
+  --title-track: -.015em;
+  --label-font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --label-case: uppercase;
+  --label-track: .08em;
+  /* code */
+  --code-bg: #f1f1f3;
+  --syn-keyword: #7a2fd0;
+  --syn-string: #12703a;
+  --syn-number: #9a4508;
+  --syn-comment: #666670;
+  --syn-function: #1d55d0;
+  --syn-type: #0f6b78;
+  --syn-property: #3f4a5c;
+  --syn-tag: #b3261e;
+  --syn-punct: #52525b;
+  /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
+  --graph-link: rgba(24, 24, 27, .2);
+  --graph-missing: #a1a1aa;
+  --graph-tag: #b45309;
+  --cat-1: #6d5dfc;
+  --cat-2: #2f74e8;
+  --cat-3: #0e9384;
+  --cat-4: #d97706;
+  --cat-5: #d9468b;
+  --cat-6: #64748b;
+  --tint-dot: 70% 45%;
+  --tint-bg: 55% 90%;
+  --tint-text: 50% 28%;
+}
+
+/* Studio sombre : anthracite neutre, barres en verre fumé, liseré clair en haut des boutons. */
+:where(:root), [data-theme="studio-sombre"] {
   color-scheme: dark;
-  --bg: #121016;
-  --bg-2: #18151e;
-  --bg-3: #211d29;
-  --surface: #1c1923;
-  --hover: rgba(167, 139, 250, .09);
-  --border: #2c2736;
-  --text: #e8e4f0;
-  --text-2: #a9a1b8;
-  --text-3: #6f6880;
-  --accent: #a78bfa;
-  --accent-2: #8b5cf6;
-  --accent-text: #160f24;
-  --accent-soft: rgba(167, 139, 250, .16);
-  --link: #c4b5fd;
-  --danger: #f87171;
+  /* fond et surfaces */
+  --bg: #121212;
+  --bg-2: #171717;
+  --bg-3: #262626;
+  --surface: #1d1d1d;
+  --hover: rgba(255, 255, 255, .06);
+  --border: #2f2f2f;
+  --border-strong: #5c5c5c;
+  --ambient: none;
+  /* textes */
+  --text: #fafafa;
+  --text-2: #b4b4b4;
+  --text-3: #929292;
+  --link: #7cb3fb;
+  --selection: rgba(96, 165, 250, .28);
+  /* accent */
+  --accent: #fafafa;
+  --accent-2: #d4d4d4;
+  --accent-text: #121212;
+  --accent-soft: rgba(255, 255, 255, .09);
+  --ring: rgba(96, 165, 250, .34);
+  --focus: #7cb3fb;
+  /* états (texte posé dessus : --on-tone) */
+  --danger: #f98080;
   --ok: #4ade80;
   --warn: #fbbf24;
-  --code-bg: #1f1b27;
-  --graph-node: #8f86a3;
-  --graph-link: rgba(167, 139, 250, .22);
-  --graph-missing: #4b4558;
-  --selection: rgba(167, 139, 250, .3);
-}
-
-/* Paul (v0.14) : le design system « Style Paul ». Crème et terre cuite, capsules, pas d'ombres portées.
-   « paul » suit le clair/sombre de l'appareil ; « paul-clair » et « paul-sombre » le forcent. */
-[data-theme="paul"], [data-theme="paul-clair"] {
-  color-scheme: light;
+  --info: #6cb0fb;
+  --on-tone: #141414;
+  /* IA */
+  --ai: #a498ff;
+  --ai-2: #e98af8;
+  /* encre : messages, info-bulles, bouton envoyer */
+  --ink: #fafafa;
+  --on-ink: #121212;
+  /* boutons, champs, étiquettes */
+  --btn-bg: #222222;
+  --btn-bg-hover: #2b2b2b;
+  --btn-shadow: 0 1px 2px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .07);
+  --btn-primary-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+  --field-bg: #1a1a1a;
+  --field-shadow: inset 0 1px 2px rgba(0, 0, 0, .3);
+  --chip-bg: #202020;
+  --chip-text: #c4c4c4;
+  --chip-line: #363636;
+  /* élément choisi (fichier ouvert, rubrique, discussion) */
+  --nav-on-bg: #262626;
+  --nav-on-text: #fafafa;
+  --nav-on-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 0 0 1px #363636, inset 0 1px 0 rgba(255, 255, 255, .05);
+  /* barres */
+  --rail-bg: #121212;
+  --bar-bg: rgba(24, 24, 24, .72);
+  --bar-filter: saturate(1.6) blur(14px);
+  --dock-bg: #171717;
+  /* bulle de chat, interrupteurs, voile, défilement */
+  --bubble-bg: var(--accent);
+  --bubble-text: var(--accent-text);
+  --switch-on: #4ade80;
+  --switch-off: #4a4a4a;
+  --knob: #ffffff;
+  --overlay: rgba(0, 0, 0, .58);
+  --scroll-thumb: rgba(255, 255, 255, .24);
+  /* profondeur */
+  --shadow-s: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow: 0 14px 36px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .3);
+  --shadow-l: 0 26px 70px rgba(0, 0, 0, .6), 0 4px 14px rgba(0, 0, 0, .4);
+  /* formes */
   --radius-s: 10px;
   --radius: 14px;
-  --radius-l: 22px;
-  --bg: #f2ede3;
-  --bg-2: #ede7db;
-  --bg-3: #e6dfd1;
-  --surface: #fdfaf6;
-  --hover: rgba(26, 26, 26, .05);
-  --border: rgba(0, 0, 0, .1);
-  --text: #1a1a1a;
-  --text-2: #666666;
-  --text-3: #8f8a81;
-  --accent: #c0522a;
-  --accent-2: #a63f19;
-  --accent-text: #ffffff;
-  --accent-soft: rgba(192, 82, 42, .12);
-  --link: #a63f19;
-  --danger: #b3261e;
-  --ok: #3f5f45;
-  --warn: #9a6200;
-  --code-bg: #ede7db;
-  --graph-node: #8f8a81;
-  --graph-link: rgba(192, 82, 42, .22);
-  --graph-missing: #d6cfc2;
-  --selection: rgba(192, 82, 42, .2);
-  --shadow: none;
-  --shadow-s: none;
-  --ring: rgba(192, 82, 42, .28);
-  --ink: #1a1a1a;
-  --on-ink: #f2ede3;
-  --border-strong: #767676;
-  --press: inset 0 -3px 0 rgba(0, 0, 0, .06);
-  --press-strong: inset 0 -3px 0 rgba(0, 0, 0, .18);
-  --raise: 0 1px 2px rgba(0, 0, 0, .08);
-  --glass: rgba(242, 237, 227, .86);
-  --ai: #c0522a;
-  --ai-2: #e8734a;
-}
-[data-theme="paul-sombre"] {
-  color-scheme: dark;
-  --radius-s: 10px;
-  --radius: 14px;
-  --radius-l: 22px;
-  --bg: #17140f;
-  --bg-2: #201c15;
-  --bg-3: #2b261e;
-  --surface: #26211a;
-  --hover: rgba(255, 255, 255, .06);
-  --border: rgba(255, 255, 255, .1);
-  --text: #f2ede3;
-  --text-2: #a39d93;
-  --text-3: #7d786f;
-  --accent: #e8734a;
-  --accent-2: #f08a64;
-  --accent-text: #17140f;
-  --accent-soft: rgba(232, 115, 74, .16);
-  --link: #e8734a;
-  --danger: #f2877c;
-  --ok: #8fbf98;
-  --warn: #e3b45b;
-  --code-bg: #201c15;
-  --graph-node: #a39d93;
-  --graph-link: rgba(232, 115, 74, .25);
-  --graph-missing: #3d372d;
-  --selection: rgba(232, 115, 74, .28);
-  --shadow: none;
-  --shadow-s: none;
-  --ring: rgba(232, 115, 74, .32);
-  --ink: #f2ede3;
-  --on-ink: #17140f;
-  --border-strong: #7d786f;
-  --press: inset 0 -3px 0 rgba(0, 0, 0, .35);
-  --press-strong: inset 0 -3px 0 rgba(0, 0, 0, .25);
-  --raise: 0 1px 2px rgba(0, 0, 0, .4);
-  --glass: rgba(23, 20, 15, .86);
-  --ai: #e8734a;
-  --ai-2: #f2a27f;
-}
-@media (prefers-color-scheme: dark) {
-  [data-theme="paul"] {
-    color-scheme: dark;
-    --radius-s: 10px;
-    --radius: 14px;
-    --radius-l: 22px;
-    --bg: #17140f;
-    --bg-2: #201c15;
-    --bg-3: #2b261e;
-    --surface: #26211a;
-    --hover: rgba(255, 255, 255, .06);
-    --border: rgba(255, 255, 255, .1);
-    --text: #f2ede3;
-    --text-2: #a39d93;
-    --text-3: #7d786f;
-    --accent: #e8734a;
-    --accent-2: #f08a64;
-    --accent-text: #17140f;
-    --accent-soft: rgba(232, 115, 74, .16);
-    --link: #e8734a;
-    --danger: #f2877c;
-    --ok: #8fbf98;
-    --warn: #e3b45b;
-    --code-bg: #201c15;
-    --graph-node: #a39d93;
-    --graph-link: rgba(232, 115, 74, .25);
-    --graph-missing: #3d372d;
-    --selection: rgba(232, 115, 74, .28);
-    --shadow: none;
-    --shadow-s: none;
-    --ring: rgba(232, 115, 74, .32);
-    --ink: #f2ede3;
-    --on-ink: #17140f;
-    --border-strong: #7d786f;
-    --press: inset 0 -3px 0 rgba(0, 0, 0, .35);
-    --press-strong: inset 0 -3px 0 rgba(0, 0, 0, .25);
-    --raise: 0 1px 2px rgba(0, 0, 0, .4);
-    --glass: rgba(23, 20, 15, .86);
-    --ai: #e8734a;
-    --ai-2: #f2a27f;
-  }
+  --radius-l: 20px;
+  --radius-ctl: 10px;
+  --radius-nav: 10px;
+  /* lettres */
+  --font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-title: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --title-weight: 700;
+  --title-track: -.015em;
+  --label-font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --label-case: uppercase;
+  --label-track: .08em;
+  /* code */
+  --code-bg: #1a1a1a;
+  --syn-keyword: #c4a7ff;
+  --syn-string: #86dba0;
+  --syn-number: #f5b77a;
+  --syn-comment: #929292;
+  --syn-function: #7cb3fb;
+  --syn-type: #6fd3dc;
+  --syn-property: #c9d3e0;
+  --syn-tag: #ff9b9b;
+  --syn-punct: #a8a8a8;
+  /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
+  --graph-link: rgba(255, 255, 255, .2);
+  --graph-missing: #6a6a6a;
+  --graph-tag: #fbbf24;
+  --cat-1: #9385ff;
+  --cat-2: #5aa2f8;
+  --cat-3: #2dc7b4;
+  --cat-4: #f5a524;
+  --cat-5: #f472b0;
+  --cat-6: #94a3b8;
+  --tint-dot: 70% 66%;
+  --tint-bg: 28% 25%;
+  --tint-text: 65% 84%;
 }
 
-/* Basique : clair et neutre */
-[data-theme="basique"] {
-  color-scheme: light;
-  --bg: #ffffff;
-  --bg-2: #f6f6f7;
-  --bg-3: #ececee;
-  --surface: #ffffff;
-  --hover: rgba(0, 0, 0, .05);
-  --border: #e3e3e6;
-  --text: #1d1d1f;
-  --text-2: #5c5c63;
-  --text-3: #9a9aa2;
-  --accent: #3b6ef5;
-  --accent-2: #2556d8;
-  --accent-text: #ffffff;
-  --accent-soft: rgba(59, 110, 245, .12);
-  --link: #2556d8;
-  --danger: #dc2626;
-  --ok: #16a34a;
-  --warn: #b45309;
-  --code-bg: #f3f3f5;
-  --graph-node: #8a8a93;
-  --graph-link: rgba(59, 110, 245, .25);
-  --graph-missing: #cfcfd5;
-  --selection: rgba(59, 110, 245, .22);
-  --shadow: 0 10px 30px rgba(0, 0, 0, .10), 0 2px 6px rgba(0, 0, 0, .06);
-}
-
-/* OLED : noir pur, économise la batterie */
-[data-theme="oled"] {
+/* Obsidian : verre volcanique. Noir violacé, une lueur violette en haut de la page, arêtes nettes, étiquettes en chasse fixe. */
+[data-theme="obsidian"] {
   color-scheme: dark;
-  --bg: #000000;
-  --bg-2: #000000;
-  --bg-3: #0d0d0d;
-  --surface: #0a0a0a;
-  --hover: rgba(255, 255, 255, .06);
-  --border: #1c1c1c;
-  --text: #f2f2f2;
-  --text-2: #9b9b9b;
-  --text-3: #5e5e5e;
-  --accent: #e5e5e5;
-  --accent-2: #ffffff;
-  --accent-text: #000000;
-  --accent-soft: rgba(255, 255, 255, .1);
-  --link: #d0d0d0;
-  --code-bg: #0d0d0d;
-  --graph-node: #8a8a8a;
-  --graph-link: rgba(255, 255, 255, .16);
-  --graph-missing: #333333;
-  --selection: rgba(255, 255, 255, .22);
-}
-
-/* GitHub : palette sombre de GitHub et coloration du code */
-[data-theme="github"] {
-  color-scheme: dark;
+  /* fond et surfaces */
+  --bg: #0e0b14;
+  --bg-2: #130f1b;
+  --bg-3: #251e35;
+  --surface: #1a1426;
+  --hover: rgba(167, 139, 250, .11);
+  --border: #30273f;
+  --border-strong: #665690;
+  --ambient: radial-gradient(90% 420px at 50% -120px, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%);
+  /* textes */
+  --text: #eee9f8;
+  --text-2: #bbb0d2;
+  --text-3: #988eb0;
+  --link: #c9b8ff;
+  --selection: rgba(167, 139, 250, .34);
+  /* accent */
+  --accent: #a78bfa;
+  --accent-2: #bda7ff;
+  --accent-text: #150d26;
+  --accent-soft: rgba(167, 139, 250, .17);
+  --ring: rgba(167, 139, 250, .36);
+  --focus: #a78bfa;
+  /* états (texte posé dessus : --on-tone) */
+  --danger: #ff8b94;
+  --ok: #5fe0a6;
+  --warn: #f6c552;
+  --info: #85b8ff;
+  --on-tone: #150d26;
+  /* IA */
+  --ai: #cf9bff;
+  --ai-2: #ff8fd8;
+  /* encre : messages, info-bulles, bouton envoyer */
+  --ink: #e4dbfa;
+  --on-ink: #150d26;
+  /* boutons, champs, étiquettes */
+  --btn-bg: #221a32;
+  --btn-bg-hover: #2d2342;
+  --btn-shadow: inset 0 0 0 1px rgba(167, 139, 250, .08);
+  --btn-primary-shadow: 0 0 22px color-mix(in srgb, var(--accent) 36%, transparent), inset 0 1px 0 rgba(255, 255, 255, .28);
+  --field-bg: #110d19;
+  --field-shadow: inset 0 1px 3px rgba(0, 0, 0, .5);
+  --chip-bg: var(--accent-soft);
+  --chip-text: var(--link);
+  --chip-line: color-mix(in srgb, var(--accent) 26%, transparent);
+  /* élément choisi (fichier ouvert, rubrique, discussion) */
+  --nav-on-bg: color-mix(in srgb, var(--accent) 17%, var(--bg-2));
+  --nav-on-text: #f3eeff;
+  --nav-on-shadow: inset 2px 0 0 var(--accent);
+  /* barres */
+  --rail-bg: #0a0810;
+  --bar-bg: rgba(14, 11, 20, .74);
+  --bar-filter: saturate(1.5) blur(16px);
+  --dock-bg: #0a0810;
+  /* bulle de chat, interrupteurs, voile, défilement */
+  --bubble-bg: color-mix(in srgb, var(--accent) 34%, #0a0614);
+  --bubble-text: #f5f1ff;
+  --switch-on: var(--accent);
+  --switch-off: #453a5c;
+  --knob: #f8f5ff;
+  --overlay: rgba(6, 3, 12, .66);
+  --scroll-thumb: rgba(167, 139, 250, .36);
+  /* profondeur */
+  --shadow-s: 0 1px 3px rgba(0, 0, 0, .5);
+  --shadow: 0 16px 40px rgba(0, 0, 0, .6), 0 0 0 1px rgba(167, 139, 250, .12);
+  --shadow-l: 0 28px 80px rgba(0, 0, 0, .7), 0 0 60px rgba(109, 40, 217, .22), 0 0 0 1px rgba(167, 139, 250, .16);
+  /* formes */
   --radius-s: 6px;
   --radius: 8px;
   --radius-l: 12px;
-  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
-  --bg: #0d1117;
-  --bg-2: #010409;
-  --bg-3: #161b22;
-  --surface: #161b22;
-  --hover: rgba(177, 186, 196, .12);
-  --border: #30363d;
-  --text: #e6edf3;
-  --text-2: #8d96a0;
-  --text-3: #6e7681;
-  --accent: #2f81f7;
-  --accent-2: #1f6feb;
-  --accent-text: #ffffff;
-  --accent-soft: rgba(56, 139, 253, .15);
-  --link: #4493f8;
-  --danger: #f85149;
-  --ok: #3fb950;
-  --warn: #d29922;
-  --code-bg: #161b22;
-  --graph-node: #8d96a0;
-  --graph-link: rgba(47, 129, 247, .28);
-  --graph-missing: #30363d;
-  --selection: rgba(56, 139, 253, .3);
+  --radius-ctl: 6px;
+  --radius-nav: 4px;
+  /* lettres */
+  --font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-title: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --title-weight: 750;
+  --title-track: -.025em;
+  --label-font: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --label-case: none;
+  --label-track: .02em;
+  /* code */
+  --code-bg: #15101f;
+  --syn-keyword: #c792ff;
+  --syn-string: #9be8b9;
+  --syn-number: #ffb37a;
+  --syn-comment: #9186ab;
+  --syn-function: #8fb8ff;
+  --syn-type: #f5d27a;
+  --syn-property: #d6cdf0;
+  --syn-tag: #ff8fbf;
+  --syn-punct: #ab9fc6;
+  /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
+  --graph-link: rgba(167, 139, 250, .3);
+  --graph-missing: #6d6187;
+  --graph-tag: #f6c552;
+  --cat-1: #a78bfa;
+  --cat-2: #6aa8ff;
+  --cat-3: #40d0b4;
+  --cat-4: #f7a83e;
+  --cat-5: #ff7dc0;
+  --cat-6: #9a8fb8;
+  --tint-dot: 75% 70%;
+  --tint-bg: 32% 25%;
+  --tint-text: 75% 86%;
 }
 
-/* Galet : thème original, pierre chaude et vert de lichen, en clin d'œil au logo */
+/* OLED : noir pur partout, tout est dessiné au trait. Pas d'ombre, coins serrés, blanc franc. */
+[data-theme="oled"] {
+  color-scheme: dark;
+  /* fond et surfaces */
+  --bg: #000000;
+  --bg-2: #000000;
+  --bg-3: #1a1a1a;
+  --surface: #000000;
+  --hover: rgba(255, 255, 255, .11);
+  --border: #333333;
+  --border-strong: #7a7a7a;
+  --ambient: none;
+  /* textes */
+  --text: #ffffff;
+  --text-2: #c2c2c2;
+  --text-3: #969696;
+  --link: #a9d6ff;
+  --selection: rgba(255, 255, 255, .3);
+  /* accent */
+  --accent: #ffffff;
+  --accent-2: #cfcfcf;
+  --accent-text: #000000;
+  --accent-soft: rgba(255, 255, 255, .14);
+  --ring: rgba(255, 255, 255, .34);
+  --focus: #ffffff;
+  /* états (texte posé dessus : --on-tone) */
+  --danger: #ff7a7a;
+  --ok: #3ee67f;
+  --warn: #ffcc33;
+  --info: #6cc0ff;
+  --on-tone: #000000;
+  /* IA */
+  --ai: #b7a6ff;
+  --ai-2: #ff9df0;
+  /* encre : messages, info-bulles, bouton envoyer */
+  --ink: #ffffff;
+  --on-ink: #000000;
+  /* boutons, champs, étiquettes */
+  --btn-bg: #000000;
+  --btn-bg-hover: #1a1a1a;
+  --btn-shadow: none;
+  --btn-primary-shadow: none;
+  --field-bg: #000000;
+  --field-shadow: none;
+  --chip-bg: #000000;
+  --chip-text: #d6d6d6;
+  --chip-line: #4d4d4d;
+  /* élément choisi (fichier ouvert, rubrique, discussion) */
+  --nav-on-bg: #000000;
+  --nav-on-text: #ffffff;
+  --nav-on-shadow: inset 0 0 0 1px #ffffff;
+  /* barres */
+  --rail-bg: #000000;
+  --bar-bg: #000000;
+  --bar-filter: none;
+  --dock-bg: #000000;
+  /* bulle de chat, interrupteurs, voile, défilement */
+  --bubble-bg: #1f1f1f;
+  --bubble-text: #ffffff;
+  --switch-on: var(--accent);
+  --switch-off: #3d3d3d;
+  --knob: #8f8f8f;
+  --overlay: rgba(0, 0, 0, .76);
+  --scroll-thumb: rgba(255, 255, 255, .4);
+  /* profondeur */
+  --shadow-s: none;
+  --shadow: 0 0 0 1px #4d4d4d;
+  --shadow-l: 0 0 0 1px #6b6b6b;
+  /* formes */
+  --radius-s: 4px;
+  --radius: 6px;
+  --radius-l: 8px;
+  --radius-ctl: 4px;
+  --radius-nav: 4px;
+  /* lettres */
+  --font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-title: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --title-weight: 600;
+  --title-track: -.03em;
+  --label-font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --label-case: none;
+  --label-track: 0;
+  /* code */
+  --code-bg: #000000;
+  --syn-keyword: #ff8fb3;
+  --syn-string: #a8f0a0;
+  --syn-number: #ffd166;
+  --syn-comment: #8f8f8f;
+  --syn-function: #8fd0ff;
+  --syn-type: #c9b6ff;
+  --syn-property: #ffffff;
+  --syn-tag: #ffa07a;
+  --syn-punct: #b0b0b0;
+  /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
+  --graph-link: rgba(255, 255, 255, .28);
+  --graph-missing: #757575;
+  --graph-tag: #ffcc33;
+  --cat-1: #b39dff;
+  --cat-2: #4db2ff;
+  --cat-3: #1fe0c2;
+  --cat-4: #ffb020;
+  --cat-5: #ff6fb5;
+  --cat-6: #a3a3a3;
+  --tint-dot: 90% 68%;
+  --tint-bg: 35% 20%;
+  --tint-text: 85% 86%;
+}
+
+/* Galet : pierre chaude et vert lichen. Contrôles en capsules qu'on enfonce, titres à empattements, pas d'ombre portée sur les cartes. */
 [data-theme="galet"] {
   color-scheme: dark;
-  --radius-s: 10px;
-  --radius: 16px;
-  --radius-l: 24px;
-  --bg: #1b1d1b;
-  --bg-2: #212421;
-  --bg-3: #2b2f2b;
-  --surface: #252825;
-  --hover: rgba(163, 196, 152, .09);
-  --border: #343934;
-  --text: #ecebe4;
-  --text-2: #b0ada1;
-  --text-3: #77766d;
-  --accent: #a3c498;
-  --accent-2: #86ad79;
-  --accent-text: #172014;
-  --accent-soft: rgba(163, 196, 152, .16);
-  --link: #c2d9b8;
-  --code-bg: #262a26;
-  --graph-node: #a8a59a;
-  --graph-link: rgba(163, 196, 152, .25);
-  --graph-missing: #464a45;
-  --selection: rgba(163, 196, 152, .28);
+  /* fond et surfaces */
+  --bg: #1d1b18;
+  --bg-2: #24211d;
+  --bg-3: #38332c;
+  --surface: #2a2722;
+  --hover: rgba(237, 226, 204, .07);
+  --border: #3d3830;
+  --border-strong: #7a7264;
+  --ambient: none;
+  /* textes */
+  --text: #f1ebdf;
+  --text-2: #c8bfae;
+  --text-3: #a79e8d;
+  --link: #c0dcb1;
+  --selection: rgba(169, 199, 155, .3);
+  /* accent */
+  --accent: #a9c79b;
+  --accent-2: #bed6b2;
+  --accent-text: #192115;
+  --accent-soft: rgba(169, 199, 155, .16);
+  --ring: rgba(169, 199, 155, .34);
+  --focus: #a9c79b;
+  /* états (texte posé dessus : --on-tone) */
+  --danger: #f39c8f;
+  --ok: #93d49c;
+  --warn: #ebbd6c;
+  --info: #98c3da;
+  --on-tone: #1d1b18;
+  /* IA */
+  --ai: #edae8b;
+  --ai-2: #e6c48f;
+  /* encre : messages, info-bulles, bouton envoyer */
+  --ink: #f1ebdf;
+  --on-ink: #24211d;
+  /* boutons, champs, étiquettes */
+  --btn-bg: #322e28;
+  --btn-bg-hover: #3b362f;
+  --btn-shadow: inset 0 -3px 0 rgba(0, 0, 0, .24);
+  --btn-primary-shadow: inset 0 -3px 0 rgba(0, 0, 0, .2);
+  --field-bg: #211e1a;
+  --field-shadow: inset 0 2px 3px rgba(0, 0, 0, .28);
+  --chip-bg: var(--accent-soft);
+  --chip-text: var(--link);
+  --chip-line: transparent;
+  /* élément choisi (fichier ouvert, rubrique, discussion) */
+  --nav-on-bg: color-mix(in srgb, var(--accent) 17%, var(--bg-2));
+  --nav-on-text: #f4f1e6;
+  --nav-on-shadow: none;
+  /* barres */
+  --rail-bg: #191714;
+  --bar-bg: rgba(29, 27, 24, .86);
+  --bar-filter: saturate(1.3) blur(12px);
+  --dock-bg: #24211d;
+  /* bulle de chat, interrupteurs, voile, défilement */
+  --bubble-bg: color-mix(in srgb, var(--accent) 32%, #17150f);
+  --bubble-text: #f7f5ea;
+  --switch-on: var(--accent);
+  --switch-off: #544d42;
+  --knob: #fbf7ee;
+  --overlay: rgba(16, 13, 10, .6);
+  --scroll-thumb: rgba(237, 226, 204, .26);
+  /* profondeur */
+  --shadow-s: 0 1px 0 rgba(0, 0, 0, .22);
+  --shadow: 0 12px 34px rgba(12, 9, 6, .5);
+  --shadow-l: 0 24px 60px rgba(12, 9, 6, .6);
+  /* formes */
+  --radius-s: 12px;
+  --radius: 18px;
+  --radius-l: 26px;
+  --radius-ctl: 22px;
+  --radius-nav: 22px;
+  /* lettres */
+  --font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-title: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Noto Serif', 'Source Serif 4', Charter, Georgia, serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --title-weight: 600;
+  --title-track: -.01em;
+  --label-font: 'SN Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --label-case: none;
+  --label-track: .01em;
+  /* code */
+  --code-bg: #211e1a;
+  --syn-keyword: #e8a887;
+  --syn-string: #b5d3a3;
+  --syn-number: #e8c07a;
+  --syn-comment: #a0967f;
+  --syn-function: #a5cbdc;
+  --syn-type: #dcc98f;
+  --syn-property: #e2d8c4;
+  --syn-tag: #e6a0a0;
+  --syn-punct: #b8ae9b;
+  /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
+  --graph-link: rgba(201, 214, 183, .26);
+  --graph-missing: #7d7566;
+  --graph-tag: #ebbd6c;
+  --cat-1: #a9c79b;
+  --cat-2: #8dbbd4;
+  --cat-3: #6fbfa8;
+  --cat-4: #e3b05f;
+  --cat-5: #dd9285;
+  --cat-6: #aca28f;
+  --tint-dot: 42% 68%;
+  --tint-bg: 20% 27%;
+  --tint-text: 40% 84%;
 }
 
-/* Studio (v0.10, par défaut) : gris neutres, boutons en verre, clair ET sombre.
-   « studio » suit le réglage clair/sombre de l'appareil ; « studio-clair » et « studio-sombre » le forcent.
-   Thème original, dans l'esprit des kits d'interface pour tableaux de bord. */
-[data-theme="studio"], [data-theme="studio-clair"] {
-  color-scheme: light;
-  --radius-s: 10px;
-  --radius: 14px;
-  --radius-l: 20px;
-  --bg: #f4f4f5;
-  --bg-2: #fafafa;
-  --bg-3: #ececee;
-  --surface: #ffffff;
-  --hover: rgba(24, 24, 27, .05);
-  --border: #e4e4e7;
-  --text: #18181b;
-  --text-2: #52525b;
-  --text-3: #a1a1aa;
-  --accent: #18181b;
-  --accent-2: #000000;
-  --accent-text: #ffffff;
-  --accent-soft: rgba(24, 24, 27, .07);
-  --link: #2563eb;
-  --danger: #dc2626;
-  --ok: #16a34a;
-  --warn: #b45309;
-  --code-bg: #f4f4f5;
-  --graph-node: #71717a;
-  --graph-link: rgba(24, 24, 27, .18);
-  --graph-missing: #d4d4d8;
-  --selection: rgba(37, 99, 235, .18);
-  --shadow: 0 12px 32px rgba(24, 24, 27, .10), 0 2px 6px rgba(24, 24, 27, .06);
-  --shadow-s: 0 1px 2px rgba(24, 24, 27, .06), 0 1px 1px rgba(24, 24, 27, .03);
-  --ring: rgba(37, 99, 235, .28);
-  --glass: rgba(255, 255, 255, .72);
-  --glass-edge: rgba(255, 255, 255, .9);
-  --ai: #6d5dfc;
-  --ai-2: #c026d3;
-}
-[data-theme="studio-sombre"] {
-  color-scheme: dark;
-  --radius-s: 10px;
-  --radius: 14px;
-  --radius-l: 20px;
-  --bg: #121212;
-  --bg-2: #171717;
-  --bg-3: #222222;
-  --surface: #1a1a1a;
-  --hover: rgba(255, 255, 255, .06);
-  --border: #2a2a2a;
-  --text: #fafafa;
-  --text-2: #a3a3a3;
-  --text-3: #6b6b6b;
-  --accent: #fafafa;
-  --accent-2: #ffffff;
-  --accent-text: #121212;
-  --accent-soft: rgba(255, 255, 255, .08);
-  --link: #60a5fa;
-  --danger: #f87171;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --code-bg: #1c1c1c;
-  --graph-node: #8a8a8a;
-  --graph-link: rgba(255, 255, 255, .16);
-  --graph-missing: #3a3a3a;
-  --selection: rgba(96, 165, 250, .28);
-  --shadow: 0 14px 36px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
-  --shadow-s: 0 1px 2px rgba(0, 0, 0, .4);
-  --ring: rgba(96, 165, 250, .32);
-  --glass: rgba(26, 26, 26, .7);
-  --glass-edge: rgba(255, 255, 255, .06);
-  --ai: #8b7bff;
-  --ai-2: #e879f9;
-}
-@media (prefers-color-scheme: dark) {
-  [data-theme="studio"] {
-    color-scheme: dark;
-    --bg: #121212;
-    --bg-2: #171717;
-    --bg-3: #222222;
-    --surface: #1a1a1a;
-    --hover: rgba(255, 255, 255, .06);
-    --border: #2a2a2a;
-    --text: #fafafa;
-    --text-2: #a3a3a3;
-    --text-3: #6b6b6b;
-    --accent: #fafafa;
-    --accent-2: #ffffff;
-    --accent-text: #121212;
-    --accent-soft: rgba(255, 255, 255, .08);
-    --link: #60a5fa;
-    --danger: #f87171;
-    --ok: #4ade80;
-    --warn: #fbbf24;
-    --code-bg: #1c1c1c;
-    --graph-node: #8a8a8a;
-    --graph-link: rgba(255, 255, 255, .16);
-    --graph-missing: #3a3a3a;
-    --selection: rgba(96, 165, 250, .28);
-    --shadow: 0 14px 36px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3);
-    --shadow-s: 0 1px 2px rgba(0, 0, 0, .4);
-    --ring: rgba(96, 165, 250, .32);
-    --glass: rgba(26, 26, 26, .7);
-    --glass-edge: rgba(255, 255, 255, .06);
-    --ai: #8b7bff;
-    --ai-2: #e879f9;
-  }
-}
-
-/* Studio : composants (boutons en verre, champs avec anneau, cartes à bord fin). */
-:root[data-theme^="studio"] .btn { background: var(--surface); box-shadow: var(--shadow-s), inset 0 1px 0 var(--glass-edge); }
-:root[data-theme^="studio"] .btn:hover { background: var(--bg-2); border-color: color-mix(in srgb, var(--text) 18%, var(--border)); }
-:root[data-theme^="studio"] .btn.primary { background: var(--accent); color: var(--accent-text); box-shadow: var(--shadow-s), inset 0 1px 0 rgba(255, 255, 255, .14); }
-:root[data-theme^="studio"] .btn.primary:hover { background: var(--accent-2); box-shadow: 0 6px 16px color-mix(in srgb, var(--text) 18%, transparent); }
-:root[data-theme^="studio"] .btn.ghost { background: transparent; box-shadow: none; }
-:root[data-theme^="studio"] .btn.ghost:hover { background: var(--hover); }
-:root[data-theme^="studio"] .input:not(.chat-input) { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow-s); }
-:root[data-theme^="studio"] .input:not(.chat-input):focus { border-color: color-mix(in srgb, var(--link) 60%, var(--border)); box-shadow: 0 0 0 3px var(--ring); }
-:root[data-theme^="studio"] :focus-visible { outline-color: var(--link); }
-:root[data-theme^="studio"] .icon-btn.on { color: var(--text); background: var(--surface); box-shadow: var(--shadow-s), 0 0 0 1px var(--border); }
-:root[data-theme^="studio"] .chip { background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--border); }
-:root[data-theme^="studio"] .chip:hover { color: var(--text); background: var(--bg-2); }
-:root[data-theme^="studio"] .ribbon { background: var(--bg); }
-:root[data-theme^="studio"] .topbar { background: var(--glass); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); }
-:root[data-theme^="studio"] .tree-item.active,
-:root[data-theme^="studio"] .settings-link.on,
-:root[data-theme^="studio"] .chat-item.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-s), 0 0 0 1px var(--border); }
-:root[data-theme^="studio"] .settings-link .settings-ico { background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--border); }
-:root[data-theme^="studio"] .settings-link.on .settings-ico { background: var(--accent); color: var(--accent-text); box-shadow: none; }
-:root[data-theme^="studio"] .modal,
-:root[data-theme^="studio"] .auth-card { border-color: var(--border); box-shadow: var(--shadow), 0 0 0 1px var(--glass-edge) inset; }
-:root[data-theme^="studio"] .theme-card { border-width: 1px; box-shadow: var(--shadow-s); }
-:root[data-theme^="studio"] .theme-card.on { border-color: var(--text); box-shadow: 0 0 0 3px var(--ring); }
-:root[data-theme^="studio"] .md code { background: var(--bg-3); border-radius: 6px; }
-:root[data-theme^="studio"] .md pre { border: 1px solid var(--border); }
-
-/* Paul (v0.14) : composants du design system « Style Paul ».
-   Contrôles en capsules, blocs à rayons fixes (squircle quand le navigateur sait), aucune ombre portée,
-   ombre intérieure en bas pour l'effet « appuyable », une seule action en accent par écran. */
-:root[data-theme^="paul"] { --pd-ease: cubic-bezier(.32, .72, 0, 1); --pd-spring: cubic-bezier(.34, 1.56, .64, 1); }
-:root[data-theme^="paul"] body { -webkit-font-smoothing: antialiased; }
-:root[data-theme^="paul"] h1, :root[data-theme^="paul"] h2, :root[data-theme^="paul"] h3 { font-weight: 700; letter-spacing: -.02em; }
-:root[data-theme^="paul"] .btn { min-height: 44px; padding: 0 18px; border-radius: 999px; border-color: var(--border); background: var(--surface); box-shadow: var(--press); transition: transform .16s var(--pd-ease), background-color var(--dur) var(--ease), box-shadow .16s var(--pd-ease), border-color var(--dur) var(--ease); }
-:root[data-theme^="paul"] .btn:hover { border-color: var(--border-strong); }
-:root[data-theme^="paul"] .btn:active { transform: translateY(1px) scale(.98); box-shadow: none; }
-:root[data-theme^="paul"] .btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; box-shadow: var(--press-strong); }
-:root[data-theme^="paul"] .btn.primary:hover { background: var(--accent-2); box-shadow: var(--press-strong); }
-:root[data-theme^="paul"] .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
-:root[data-theme^="paul"] .btn.ghost:hover { background: var(--hover); }
-:root[data-theme^="paul"] .btn.small { min-height: 36px; }
-:root[data-theme^="paul"] .icon-btn { border-radius: 999px; }
-:root[data-theme^="paul"] .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
-:root[data-theme^="paul"] .icon-btn:active { transform: scale(.9); }
-:root[data-theme^="paul"] .input:not(.chat-input) { min-height: 44px; border-radius: 999px; background: var(--surface); padding: 0 18px; }
-:root[data-theme^="paul"] textarea.input:not(.chat-input) { border-radius: var(--radius); padding: 10px 16px; }
-:root[data-theme^="paul"] .input:not(.chat-input):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
-:root[data-theme^="paul"] :focus-visible { outline-color: var(--accent); }
-:root[data-theme^="paul"] .chip { background: var(--accent-soft); color: var(--link); box-shadow: none; }
-:root[data-theme^="paul"] .lang-chip { min-height: 44px; background: var(--surface); box-shadow: var(--press); }
-:root[data-theme^="paul"] .lang-chip:active { transform: translateY(1px); box-shadow: none; }
-:root[data-theme^="paul"] .badge { background: var(--accent-soft); color: var(--link); }
-:root[data-theme^="paul"] .seg { border-radius: 999px; padding: 3px; background: var(--bg-2); }
-:root[data-theme^="paul"] .seg-opt { height: 32px; padding: 0 14px; border-radius: 999px; transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
-:root[data-theme^="paul"] .seg-opt.on { background: var(--surface); color: var(--text); box-shadow: var(--raise); }
-:root[data-theme^="paul"] .card, :root[data-theme^="paul"] .tok-tile, :root[data-theme^="paul"] .modal, :root[data-theme^="paul"] .auth-card, :root[data-theme^="paul"] .theme-card { corner-shape: squircle; }
-:root[data-theme^="paul"] .card { border-radius: var(--radius-l); border-color: var(--border); box-shadow: none; animation: pd-rise .42s var(--pd-ease) both; }
-:root[data-theme^="paul"] .tok-tile { border-radius: var(--radius); background: var(--surface); }
-:root[data-theme^="paul"] .modal, :root[data-theme^="paul"] .auth-card { border-radius: 26px; box-shadow: none; border: 1px solid var(--border); }
-:root[data-theme^="paul"] .modal { animation: pop .34s var(--pd-spring) both; }
-:root[data-theme^="paul"] .toast { background: var(--ink); color: var(--on-ink); box-shadow: none; }
-:root[data-theme^="paul"] .theme-card { border-width: 1px; }
-:root[data-theme^="paul"] .theme-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
-:root[data-theme^="paul"] .topbar { background: var(--glass); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
-:root[data-theme^="paul"] .tree-item, :root[data-theme^="paul"] .settings-link, :root[data-theme^="paul"] .chat-item { border-radius: 999px; transition: background-color var(--dur) var(--ease), transform .16s var(--pd-ease); }
-:root[data-theme^="paul"] .tree-item:active, :root[data-theme^="paul"] .settings-link:active, :root[data-theme^="paul"] .chat-item:active { transform: scale(.98); }
-:root[data-theme^="paul"] .tree-item.active, :root[data-theme^="paul"] .settings-link.on, :root[data-theme^="paul"] .chat-item.on { background: var(--accent-soft); color: var(--text); box-shadow: none; }
-:root[data-theme^="paul"] .settings-link .settings-ico { border-radius: 10px; background: var(--bg-2); color: var(--text-2); }
-:root[data-theme^="paul"] .settings-link.on .settings-ico { background: var(--accent); color: var(--accent-text); }
-:root[data-theme^="paul"] .md code { background: var(--bg-2); border-radius: 6px; }
-:root[data-theme^="paul"] .md pre { border: 1px solid var(--border); border-radius: var(--radius); }
-
-/* Interrupteurs : les cases à cocher des réglages deviennent des interrupteurs 51×31 (bouton de 27). */
-:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input) {
-  appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 51px; height: 31px; margin: 0;
-  border-radius: 999px; background: color-mix(in srgb, var(--text) 18%, var(--bg-2)); cursor: pointer;
-  transition: background-color .25s var(--pd-ease); vertical-align: middle;
-}
-:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input)::after {
-  content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
-  background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, .18); transition: transform .3s var(--pd-spring);
-}
-:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input):checked { background: var(--ok); }
-:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input):checked::after { transform: translateX(20px); }
-:root[data-theme^="paul"] label > input[type="checkbox"]:not(.md input):disabled { opacity: .45; }
-
-/* Barre du bas (mobile) et barre du graphe. */
-:root[data-theme^="paul"] .bottom-nav { --dock-bg: var(--bg); }
-:root[data-theme^="paul"] .graph-dock { background: var(--surface); border-color: var(--border); box-shadow: none; }
-:root[data-theme^="paul"] .graph-dock .on { background: var(--accent); color: var(--accent-text); }
-
-/* L'assistant IA et le chat : bulle de l'utilisateur en encre, zone de saisie en capsule, bouton envoyer en accent. */
-:root[data-theme^="paul"] .chat-msg.user, :root[data-theme^="paul"] .ai-msg.user { background: var(--ink); color: var(--on-ink); box-shadow: none; border-radius: 22px 22px 6px 22px; animation: pd-bubble .36s var(--pd-spring) both; transform-origin: 100% 100%; }
-:root[data-theme^="paul"] .chat-msg.assistant, :root[data-theme^="paul"] .ai-msg.assistant { animation: pd-rise .4s var(--pd-ease) both; }
-:root[data-theme^="paul"] .composer, :root[data-theme^="paul"] .chat-compose { border-radius: 26px; background: var(--surface); box-shadow: var(--press); border-color: var(--border); }
-:root[data-theme^="paul"] .composer:focus-within, :root[data-theme^="paul"] .chat-compose:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
-:root[data-theme^="paul"] .composer .chat-send, :root[data-theme^="paul"] .chat-send, :root[data-theme^="paul"] .ai-send { background: var(--accent); color: var(--accent-text); box-shadow: var(--press-strong); border-radius: 999px; }
-:root[data-theme^="paul"] .composer .chat-send:active, :root[data-theme^="paul"] .chat-send:active, :root[data-theme^="paul"] .ai-send:active { transform: scale(.9); box-shadow: none; }
-:root[data-theme^="paul"] .composer .chat-stop { background: var(--ink); color: var(--on-ink); }
-:root[data-theme^="paul"] .composer-btn { height: 36px; min-width: 36px; }
-:root[data-theme^="paul"] .composer-btn:active { transform: scale(.94); }
-:root[data-theme^="paul"] .ai-input { border-radius: 22px; }
-:root[data-theme^="paul"] .ai-think, :root[data-theme^="paul"] .ai-web { --ai-c: var(--accent); }
-
-/* Animations du design system : montée douce, bulle qui « pousse », pression. */
-@keyframes pd-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes pd-bubble { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  :root[data-theme^="paul"] .card, :root[data-theme^="paul"] .chat-msg, :root[data-theme^="paul"] .ai-msg, :root[data-theme^="paul"] .modal { animation: none; }
-  :root[data-theme^="paul"] label > input[type="checkbox"]::after { transition: none; }
-}
-
-/* Studio : recherche web en arbre (v0.17). Pas de carte : un titre, une ligne verticale fine,
-   une branche par recherche (ampoule, mots-clés qui brillent pendant la recherche, nombre de
+/* Recherche web en arbre (v0.17, dans tous les thèmes depuis la 0.18.5). Pas de carte : un titre, une ligne
+   verticale fine, une branche par recherche (ampoule, mots-clés qui brillent pendant la recherche, nombre de
    résultats), ses sources (logos empilés qui s'écartent au survol, liste qui se déplie en douceur)
-   et « Travail en cours » avec les étoiles et le chrono tant que l'IA cherche. */
+   et « Travail en cours » avec l'icône de réflexion et le chrono tant que l'IA cherche. */
 .ai-web.ai-web-tree { --tree: color-mix(in srgb, var(--text) 16%, transparent); border: 0; background: none; border-radius: 0; overflow: visible; max-width: min(100%, 580px); font-size: 14px; color: var(--text-3); }
 .ai-web.ai-web-tree .ai-web-head { padding: 4px 0; height: 28px; gap: 8px; border-radius: 6px; color: var(--text-2); }
 .ai-web.ai-web-tree .ai-web-head:hover { background: none; color: var(--text); }
@@ -533,7 +620,7 @@
 .ai-web.ai-web-tree .ai-web-q { flex: 0 1 auto; color: var(--text-3); }
 .ai-web.ai-web-tree .ai-web-q.shimmer, .ai-web-work-label.shimmer { background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: aiShimmer 2s linear infinite; }
 .ai-web.ai-web-tree .ai-web-n { margin-left: auto; padding-left: 12px; font-size: 13px; color: var(--text-3); opacity: .85; }
-.ai-web.ai-web-tree .err .ai-web-n { color: var(--danger, #c0392b); }
+.ai-web.ai-web-tree .err .ai-web-n { color: var(--danger); }
 .ai-web-sub { position: relative; padding-left: 16px; }
 .ai-web-sub::before { content: ""; position: absolute; left: 7.5px; top: -4px; height: 18px; width: 1px; background: var(--tree); }
 .ai-web-src { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 0; border: 0; background: none; color: var(--text-3); font: inherit; cursor: pointer; border-radius: 6px; }
@@ -561,7 +648,7 @@
 .ai-web-work { display: flex; align-items: center; gap: 9px; height: 30px; margin-top: 2px; color: var(--text-3); }
 .ai-web-work .ai-loader { color: var(--text-3); }
 .ai-web-work-label { font-weight: 500; }
-.ai-web-time { font: 12px ui-monospace, "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; opacity: .8; }
+.ai-web-time { font: 12px var(--font-mono); font-variant-numeric: tabular-nums; opacity: .8; }
 @media (prefers-reduced-motion: reduce) {
   .ai-web.ai-web-tree .ai-web-node, .ai-web.ai-web-tree .ai-web-q.shimmer, .ai-web-work-label.shimmer { animation: none !important; }
   .ai-web.ai-web-tree .ai-web-q.shimmer, .ai-web-work-label.shimmer { color: var(--text-2); background: none; }

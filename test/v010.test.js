@@ -31,14 +31,12 @@ test('discussion : la réflexion (temps + étapes) est gardée, nettoyée et bor
   } finally { await s.close(); }
 });
 
-test('thème Studio : clair, sombre et auto définis, par défaut pour tout le monde', async () => {
+test('thème Studio : clair et sombre définis, sombre par défaut (v0.18.5 : plus de version qui suit l\'appareil)', async () => {
   const css = await fs.readFile(new URL('../public/css/themes.css', import.meta.url), 'utf8');
-  for (const id of ['studio', 'studio-clair', 'studio-sombre']) assert.match(css, new RegExp(`\\[data-theme="${id}"\\]`));
-  assert.match(css, /@media \(prefers-color-scheme: dark\)\s*\{\s*\[data-theme="studio"\]/);
-  const boot = await fs.readFile(new URL('../public/js/theme-boot.js', import.meta.url), 'utf8');
-  assert.match(boot, /abm-theme-v10/);
-  const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /data-theme="studio"/);
+  for (const id of ['studio-clair', 'studio-sombre']) assert.match(css, new RegExp(`\\[data-theme="${id}"\\]`));
+  assert.doesNotMatch(css, /\[data-theme="studio"\]|prefers-color-scheme/);
+  const { DEFAULT_THEME } = await import('../src/themes.js');
+  assert.equal(DEFAULT_THEME, 'studio-sombre');
 });
 
 // ---------- éditeur IA ----------
