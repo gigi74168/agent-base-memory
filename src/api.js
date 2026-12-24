@@ -326,7 +326,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const eff = EFFORT[effort];
       // v0.17.8 : l'assistant de code a lui aussi accès au web (doc, messages d'erreur…), sauf si on le coupe
       const codeWeb = mode === 'code' && b.context?.web !== false && Boolean(codeAI.status().webReady);
-      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb, preview: b.context?.preview === true });
+      // le vrai contexte du modèle, s'il le donne : un gros fichier est alors montré en partie
+      const ctx = mode === 'code' ? await codeAI.contextInfo(model).then((i) => i.max, () => null) : null;
+      const conv = await buildConversation(req.store, { tokens: ctx, messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb, preview: b.context?.preview === true });
       const about = mode === 'notes' && auth?.profilePrompt ? auth.profilePrompt(req.principal?.user) : '';
       const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', mode === 'notes' ? INTERACTIVE_HINT : '', about].filter(Boolean).join('\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
@@ -348,7 +350,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           if (found && i > 0) conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + found };
         }
         // assistant de code : copie de travail en mémoire et ses outils (code-tools.js)
-        const code = mode === 'code' ? new CodeAgent({ store: req.store, context: b.context || {}, conv, codeAI, model, previews, user: req.principal.user, session: req.cookieSession, send, signal: ctrl.signal }) : null;
+        const code = mode === 'code' ? new CodeAgent({ store: req.store, context: b.context || {}, conv, codeAI, model, previews, user: req.principal.user, session: req.cookieSession, send, signal: ctrl.signal, ctx }) : null;
         // L'IA peut demander à lire des fichiers (« @read chemin ») ; ses demandes web passent par web.
         const msgs = [...conv.messages];
         let out;
@@ -438,12 +440,12 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             continue;
           }
           reads++;
-          const rep = await readReply(req.store, want, { lines: mode === 'code' });
+          const rep = code ? await code.readLines(want) : await readReply(req.store, want);
           readPaths.push(...rep.read);
           send({ type: 'read', paths: want, read: rep.read });
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
-        if (code) text = code.finish(text);
+        if (code) text = await code.finish(text);
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
         // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
         const usage = { ...serverUsage(out.usage), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };

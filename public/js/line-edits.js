@@ -18,10 +18,33 @@ export function codeBlocks(markdown) {
     // v0.18.5 : empreinte des lignes visées (posée par l'appli, jamais par l'IA)
     const sum = info.match(/(?:^|\s)sum=([a-z0-9]+)/)?.[1] || null;
     const range = lines ? { from: Number(lines[1]), to: Math.max(Number(lines[1]), Number(lines[2] || lines[1])) } : after ? { after: Number(after[1]) } : null;
-    const path = file ? (file[1] || file[2] || file[3]).replace(/^\.?\/+/, '') : null;
-    out.push({ lang: info.split(/\s+/)[0] || '', info, path, code: range && !sum ? stripNumbers(m[3]) : m[3], range, ...(sum ? { sum } : {}), at: m.index, end: m.index + m[0].length });
+    // v0.18.5 : blocs « SEARCH / REPLACE » (modèle sans outils) : le serveur les change en lignes à appliquer.
+    // Le chemin peut aussi être écrit juste au-dessus, comme beaucoup de modèles l'ont appris.
+    const edits = range ? null : searchReplace(m[3]);
+    const above = edits && !file ? edits.path || /(?:^|\n)[ \t*`#]*([^\s*`][^\n*`]*\.\w{1,8})[*`: \t]*\n+$/.exec(markdown.slice(Math.max(0, m.index - 300), m.index))?.[1] : null;
+    const path = file ? (file[1] || file[2] || file[3]).replace(/^\.?\/+/, '') : above ? above.trim().replace(/^\.?\/+/, '') : null;
+    // refused= : modification écartée par le serveur (passage introuvable, code laissé de côté)
+    const refused = info.match(/(?:^|\s)refused=(\w+)/)?.[1] || null;
+    out.push({ lang: info.split(/\s+/)[0] || '', info, path, code: range && !sum ? stripNumbers(m[3]) : m[3], range, ...(sum ? { sum } : {}), ...(edits ? { edits: edits.list } : {}), ...(refused ? { refused } : {}), at: m.index, end: m.index + m[0].length });
   }
   return out;
+}
+
+// « <<<<<<< SEARCH … ======= … >>>>>>> REPLACE », une ou plusieurs fois → { path, list: [{ old, neu }] }, ou null.
+export function searchReplace(code) {
+  const lines = String(code ?? '').split('\n');
+  const list = [];
+  let path = null; let old = null; let neu = null;
+  for (const l of lines) {
+    if (old == null) {
+      if (/^\s*[<-]{5,9} ?SEARCH>?\s*$/.test(l)) old = [];
+      else if (l.trim() && !list.length) { if (path) return null; path = l.trim(); }
+      else if (l.trim()) return null;
+    } else if (neu == null) {
+      if (/^={5,9}\s*$/.test(l)) neu = []; else old.push(l);
+    } else if (/^\s*[>+]{5,9} ?REPLACE>?\s*$/.test(l)) { list.push({ old: old.join('\n'), neu: neu.join('\n') }); old = null; neu = null; } else neu.push(l);
+  }
+  return list.length && old == null && (!path || /^[^<>|]{1,200}\.\w{1,8}$/.test(path)) ? { path, list } : null;
 }
 
 // L'IA recopie parfois les numéros de ligne qu'on lui montre (« 12 | code ») : on les enlève.

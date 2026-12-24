@@ -2032,4 +2032,8 @@ export default {
   "captures et rapport": "screenshots and report",
   "rapport écrit": "written report",
   "Tout appliquer ({n} modifications)": "Apply all ({n} changes)",
+  "Pas appliqué : le code est incomplet.": "Not applied: the code is incomplete.",
+  "Pas appliqué : passage introuvable dans le fichier.": "Not applied: passage not found in the file.",
+  "Code incomplet dans {name}, il recommence": "Incomplete code in {name}, trying again",
+  "Essaie {name} : {steps}": "Tries {name}: {steps}",
 };

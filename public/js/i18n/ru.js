@@ -2032,4 +2032,8 @@ export default {
   "captures et rapport": "снимки и отчёт",
   "rapport écrit": "письменный отчёт",
   "Tout appliquer ({n} modifications)": "Применить всё (изменений: {n})",
+  "Pas appliqué : le code est incomplet.": "Не применено: код неполный.",
+  "Pas appliqué : passage introuvable dans le fichier.": "Не применено: фрагмент не найден в файле.",
+  "Code incomplet dans {name}, il recommence": "Неполный код в {name}, пробует снова",
+  "Essaie {name} : {steps}": "Проверяет {name}: {steps}",
 };

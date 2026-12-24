@@ -7,13 +7,15 @@
 import fs from 'node:fs/promises';
 import { cleanRelPath, dirName, fileKind, TEXT_KINDS } from './paths.js';
 import { codeBlocks, applyLineEdits, stripNumbers } from '../public/js/line-edits.js';
-import { replaceText, proposalBlocks, checkText, problemsText, splitLines, extOf } from './code-edit.js';
-import { bundlePage, siblingPath, reportText, errorsOf, issuesOf, PREVIEWABLE, DEVICES } from './draft-preview.js';
+import { replaceText, leftOut, proposalBlocks, checkText, problemsText, splitLines, extOf } from './code-edit.js';
+import { roomFor, compact } from './code-history.js';
+import { bundlePage, siblingPath, reportText, errorsOf, issuesOf, parseActions, PREVIEWABLE, DEVICES } from './draft-preview.js';
 
 const ROUNDS = 24; // allers-retours d'outils en plus pour une réponse
 const MAX_LOOKS = 6; // aperçus regardés par réponse
 const MAX_TEXT = 400_000; // caractères d'un fichier de la copie de travail
 const MAX_SHOW = 20_000; // caractères renvoyés par lecture
+const MAX_FAILS = 8; // modifications ratées d'affilée : on arrête et on le dit
 const MAX_FILES = 30; // fichiers modifiés par réponse
 const VISION_TTL = 60 * 60_000; // un refus d'images est oublié au bout d'une heure
 
@@ -25,28 +27,43 @@ const SEARCH = tool('search_files', 'Find a piece of text in the files of the wo
 const EDIT = tool('edit_file', 'Replace an exact passage of a file. old_text must be copied from the file, without the line numbers, and appear only once: add a line or two around it if needed. An empty new_text deletes the passage.', { path: S('Path of the file.'), old_text: S('The exact lines to replace.'), new_text: S('The new lines.'), replace_all: { type: 'boolean', description: 'true to replace every occurrence.' } }, ['path', 'old_text', 'new_text']);
 const WRITE = tool('write_file', 'Create a file, or rewrite one completely: content is the COMPLETE text. For a long file, write a first part, then call again with append=true for the rest.', { path: S('Path of the file, inside the working folder.'), content: S('The whole text of the file.'), append: { type: 'boolean', description: 'true to add content at the end of the file.' } }, ['path', 'content']);
 const CHECK = tool('check_file', 'Check the syntax of a file (HTML with its scripts, JavaScript, JSON, CSS, YAML, SVG) without running it.', { path: S('Path of the file.') }, ['path']);
-const VIEW = tool('view_preview', 'Open a page (.html, .svg or .md) as it is now, your edits included, in the user\'s browser at computer and phone size. You get its JavaScript errors, files that failed, visible text, main elements with their position, layout and contrast problems, and real screenshots when possible.', { path: S('Path of the page (the open file by default).') });
+const VIEW = tool('view_preview', 'Open a page (.html, .svg or .md) as it is now, your edits included, in the user\'s browser at computer and phone size. You get its JavaScript errors, files that failed, visible text, main elements with their position, layout and contrast problems, and real screenshots when possible. With actions, the page is also tried like a user would, and you get what changed after each one.', {
+  path: S('Path of the page (the open file by default).'),
+  actions: { type: 'array', items: { type: 'string' }, description: 'Optional, 8 at most, done in order: "click <text of the button, or CSS selector>", "type <label or CSS selector> = <text>", "select <label or CSS selector> = <option>", "press <key>". Example: ["type #name = Ana", "click Add"].' },
+});
 const NAMES = new Set([LIST, READ, SEARCH, EDIT, WRITE, CHECK, VIEW].map((t) => t.function.name));
+
+const STUCK = 'You are repeating the same thing without progress: the tools are now off. Give your final answer: what you changed, and plainly what you could not do, so that the user can help.';
+
+const HOW = { spaces: ' (matched despite different spaces; the file\'s indentation was kept)', signs: ' (matched despite different quotes or dashes; the file\'s signs were kept)', escapes: ' (your text had extra escape characters: they were removed)', near: ' (matched although one line of context was different).' };
 
 const noVision = new WeakMap(); // codeAI → Map(clé du modèle → jusqu'à quand)
 const isText = (p) => /\.md$/i.test(p) || TEXT_KINDS.has(fileKind(p));
+const lf = (s) => String(s ?? '').replace(/\r\n/g, '\n');
+// noms d'arguments que les modèles ont appris avec d'autres outils (Claude Code, Cline, Copilot…)
+const pick = (o, ...keys) => { for (const k of keys) if (o?.[k] != null) return o[k]; return undefined; };
+const pathArg = (a) => pick(a, 'path', 'file_path', 'filePath', 'filepath', 'target_file');
 const numbered = (lines, start) => lines.map((l, i) => `${String(start + i).padStart(3)} | ${l}`).join('\n');
 
 export class CodeAgent {
-  constructor({ store, context = {}, conv, codeAI, model = '', previews = null, user = '', session = '', send = () => {}, signal = null }) {
+  constructor({ store, context = {}, conv, codeAI, model = '', previews = null, user = '', session = '', send = () => {}, signal = null, ctx = null }) {
     Object.assign(this, { store, codeAI, model, previews, user, session, send, signal, prompts: conv.prompts });
     this.folder = conv.folder || '';
     this.open = conv.shown?.[0] || null;
     this.extra = new Set((conv.shown || []).filter((p) => { try { return cleanRelPath(p) === p; } catch { return false; } })); // fichiers montrés ou ajoutés exprès
     this.canEdit = context.mode !== 'plan' && context.mode !== 'ask';
+    this.blocksOk = context.mode !== 'ask'; // en mode Plan, il écrit ses blocs une fois le plan accepté
+    this.room = roomFor(ctx);
     this.selection = conv.target === 'selection';
     this.canPreview = Boolean(previews && context.preview === true);
     this.files = new Map(); // chemin → { before: texte d'origine ou null, text }
-    if (this.open) this.files.set(this.open, { before: String(context.content ?? ''), text: String(context.content ?? '') });
+    if (this.open) this.files.set(this.open, { before: String(context.content ?? ''), text: lf(context.content) });
     this.native = true;
     this.rounds = ROUNDS;
     this.looks = 0; this.rev = 0; this.seenRev = 0; this.nudges = 0;
     this.same = new Map(); // appels identiques répétés
+    this.fails = new Map(); // chemin → modifications ratées d'affilée
+    this.failRow = 0; this.stuck = false; this.rejected = [];
     this.pendingImages = null;
   }
 
@@ -77,7 +94,7 @@ export class CodeAgent {
     if (!this.inside(p) || !isText(p)) return null;
     let text = null;
     try { text = (/\.md$/i.test(p) ? await this.store.get(p) : await this.store.readText(p)).content; } catch { return null; }
-    const f = { before: String(text ?? ''), text: String(text ?? '').replace(/\r\n/g, '\n') };
+    const f = { before: String(text ?? ''), text: lf(text) };
     this.files.set(p, f);
     return f;
   }
@@ -89,12 +106,13 @@ export class CodeAgent {
     try { const f = await this.store.readFile(p); return f.size > 2_000_000 ? Buffer.alloc(2_000_001) : await fs.readFile(f.abs); } catch { return null; }
   }
 
-  changed() { return [...this.files].filter(([, f]) => f.text !== (f.before == null ? null : f.before.replace(/\r\n/g, '\n'))); }
+  changed() { return [...this.files].filter(([, f]) => f.text !== (f.before == null ? null : lf(f.before))); }
 
   set(p, text) {
     if (!this.files.has(p) && this.changed().length >= MAX_FILES) throw new Error('Too many files changed in one answer.');
     if (text.length > MAX_TEXT) throw new Error('This file would be too large.');
     const f = this.files.get(p) || { before: null };
+    if (f.text != null) (f.past ||= []).push(f.text);
     f.text = text;
     this.files.set(p, f);
     this.rev++;
@@ -104,6 +122,7 @@ export class CodeAgent {
   has(name) { return NAMES.has(name); }
 
   tools() {
+    if (this.stuck) return [];
     return [READ, SEARCH, LIST, ...(this.canEdit ? [EDIT, WRITE] : []), CHECK, ...(this.canLook() ? [VIEW] : [])];
   }
 
@@ -115,7 +134,9 @@ export class CodeAgent {
     const key = JSON.stringify([call.name, args, this.rev]);
     const n = (this.same.get(key) || 0) + 1;
     this.same.set(key, n);
-    if (n > 2 && !call.broken) return 'You already made this exact call and nothing changed since: its result is above. Do something else, or finish your answer.';
+    // il tourne en rond : plus d'outils, il doit conclure
+    if (n > 4) this.stop();
+    if (n > 2 && !call.broken) return this.stuck ? STUCK : 'You already made this exact call and nothing changed since: its result is above. Do something else, or finish your answer.';
     try {
       await this.index();
       switch (call.name) {
@@ -123,7 +144,7 @@ export class CodeAgent {
         case 'read_file': return await this.read(args);
         case 'search_files': return await this.search(args);
         case 'check_file': return await this.check(args);
-        case 'view_preview': return await this.look(args.path);
+        case 'view_preview': return await this.look(pathArg(args), { actions: args.actions });
         case 'edit_file': case 'write_file':
           if (!this.canEdit) return 'Editing is off in this mode: explain the change instead.';
           return call.name === 'edit_file' ? await this.edit(args, call.broken) : await this.write(args, call.broken);
@@ -135,17 +156,19 @@ export class CodeAgent {
     }
   }
 
+  stop() { this.stuck = true; }
+
   step(name, more = {}) { this.send({ type: 'tool', name, ...more }); }
 
   list() {
     this.step('list_files');
     const out = [...new Set([...this.known.keys(), ...this.files.keys()])].filter((p) => this.inside(p)).sort();
-    const mark = (p) => { const f = this.files.get(p); return !f ? '' : f.before == null ? ' (new, not saved yet)' : f.text !== f.before.replace(/\r\n/g, '\n') ? ' (edited by you, not saved yet)' : ''; };
+    const mark = (p) => { const f = this.files.get(p); return !f ? '' : f.before == null ? ' (new, not saved yet)' : f.text !== lf(f.before) ? ' (edited by you, not saved yet)' : ''; };
     return `${out.length} file(s) in "${this.folder || '/'}":\n${out.slice(0, 300).map((p) => `- ${p}${isText(p) ? '' : ' (not text)'}${mark(p)}`).join('\n')}${out.length > 300 ? '\n…' : ''}`;
   }
 
   async read(args) {
-    const want = [...(Array.isArray(args.paths) ? args.paths : []), ...(Array.isArray(args.path) ? args.path : [args.path])].filter((x) => typeof x === 'string' && x.trim()).slice(0, 6);
+    const want = [...(Array.isArray(args.paths) ? args.paths : []), ...(Array.isArray(args.path) ? args.path : [pathArg(args)])].filter((x) => typeof x === 'string' && x.trim()).slice(0, 6);
     if (!want.length) return 'Give the path of the file to read.';
     const parts = []; const read = [];
     for (const w of want) {
@@ -157,7 +180,7 @@ export class CodeAgent {
       const from = Math.min(Math.max(1, Math.round(Number(args.start_line)) || 1), lines.length);
       let to = Math.min(Math.max(from, Math.round(Number(args.end_line)) || lines.length), lines.length);
       let size = 0;
-      for (let i = from; i <= to; i++) { size += lines[i - 1].length + 7; if (size > MAX_SHOW / want.length) { to = Math.max(from, i - 1); break; } }
+      for (let i = from; i <= to; i++) { size += lines[i - 1].length + 7; if (size > Math.min(MAX_SHOW, this.room / 3) / want.length) { to = Math.max(from, i - 1); break; } }
       parts.push(`### ${p} (lines ${from}-${to} of ${lines.length})\n${numbered(lines.slice(from - 1, to).map((l) => l.slice(0, 2000)), from)}${to < lines.length ? `\n(… more: call read_file with start_line=${to + 1})` : ''}`);
     }
     this.send({ type: 'read', paths: want, read, tool: true });
@@ -191,24 +214,46 @@ export class CodeAgent {
 
   async edit(args, broken) {
     if (broken) return 'Your call was cut by the length limit before its end, so nothing was changed. Use smaller edits: only the lines that change.';
-    const p = this.resolve(args.path ?? this.open);
+    const p = this.resolve(pathArg(args) ?? this.open);
     const f = await this.load(p);
     if (!f) return this.known.has(p) ? `${p} is not a text file you can edit.` : `${p} does not exist.${this.alike(p)} To create it, use write_file.`;
-    const old = args.old_text ?? args.old_string ?? args.old;
-    const neu = args.new_text ?? args.new_string ?? args.new;
-    if (typeof neu !== 'string') return 'new_text is missing (use an empty string to delete the passage).';
-    const r = replaceText(f.text, old, neu, { all: args.replace_all === true });
-    if (r.error) { this.step('edit_file', { path: p, ok: false }); return `Nothing was changed. ${r.error}`; }
+    // une liste « edits » n'est pas proposée (les petits modèles s'y perdent), mais ceux qui l'ont apprise l'envoient
+    const list = Array.isArray(args.edits) && args.edits.length ? args.edits.slice(0, 40) : [args];
     const had = (await checkText(p, f.text, this.refs(p))).problems.length;
-    this.set(p, r.text);
+    const said = []; let text = f.text; let done = 0; let bad = 0;
+    for (const [i, e] of list.entries()) {
+      const old = pick(e, 'old_text', 'old_string', 'oldString', 'old_str', 'search', 'old');
+      const neu = pick(e, 'new_text', 'new_string', 'newString', 'new_str', 'replace', 'new');
+      const r = typeof old !== 'string' ? { error: 'old_text is missing: copy the exact lines to replace into it.' }
+        : typeof neu !== 'string' ? { error: 'new_text is missing (use an empty string to delete the passage).' }
+          : replaceText(text, old, neu, { all: pick(e, 'replace_all', 'replaceAll') === true, ext: extOf(p) });
+      const name = list.length > 1 ? `Edit ${i + 1}: ` : '';
+      if (r.error) { bad++; said.push(`${name}Nothing was changed. ${r.error}`); continue; }
+      text = r.text; done++;
+      const lines = splitLines(text);
+      const a = Math.max(1, r.from - 2); const z = Math.min(lines.length, Math.min(r.to, r.from + 30) + 2);
+      said.push(`${name}Edited ${p}${r.count > 1 ? ` (${r.count} places)` : ''}${HOW[r.how] || ''}${r.kept?.length ? ` Line${r.kept.length > 1 ? 's' : ''} ${r.kept.join(', ')}: your copy was not exact, the file's version was kept.` : ''}. It now reads:\n${numbered(lines.slice(a - 1, z), a)}`);
+    }
+    if (!done) { this.step('edit_file', { path: p, ok: false }); return `${said.join('\n')}${this.failed(p, f.text)}`; }
+    const back = f.past?.includes(text);
+    this.set(p, text);
+    this.fails.delete(p); this.failRow = 0;
     this.step('edit_file', { path: p, ok: true });
-    const lines = splitLines(r.text);
-    const a = Math.max(1, r.from - 2); const z = Math.min(lines.length, Math.min(r.to, r.from + 30) + 2);
-    return `Edited ${p}${r.count > 1 ? ` (${r.count} places)` : ''}${r.how === 'spaces' ? ' (matched despite different spaces; the file\'s indentation was kept)' : ''}. It now reads:\n${numbered(lines.slice(a - 1, z), a)}${await this.warn(p, had)}`;
+    return `${said.join('\n\n')}${bad ? `\n\nThe other edit(s) were applied: do not send them again, only the ${bad} that failed.` : ''}${back ? '\nNote: the file is now exactly as it was before one of your earlier edits. If you are going back and forth, stop and rethink.' : ''}${await this.warn(p, had)}`;
+  }
+
+  // Ratés d'affilée : un autre conseil à chaque fois, puis on arrête au lieu de boucler.
+  failed(p, text) {
+    const n = (this.fails.get(p) || 0) + 1;
+    this.fails.set(p, n);
+    if (++this.failRow >= MAX_FAILS) { this.stop(); return `\n${STUCK}`; }
+    if (n < 2) return '';
+    const len = splitLines(text).length;
+    return `\nThis is failed edit number ${n} in a row on this file. ${n === 2 ? 'Take ONE single line of the file as old_text, copied from a fresh read_file.' : len <= 250 && text.length < this.room / 4 ? 'Stop using edit_file on it: read it once more, then write the COMPLETE file with write_file.' : 'Read only the lines around the place (start_line, end_line), then change one line at a time.'}`;
   }
 
   async write(args, broken) {
-    let { path: input, content, append } = args;
+    let input = pathArg(args); let content = pick(args, 'content', 'file_text', 'contents'); let { append } = args;
     let cut = false;
     if (broken) {
       // l'appel a été coupé par la limite de longueur : on garde les lignes entières déjà reçues
@@ -226,14 +271,18 @@ export class CodeAgent {
     // un modèle met parfois tout le fichier dans une clôture ```
     const fence = /^\s*(`{3,})[^\n]*\n([\s\S]*?)\n?\1\s*$/.exec(text);
     if (fence && !/\.md$/i.test(p)) text = fence[2];
+    const lazy = leftOut(text, { ext: extOf(p), known: f?.text });
+    if (lazy.length) { this.step('write_file', { path: p, ok: false }); return `Nothing was written. Line ${lazy[0].line} of content leaves code out ("${lazy[0].text}"): the real code would be lost. Write every line${f ? ', or use edit_file to change only a part' : ''}.${this.failed(p, f?.text || '')}`; }
+    const was = f?.text ? splitLines(f.text).length : 0;
     if (append === true && f) text = `${f.text}${f.text && !f.text.endsWith('\n') && !text.startsWith('\n') ? '\n' : ''}${text}`;
     if (text && !text.endsWith('\n')) text += '\n';
     const created = !f || f.before == null;
     this.set(p, text);
+    this.fails.delete(p); this.failRow = 0;
     this.step('write_file', { path: p, ok: true, created });
     const lines = splitLines(text);
     if (cut) return `Your call was cut by the length limit. What arrived was written: ${p} now has ${lines.length} lines and ends with:\n${numbered(lines.slice(-4), Math.max(1, lines.length - 3))}\nContinue exactly after that with write_file, append=true.`;
-    return `${created ? 'Created' : 'Rewrote'} ${p} (${lines.length} lines).${await this.warn(p, 0)}`;
+    return `${created ? 'Created' : 'Rewrote'} ${p} (${lines.length} lines).${was > 40 && append !== true && lines.length < was * 0.6 ? ` Careful: it had ${was} lines before. If you did not mean to remove the rest, put it back.` : ''}${await this.warn(p, 0)}`;
   }
 
   refs(p) { return { exists: (ref) => { const s = siblingPath(p, ref, this.folder); return !!s && (this.known.has(s) || this.files.has(s)); } }; }
@@ -245,7 +294,7 @@ export class CodeAgent {
   }
 
   async check(args) {
-    const p = this.resolve(args.path ?? this.open);
+    const p = this.resolve(pathArg(args) ?? this.open);
     const f = await this.load(p);
     if (!f) return `${p}: not found or not a text file.`;
     const c = await checkText(p, f.text, this.refs(p));
@@ -255,13 +304,15 @@ export class CodeAgent {
   }
 
   // ---------- regarder l'aperçu ----------
-  async look(input, { auto = false } = {}) {
+  async look(input, { auto = false, actions = null } = {}) {
     if (!this.canPreview) return 'The preview is not available here.';
     if (this.looks >= MAX_LOOKS) return 'Preview limit reached for this answer: finish with what you know, and say what was not checked.';
     let p = input ? this.resolve(input) : await this.pageFor(this.open);
     if (p && !PREVIEWABLE.test(p)) p = await this.pageFor(p) || p;
     if (!p || !PREVIEWABLE.test(p)) return 'Only .html, .svg and .md files have a preview. Give the page that uses this file.';
-    const bundle = await bundlePage(this, p);
+    const todo = parseActions(actions);
+    if (todo.error) return todo.error;
+    const bundle = await bundlePage(this, p, { steps: todo.steps });
     if (!bundle) return `${p} was not found.${this.alike(p)}`;
     const look = ++this.looks;
     this.seenRev = this.rev;
@@ -270,7 +321,7 @@ export class CodeAgent {
     let noImage = !r?.enabled ? '' : vision ? '' : 'the chosen model does not accept images';
     // le navigateur de l'utilisateur et, s'il est là, le service de rendu, en même temps
     const [seen, shot] = await Promise.all([
-      this.noBrowser ? null : this.previews.ask({ user: this.user, session: this.session, send: this.send, signal: this.signal, data: { path: p, html: bundle.html, look, max: MAX_LOOKS, auto } }),
+      this.noBrowser ? null : this.previews.ask({ user: this.user, session: this.session, send: this.send, signal: this.signal, data: { path: p, html: bundle.html, look, max: MAX_LOOKS, auto, ...(todo.steps.length ? { steps: todo.steps.map((x) => x.said) } : {}) } }),
       vision || (r?.enabled && this.noBrowser) ? this.previews.shoot(bundle.html, this.user).catch((e) => { noImage = 'the rendering service did not answer'; this.shotError = e.message; return null; }) : null,
     ]);
     if (!seen) this.noBrowser = true;
@@ -300,6 +351,7 @@ export class CodeAgent {
   // Captures : après les réponses des outils, dans un message à part (les API n'en veulent pas dans un résultat d'outil).
   // Les anciennes sont retirées, pour ne pas remplir le contexte.
   afterTools(msgs) {
+    compact(msgs, this.room);
     if (!this.pendingImages) return;
     const { path, look, images } = this.pendingImages;
     this.pendingImages = null;
@@ -348,15 +400,17 @@ export class CodeAgent {
 
   // ---------- fin de la réponse ----------
   // Blocs « file= » écrits dans la réponse → copie de travail.
+  // this.rejected : ce qui n'a pas pu l'être, avec la raison ({ b, p, why: [phrases], left: [recherches] }).
   async absorb(text) {
-    this.blocks = [];
-    if (!this.canEdit) return;
+    this.blocks = []; this.rejected = []; this.absorbed = text;
+    if (!this.blocksOk) return;
     const byFile = new Map();
     const all = codeBlocks(text);
     for (const b of all) {
+      if (b.refused) continue;
       // un seul bloc sans chemin, qui est une page entière : c'est le fichier ouvert
       const page = !b.path && !b.range && !this.selection && all.length === 1 && /\.html?$/i.test(this.open || '') && /<!doctype|<html[\s>]/i.test(b.code);
-      if (!b.path && !b.range && !page) continue;
+      if (!b.path && !b.range && !b.edits && !page) continue;
       let p;
       try { p = b.path ? this.resolve(b.path) : this.open; } catch { continue; }
       if (!p || !isText(p) || !this.inside(p)) continue;
@@ -366,12 +420,28 @@ export class CodeAgent {
     for (const [p, list] of byFile) {
       try {
         const f = await this.load(p);
+        const ext = extOf(p);
         let t = f?.text ?? null;
-        for (const b of list) if (!b.range) t = b.code.endsWith('\n') || !b.code ? b.code : `${b.code}\n`;
+        for (const b of list) {
+          if (b.range || b.edits) continue;
+          const lazy = leftOut(b.code, { ext, known: t });
+          if (lazy.length) { this.rejected.push({ b, p, why: [`the complete file you gave leaves code out ("${lazy[0].text}"): the real code would be lost. Give every line, or a SEARCH/REPLACE block.`] }); continue; }
+          t = b.code.endsWith('\n') || !b.code ? b.code : `${b.code}\n`;
+        }
         const ranges = list.filter((b) => b.range);
-        if (ranges.length) { if (t == null) continue; t = applyLineEdits(t, ranges).text; }
-        if (t !== f?.text) this.set(p, t);
-        this.blocks.push(...list);
+        if (ranges.length && t != null) t = applyLineEdits(t, ranges).text;
+        for (const b of list.filter((x) => x.edits)) {
+          const why = []; const left = [];
+          for (const e of b.edits) {
+            if (!e.old.trim() && !t?.trim()) { t = `${e.neu}\n`; continue; } // recherche vide : nouveau fichier
+            const r = t == null ? { error: `${p} does not exist.` } : replaceText(t, e.old, e.neu, { ext });
+            if (r.error) { why.push(r.error.replaceAll('old_text', 'SEARCH').replaceAll('new_text', 'REPLACE').replace(', or set replace_all to true', '').replace(' (or use write_file for a new file)', '').replace('read the file again with read_file, then ', '')); left.push(e); } else t = r.text;
+          }
+          if (why.length) this.rejected.push({ b, p, why, left });
+        }
+        if (t != null && t !== f?.text) this.set(p, t);
+        const out = new Set(this.rejected.map((x) => x.b));
+        this.blocks.push(...list.filter((b) => !out.has(b) && (!b.range || t != null)));
       } catch { /* bloc impossible à appliquer : il reste tel quel dans la réponse */ }
     }
   }
@@ -384,7 +454,7 @@ export class CodeAgent {
     await this.absorb(text);
     if (this.rev !== before) this.byText = (this.byText || 0) + 1;
     const max = this.native ? 2 : 3;
-    if (!this.canEdit || this.nudges >= max || this.rev === this.reviewed) return null;
+    if (!this.blocksOk || this.stuck || this.nudges >= max || (this.rev === this.reviewed && !this.rejected.length)) return null;
     this.reviewed = this.rev;
     const found = [];
     for (const [p, f] of this.changed().slice(0, 8)) {
@@ -400,27 +470,53 @@ export class CodeAgent {
         if (!this.lastErrors) report = '';
       }
     }
-    if (!found.length && !report) return null;
+    if (!found.length && !report && !this.rejected.length) return null;
     this.nudges++;
-    const now = this.native ? 'Fix it with your tools if it comes from your change, then give your final answer again.'
-      : `Here is the current version of the changed files (your edits included, NEW line numbers):\n\n${this.changed().map(([p, f]) => `### ${p}\n\`\`\`\n${numbered(splitLines(f.text), 1).slice(0, MAX_SHOW)}\n\`\`\``).join('\n\n')}\n\nIf it comes from your change, give ONLY the edits that fix it, relative to this version, then a short summary of everything you changed. The app keeps your previous edits.`;
-    return [{ role: 'user', content: `(Message from the app, not from the user.) Your changes were checked before being shown. Something is wrong:\n\n${[found.length ? `Syntax:\n${found.join('\n')}` : '', report].filter(Boolean).join('\n\n')}\n\n${now}` }];
+    const tools = this.native && this.canEdit;
+    const now = tools ? 'Fix it with your tools if it comes from your change, then give your final answer again.'
+      : `Here is the current version of the changed files (your edits included, NEW line numbers):\n\n${[...new Map([...this.changed(), ...this.rejected.filter((x) => this.files.has(x.p)).map((x) => [x.p, this.files.get(x.p)])])].map(([p, f]) => `### ${p}\n\`\`\`\n${numbered(splitLines(f.text), 1).slice(0, MAX_SHOW)}\n\`\`\``).join('\n\n')}\n\nGive ONLY the edits that fix it, relative to this version, then a short summary of everything you changed. The app keeps your previous edits: do not send again those that worked.`;
+    return [{ role: 'user', content: `(Message from the app, not from the user.) Your changes were checked before being shown. Something is wrong:\n\n${[this.rejected.length ? `Edits NOT applied:\n${this.rejected.flatMap((x) => x.why.map((w) => `- ${x.p}: ${w}`)).join('\n')}` : '', found.length ? `Syntax:\n${found.join('\n')}` : '', report].filter(Boolean).join('\n\n')}\n\n${now}` }];
   }
 
   // Texte final : la réponse de l'IA, puis les propositions (différence entre l'original et la copie de travail).
-  finish(text) {
+  async finish(text) {
+    if (this.absorbed !== text) { await this.index(); const n = this.rev; await this.absorb(text); if (this.rev !== n) this.byText = (this.byText || 0) + 1; }
     const changed = this.changed();
+    const raw = this.rejected.length || this.blocks.some((b) => b.edits);
     // une seule réponse avec ses blocs, sans outil ni correction : on n'y touche pas
-    if (!changed.length || (this.blocks?.length && this.byText === 1 && this.rev === new Set(this.blocks.map((b) => b.path)).size)) return text;
+    if (!raw && (!changed.length || (this.blocks.length && this.byText === 1 && this.rev === new Set(this.blocks.map((b) => b.path)).size))) return text;
     let body = text;
-    for (const b of [...(this.blocks || [])].reverse()) body = body.slice(0, b.at) + body.slice(b.end);
+    // un bloc écarté reste lisible, mais l'interface ne propose pas de l'appliquer
+    const parts = [...this.blocks.map((b) => ({ b, put: '' })), ...this.rejected.map((x) => ({ b: x.b, put: refused(x) }))].sort((x, y) => y.b.at - x.b.at);
+    for (const { b, put } of parts) body = body.slice(0, b.at) + put + body.slice(b.end);
     body = body.replace(/\n{3,}/g, '\n\n').trim();
     if (body !== text.trim()) { this.send({ type: 'search', queries: [], tool: true }); this.send({ type: 'delta', text: body }); } else body = text;
-    const blocks = changed.flatMap(([p, f]) => proposalBlocks(p, f.before == null ? null : f.before.replace(/\r\n/g, '\n'), f.text));
+    const blocks = changed.flatMap(([p, f]) => proposalBlocks(p, f.before == null ? null : lf(f.before), f.text));
     const add = blocks.length ? `\n\n${blocks.join('\n\n')}\n` : '';
     if (add) this.send({ type: 'delta', text: add });
     return body + add;
   }
+
+  // Modèle sans outils : fichiers demandés par « @read chemin » ou « @read chemin 40-80 », lus dans la copie de travail.
+  async readLines(asked) {
+    const parts = []; const read = [];
+    await this.index();
+    const send = this.send; this.send = () => {};
+    try {
+      for (const a of asked) {
+        const m = /^(.*?)(?:[ :]+(?:lines? *)?(\d+) *- *(\d+))?$/i.exec(a);
+        const args = { path: m[1], ...(m[2] ? { start_line: Number(m[2]), end_line: Number(m[3]) } : {}) };
+        try { const p = this.resolve(m[1]); parts.push((await this.read(args)).replace('call read_file with start_line=', `ask "@read ${p} `).replace(/(ask "@read .*? )(\d+)\)$/, (x, q, n) => `${q}${n}-${Number(n) + 300}")`)); if (this.files.has(p)) read.push(p); } catch (e) { parts.push(`### ${a}\n(${e.message})`); }
+      }
+    } finally { this.send = send; }
+    return { read, message: `Here are the files you asked for:\n\n${parts.join('\n\n')}\n\nNow answer my previous request. Do not ask to read the same lines again.` };
+  }
+}
+
+function refused({ b, left }) {
+  const code = left ? left.map((e) => `<<<<<<< SEARCH\n${e.old}\n=======\n${e.neu}\n>>>>>>> REPLACE`).join('\n') : b.code;
+  const f = '`'.repeat(Math.max(3, ...[...code.matchAll(/`{3,}/g)].map((m) => m[0].length + 1)));
+  return `${f}${/^[\w+-]+$/.test(b.lang) ? b.lang : 'text'} refused=${left ? 'missing' : 'partial'}\n${code}\n${f}`;
 }
 
 // Début d'un write_file coupé en plein JSON : chemin et lignes entières déjà reçues.

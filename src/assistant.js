@@ -9,6 +9,7 @@
 import { badRequest } from './errors.js';
 import { cleanRelPath, dirName, fileKind, TEXT_KINDS } from './paths.js';
 import { codePrompts } from './code-prompt.js';
+import { codeHistory, fileView, roomFor } from './code-history.js';
 import { MAX_SEARCH_ROUNDS, searchTool, SEARCH_TOOL, WEB_TOOL, OPEN_TOOL, todayText } from './web-tools.js';
 
 // outils web : dans web-tools.js (v0.18.5)
@@ -21,6 +22,7 @@ const MAX_NOTE = 3500; // caractères par note envoyée à l'IA
 const MAX_PINNED = 8_000; // caractères par note donnée à lire
 const MAX_NOTES = 6;
 const MAX_FILE = 60_000; // caractères du fichier de code envoyés
+const MAX_OPEN = 400_000; // au-delà, l'assistant de code ne l'ouvre pas
 const MAX_EXTRA = 24_000; // caractères des autres fichiers du dossier (assistant de code)
 const MAX_LIST = 200; // fichiers listés
 const MAX_READ = 20_000; // caractères par fichier lu à la demande de l'IA
@@ -262,10 +264,10 @@ export function numbered(text, start = 1) {
 }
 
 // Construit la conversation complète (avec les notes ou le dossier) et la liste des sources.
-export async function buildConversation(store, { messages, mode = 'notes', context = {}, effort = 'medium', notes: useNotes = true, web = false, preview = false } = {}) {
-  const list = cleanMessages(messages);
+export async function buildConversation(store, { messages, mode = 'notes', context = {}, effort = 'medium', notes: useNotes = true, web = false, preview = false, tokens = null } = {}) {
+  const list = cleanMessages(mode === 'code' ? codeHistory(messages) : messages);
   const lastUser = list.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' ');
-  if (mode === 'code') return codeConversation(store, list, lastUser, context, { web, preview });
+  if (mode === 'code') return codeConversation(store, list, lastUser, context, { web, preview, room: roomFor(tokens) });
 
   const folders = cleanFolders(context.folders);
   const pinnedPaths = (Array.isArray(context.notes) ? context.notes : []).slice(0, 4);
@@ -298,13 +300,13 @@ export async function buildConversation(store, { messages, mode = 'notes', conte
   };
 }
 
-async function codeConversation(store, list, lastUser, context, { web = false, preview = false } = {}) {
+async function codeConversation(store, list, lastUser, context, { web = false, preview = false, room = roomFor(null) } = {}) {
   const filePath = safePath(context.path) || 'sans-titre.txt';
   const language = String(context.language || '').slice(0, 40);
   const content = typeof context.content === 'string' ? context.content : '';
   const sel = typeof context.selection === 'string' && context.selection.trim() ? context.selection.slice(0, MAX_FILE) : '';
   const folder = context.folder === '' ? '' : (safePath(context.folder) ?? dirName(filePath));
-  if (!sel && content.length > MAX_FILE) throw badRequest('Fichier trop long pour l\'assistant : sélectionne la partie à modifier.', 'too_large');
+  if (content.length > MAX_OPEN) throw badRequest('Fichier trop long pour l\'assistant.', 'too_large');
 
   // les fichiers du dossier (code, texte, notes), sans le fichier ouvert
   const files = [];
@@ -319,7 +321,9 @@ async function codeConversation(store, list, lastUser, context, { web = false, p
   const pinned = new Set((Array.isArray(context.files) ? context.files : []).filter((x) => typeof x === 'string').slice(0, 8));
   const named = listed.filter((f) => pinned.has(f.path) || said.includes(norm(f.path.split('/').pop())));
   const near = listed.filter((f) => dirName(f.path) === dirName(filePath) && !named.includes(f)).sort((a, b) => a.size - b.size);
-  let budget = MAX_EXTRA;
+  // un contexte étroit garde de la place pour la réponse et les outils : au plus la moitié pour les fichiers
+  const view = fileView(content.replace(/\r\n/g, '\n'), { max: Math.min(MAX_FILE * 1.2, room * 0.45), keep: sel && context.selFrom > 0 ? { from: context.selFrom, to: Math.max(context.selFrom, context.selTo || 0) } : null });
+  let budget = Math.min(MAX_EXTRA, room * 0.5 - view.text.length);
   const shown = [];
   for (const f of [...named, ...near]) {
     if (budget < 400) break;
@@ -335,14 +339,18 @@ async function codeConversation(store, list, lastUser, context, { web = false, p
     ? `The user selected part of the open file${selLines}: their request is about that part. A code block WITHOUT file= replaces only that selection; prefer precise edits (edit_file, or file=… lines=…).`
     : 'A code block without file= replaces the whole open file: prefer precise edits for small changes.';
   let ctx = `Workspace folder: ${folder || '(root of the base)'}\nOpen file: ${filePath}${language ? ` (${language})` : ''}, ${content.split('\n').length} lines\n\n`;
-  if (sel) ctx += `Selected part of the open file${selLines}:\n\`\`\`\n${sel}\n\`\`\`\n\nWhole open file:\n\`\`\`\n${numbered(content.slice(0, MAX_FILE))}\n\`\`\``;
-  else ctx += `\`\`\`\n${numbered(content)}\n\`\`\``;
+  if (sel) ctx += `Selected part of the open file${selLines}:\n\`\`\`\n${sel}\n\`\`\`\n\nOpen file:\n\`\`\`\n${view.text}\n\`\`\``;
+  else ctx += `\`\`\`\n${view.text}\n\`\`\``;
+  if (view.cut) ctx += `\n(This file is too long to be shown whole: the "lines not shown" exist. Read the part you need before changing it: read_file with start_line and end_line, or a reply made only of "@read ${filePath} 120-240".)`;
   if (listed.length) ctx += `\n\nOther files in the folder:\n${listed.map((f) => `- ${f.path}`).join('\n')}`;
   if (shown.length) ctx += `\n\n${shown.map((f) => `### ${f.path}${f.cut ? ' (cut: read it whole before editing)' : ''}\n\`\`\`\n${numbered(f.content)}\n\`\`\``).join('\n\n')}`;
   // v0.18.5 : consignes pour un modèle qui a des outils ; « prompts.plain » les remplace s'il n'en a pas (voir code-prompt.js)
+  // contexte étroit : les plus vieux échanges partent d'abord, la demande reste
+  const talk = [...list]; let chat = talk.reduce((n, m) => n + m.content.length, 0);
+  while (talk.length > 1 && (chat > room * 0.35 || talk[0].role !== 'user')) chat -= talk.shift().content.length;
   const prompts = codePrompts({ folder, example: filePath, selection: selRule, web, preview, mode: context.mode });
   return {
-    messages: [{ role: 'system', content: `${prompts.native}\n\n${ctx}` }, ...list],
+    messages: [{ role: 'system', content: `${prompts.native}\n\n${ctx}` }, ...talk],
     prompts,
     shown: [filePath, ...shown.map((f) => f.path), ...pinned],
     sources: shown.map((f) => ({ path: f.path, title: f.title })),

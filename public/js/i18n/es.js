@@ -2032,4 +2032,8 @@ export default {
   "captures et rapport": "capturas e informe",
   "rapport écrit": "informe escrito",
   "Tout appliquer ({n} modifications)": "Aplicar todo ({n} cambios)",
+  "Pas appliqué : le code est incomplet.": "No aplicado: el código está incompleto.",
+  "Pas appliqué : passage introuvable dans le fichier.": "No aplicado: fragmento no encontrado en el archivo.",
+  "Code incomplet dans {name}, il recommence": "Código incompleto en {name}, vuelve a empezar",
+  "Essaie {name} : {steps}": "Prueba {name}: {steps}",
 };

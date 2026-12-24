@@ -1,7 +1,8 @@
 // Sonde de l'aperçu de l'IA : cette fonction ne tourne JAMAIS sur le serveur. Son texte est glissé au tout
 // début de la page montrée dans le cadre isolé (voir draft-preview.js). Elle note les erreurs, puis
 // mesure la page une fois affichée et envoie un rapport à la fenêtre parente. Elle ne dépend de rien d'extérieur.
-export function probe() {
+// steps : essais demandés par l'IA (parseActions), faits ici avec des évènements de page, avant la mesure.
+export function probe(steps) {
   const W = window; const D = document;
   const up = W.parent; const post = up.postMessage.bind(up);
   const later = W.setTimeout.bind(W); const css = W.getComputedStyle.bind(W);
@@ -55,15 +56,113 @@ export function probe() {
   const hasOwnText = (el) => { for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim()) return true; return false; };
   const MEDIA = 'img,svg,canvas,video,iframe,input,textarea,select,button,progress,meter,object';
 
+  // nom accessible d'un bouton, d'un lien ou d'un champ, comme le lirait un lecteur d'écran (en plus simple)
+  const CONTROL = 'button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=switch],[role=checkbox],[role=menuitem],[contenteditable=""],[contenteditable=true]';
+  const label = (el) => {
+    const by = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((i) => i && D.getElementById(i)?.textContent).filter(Boolean).join(' ');
+    const lab = el.labels?.[0]?.innerText;
+    const own = el.matches('input,select,textarea') ? (/^(?:submit|button|reset)$/.test(el.type) ? el.value || el.type : el.type === 'image' ? el.alt : '') : el.innerText || el.querySelector('img[alt]')?.alt || el.querySelector('svg title')?.textContent;
+    return cut(by || el.getAttribute('aria-label') || lab || own || el.placeholder || el.title || '', 60);
+  };
+  const roleOf = (el) => el.getAttribute('role') || ({ A: 'link', BUTTON: 'button', SUMMARY: 'button', SELECT: 'list', TEXTAREA: 'field' }[el.tagName] || (el.tagName === 'INPUT' ? (/^(?:submit|button|reset|image)$/.test(el.type) ? 'button' : /^(?:checkbox|radio)$/.test(el.type) ? el.type : `field ${el.type}`) : 'field'));
+  const stateOf = (el) => [el.disabled && 'disabled', el.checked && 'checked', el.matches('select') ? `value: ${cut(el.selectedOptions[0]?.text, 40)}` : el.matches('input,textarea') && !/^(?:submit|button|reset|image|checkbox|radio|password)$/.test(el.type) && el.value ? `value: ${cut(el.value, 40)}` : '',
+    ...['expanded', 'pressed', 'selected', 'checked'].map((k) => el.hasAttribute(`aria-${k}`) && `${k}: ${el.getAttribute(`aria-${k}`)}`)].filter(Boolean).join(', ');
+
+  // ---------- essayer la page ----------
+  const tried = [];
+  const wait = (ms) => new Promise((r) => later(r, ms));
+  const textLines = () => String(D.body?.innerText || '').split('\n').map((l) => cut(l, 120)).filter(Boolean);
+  const find = (target, act) => {
+    let el = null;
+    if (/^[#.[]|^[a-z][\w-]*(?:[#.[:>]|$| >)/i.test(target)) { try { el = [...D.querySelectorAll(target)].find(seen) || D.querySelector(target); } catch { /* un texte */ } }
+    if (el) return el;
+    const low = target.toLowerCase();
+    const fields = 'input:not([type=hidden]),select,textarea,[contenteditable]';
+    const list = [...D.querySelectorAll(act === 'click' ? CONTROL : fields)].filter(seen);
+    const of = (x) => [label(x), x.name, x.id, x.placeholder].filter(Boolean).map((v) => String(v).toLowerCase());
+    return list.find((x) => of(x).includes(low)) || list.find((x) => label(x).toLowerCase().includes(low))
+      || (act === 'click' ? [...D.querySelectorAll('body *')].reverse().find((x) => seen(x) && cut(x.innerText, 200).toLowerCase() === low) : null) || null;
+  };
+  // une page isolée ne quitte pas sa place : les liens vers l'extérieur sont notés, pas suivis
+  const outside = (e) => { const a = e.target?.closest?.('a[href]'); if (a && !e.defaultPrevented && !String(a.getAttribute('href')).startsWith('#')) { e.preventDefault(); add(logs, { kind: 'link', text: cut(`would open ${a.getAttribute('href')}`, 200) }, 12); } };
+  // Un cadre sans « allow-forms » n'envoie pas l'évènement submit : on l'envoie à la place du navigateur.
+  const submit = (form, by) => {
+    if (!form.noValidate && !by?.formNoValidate && !form.checkValidity()) { const bad = [...form.elements].find((x) => x.willValidate && !x.checkValidity()); return `the browser refuses the form: ${name(bad || form)} is not valid (${cut(bad?.validationMessage, 100)})`; }
+    const e = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: by || null });
+    if (form.dispatchEvent(e)) add(logs, { kind: 'form', text: 'the form would be sent and the page reloaded (submit is not prevented)' }, 12);
+    return '';
+  };
+  const act = (s) => {
+    if (s.act === 'press') {
+      const el = D.activeElement || D.body;
+      const key = { space: ' ', esc: 'Escape', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', return: 'Enter' }[s.target.toLowerCase()] || s.target;
+      const o = { key, code: key === ' ' ? 'Space' : /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key, bubbles: true, cancelable: true };
+      const go = el.dispatchEvent(new KeyboardEvent('keydown', o));
+      let fail = '';
+      if (go && key === 'Enter' && el.form && el.tagName === 'INPUT') fail = submit(el.form, el.form.querySelector('[type=submit],button:not([type])'));
+      else if (go && (key === 'Enter' || key === ' ') && el.matches('button,summary,a[href]')) el.click();
+      el.dispatchEvent(new KeyboardEvent('keyup', o));
+      return { el: name(el), fail };
+    }
+    const el = find(s.target, s.act);
+    if (!el) return { fail: `nothing visible matches "${s.target}". Controls of the page: ${[...D.querySelectorAll(CONTROL)].filter(seen).slice(0, 12).map((x) => label(x) || name(x)).join(' | ') || 'none'}`.slice(0, 200) };
+    const n = name(el);
+    if (!seen(el)) return { el: n, fail: `${n} exists but is hidden` };
+    if (el.disabled) return { el: n, fail: `${n} is disabled` };
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const b = el.getBoundingClientRect(); const x = b.left + b.width / 2; const y = b.top + b.height / 2;
+    if (s.act === 'click') {
+      const top = D.elementFromPoint(x, y);
+      if (top && top !== el && !el.contains(top) && !top.contains(el) && !el.labels?.[0]?.contains(top)) return { el: n, fail: `${n} is covered by ${name(top)}: a user could not click it` };
+      const o = { bubbles: true, cancelable: true, view: W, clientX: x, clientY: y };
+      let sent = 0; const saw = () => { sent++; }; let stopped = false;
+      const last = (e) => { stopped = e.defaultPrevented; };
+      W.addEventListener('submit', saw, true); W.addEventListener('click', last);
+      for (const [C, k] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) el.dispatchEvent(new C(k, o));
+      el.focus?.({ preventScroll: true });
+      if (el.click) el.click(); else el.dispatchEvent(new MouseEvent('click', o));
+      W.removeEventListener('submit', saw, true); W.removeEventListener('click', last);
+      const by = el.closest('button,input');
+      return { el: n, fail: by?.form && by.type === 'submit' && !sent && !stopped ? submit(by.form, by) : '' };
+    }
+    el.focus?.({ preventScroll: true });
+    if (el.isContentEditable) el.textContent = s.text;
+    else if (s.act === 'select' || el.tagName === 'SELECT') {
+      const opt = [...(el.options || [])].find((q) => q.value === s.text || cut(q.text, 200).toLowerCase() === s.text.toLowerCase());
+      if (!opt) return { el: n, fail: `no option "${s.text}" in ${n}` };
+      el.value = opt.value;
+    } else if (!el.matches('input,textarea')) return { el: n, fail: `${n} is not a field` };
+    else Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? W.HTMLTextAreaElement.prototype : W.HTMLInputElement.prototype, 'value').set.call(el, s.text); // passe aussi avec React
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: s.text }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { el: n, fail: '' };
+  };
+  async function tryPage() {
+    if (!D.body) return;
+    W.addEventListener('click', outside);
+    for (const s of steps) {
+      const before = textLines(); const errs = errors.length; let changes = 0;
+      const eye = new MutationObserver((l) => { changes += l.length; });
+      eye.observe(D.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      let out;
+      try { out = act(s); } catch (e) { out = { fail: cut(e, 200) }; }
+      await wait(320);
+      changes += eye.takeRecords().length; eye.disconnect();
+      const after = textLines();
+      tried.push({ said: s.said, ...out, added: after.filter((l) => !before.includes(l)).slice(0, 6), removed: before.filter((l) => !after.includes(l)).slice(0, 6), changes, errors: errors.length - errs });
+      if (out.fail) break; // la suite dépend de cette étape
+    }
+  }
+
   function measure(late) {
     const de = D.documentElement; const body = D.body;
     const vw = de.clientWidth; const vh = W.innerHeight;
-    const r = { late, title: cut(D.title, 120), w: vw, h: vh, docW: Math.max(de.scrollWidth, body?.scrollWidth || 0), docH: Math.max(de.scrollHeight, body?.scrollHeight || 0), viewport: !!D.querySelector('meta[name="viewport" i]'), errors, failed, blocked, logs, wide: [], contrast: [], empty: [], clipped: [], covered: [], main: [], text: '' };
+    const r = { late, title: cut(D.title, 120), w: vw, h: vh, docW: Math.max(de.scrollWidth, body?.scrollWidth || 0), docH: Math.max(de.scrollHeight, body?.scrollHeight || 0), viewport: !!D.querySelector('meta[name="viewport" i]'), errors, failed, blocked, logs, wide: [], contrast: [], empty: [], clipped: [], covered: [], controls: [], steps: tried, main: [], text: '' };
     if (!body) return { ...r, blank: true };
     const all = [...body.querySelectorAll('*')].slice(0, 4000);
     r.text = String(body.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').slice(0, 1800);
     r.blank = !r.text.trim() && !all.some((el) => el.matches(MEDIA) && seen(el)) && !all.some((el) => { const s = css(el); return seen(el) && (s.backgroundImage !== 'none' || (rgba(s.backgroundColor) || [0, 0, 0, 0])[3] > 0); });
-    const MAIN = 'header,nav,main,section,article,aside,footer,form,h1,h2,h3,button,a,img,svg,canvas,video,table,input,select,textarea,ul,dialog,[role]';
+    const MAIN = 'header,nav,main,section,article,aside,footer,form,h1,h2,h3,img,svg,canvas,video,table,ul,dialog,[role]';
     for (const el of all) {
       if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
       if (!seen(el)) continue;
@@ -88,7 +187,7 @@ export function probe() {
         const top = D.elementFromPoint(b.x + b.w / 2 - W.scrollX, b.y + b.h / 2 - W.scrollY);
         if (top && top !== el && !el.contains(top) && !top.contains(el) && !(top.closest('label')?.contains(el))) r.covered.push({ el: name(el), ...b, by: name(top) });
       }
-      if (r.main.length < 30 && (el.matches(MAIN) || el.parentElement === body)) r.main.push({ el: name(el), ...b, text: cut(el.matches('h1,h2,h3,button,a,input') ? (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '') : el.getAttribute('alt') || '', 60) });
+      if (el.matches(CONTROL)) { if (r.controls.length < 25) r.controls.push({ el: name(el), ...b, role: roleOf(el), name: label(el), state: stateOf(el) }); } else if (r.main.length < 30 && (el.matches(MAIN) || el.parentElement === body)) r.main.push({ el: name(el), ...b, text: cut(el.matches('h1,h2,h3,button,a,input') ? (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '') : el.getAttribute('alt') || '', 60) });
     }
     for (const k of ['wide', 'empty']) for (const x of r[k]) delete x.n;
     return r;
@@ -101,8 +200,10 @@ export function probe() {
     try { r = measure(late); } catch (e) { r = { late, errors, failed, blocked, logs, main: [], text: '' }; add(logs, { kind: 'probe', text: cut(e, 200) }, 12); }
     try { post({ abm: 'report', report: JSON.parse(JSON.stringify(r)) }, '*'); } catch { /* la fenêtre parente n'est plus là */ }
   };
-  W.addEventListener('load', () => later(() => report(false), 700));
-  later(() => report(true), 6000);
+  let busy = false;
+  const go = (late) => { if (busy) return; if (!steps?.length) { report(late); return; } busy = true; tryPage().catch(() => {}).then(() => { W.scrollTo(0, 0); report(late); }); };
+  W.addEventListener('load', () => later(() => go(false), 700));
+  later(() => go(true), 6000);
   W.addEventListener('message', (e) => {
     if (e.source !== up || e.data?.abm !== 'scroll') return;
     W.scrollTo({ top: Number(e.data.y) || 0, behavior: 'instant' });
