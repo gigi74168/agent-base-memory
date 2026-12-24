@@ -59,7 +59,7 @@ test('remplacer un passage : exact, plusieurs fois, espaces différents, numéro
   const t = 'function a() {\n    return 1;\n}\nfunction b() {\n    return 1;\n}\n';
   assert.match(replaceText(t, 'return 1;', 'return 2;').error, /2 times \(lines 2, 5\)/);
   assert.equal(replaceText(t, 'return 1;', 'return 2;', { all: true }).text, t.replaceAll('1;', '2;'));
-  assert.equal(replaceText(t, 'function b() {\n  return 1;\n}', 'function b() {\n  return 3;\n}').text, 'function a() {\n    return 1;\n}\nfunction b() {\n  return 3;\n}\n');
+  assert.equal(replaceText(t, 'function b() {\n  return 1;\n}', 'function b() {\n  return 3;\n}').text, 'function a() {\n    return 1;\n}\nfunction b() {\n    return 3;\n}\n');
   assert.equal(replaceText(t, '  4 | function b() {', '  4 | function c() {').text, t.replace('function b', 'function c'));
   const miss = replaceText(t, 'function b() {\n  return 5;\n}', 'x').error;
   assert.match(miss, /not found/); assert.match(miss, /  4 \| function b\(\) \{/);
