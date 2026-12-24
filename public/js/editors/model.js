@@ -7,7 +7,13 @@ import { enc } from '../api.js';
 let viewerP = null;
 export const loadViewer = () => (viewerP ||= import('/vendor/viewer3d.js').catch((e) => { viewerP = null; throw e; }));
 
-const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#a78bfa';
+// le modèle prend l'accent du thème, sauf s'il est presque noir (Studio clair) : on ne verrait plus les faces
+const tint = () => {
+  const s = getComputedStyle(document.documentElement);
+  const accent = s.getPropertyValue('--accent').trim();
+  const [r, g, b] = (accent.match(/[\da-f]{2}/gi) || []).map((x) => parseInt(x, 16));
+  return r + g + b < 180 ? s.getPropertyValue('--text-3').trim() : accent;
+};
 const fmt = (n) => (n >= 100 ? Math.round(n) : Number(n.toPrecision(3))).toLocaleString();
 
 function mountViewer(stage, path, { autoRotate = true } = {}) {
@@ -19,7 +25,7 @@ function mountViewer(stage, path, { autoRotate = true } = {}) {
   const ready = loadViewer()
     .then(({ createViewer }) => {
       if (dead) return null;
-      viewer = createViewer(stage, `/files/${enc(path)}`, ext, { color: accent(), autoRotate });
+      viewer = createViewer(stage, `/files/${enc(path)}`, ext, { color: tint(), autoRotate });
       return viewer.ready;
     })
     .then((info) => { status.remove(); stage.classList.add('ready'); return info; })

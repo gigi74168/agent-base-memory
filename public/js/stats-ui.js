@@ -298,7 +298,7 @@ export function aiStatsCard() {
       h('div', { class: 'tok-tiles ai-stat-tiles' },
         h('div', { class: 'tok-tile' }, h('small', { text: T('Score') }), h('b', { text: `${n.nps > 0 ? '+' : ''}${n.nps}` }), h('small', { class: 'muted', text: T('fans − pas convaincus') })),
         h('div', { class: 'tok-tile' }, h('small', { text: T('Moyenne') }), h('b', { text: fmt1(n.avg) }), h('small', { class: 'muted', text: T('{n} avis', { n: fmtN(n.n) }) }))),
-      h('div', { class: 'nps-split', 'aria-hidden': 'true' }, seg(T('Pas convaincu'), n.low, '#e5484d'), seg(T('Mitigé'), n.mid, '#e8890c'), seg(T('Fan'), n.fans, '#16a35a')),
+      h('div', { class: 'nps-split', 'aria-hidden': 'true' }, seg(T('Pas convaincu'), n.low, 'var(--danger)'), seg(T('Mitigé'), n.mid, 'var(--warn)'), seg(T('Fan'), n.fans, 'var(--ok)')),
       ...n.recent.filter((r) => r.comment).slice(0, 8).map((r) => h('div', { class: 'ai-stat-comment' }, h('b', { class: 'nps-score', text: String(r.score) }),
         h('div', {}, h('p', { text: r.comment }), h('small', { class: 'muted', text: [r.who, new Date(r.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ') })))));
   }
@@ -362,7 +362,7 @@ export function latencyCard() {
       h('div', { class: 'tok-tiles ai-stat-tiles' },
         h('div', { class: 'tok-tile' }, h('small', { text: T('Score') }), h('b', { text: `${n.nps > 0 ? '+' : ''}${n.nps}` }), h('small', { class: 'muted', text: T('fans − pas convaincus') })),
         h('div', { class: 'tok-tile' }, h('small', { text: T('Moyenne') }), h('b', { text: fmt1(n.avg) }), h('small', { class: 'muted', text: T('{n} avis', { n: fmtN(n.n) }) }))),
-      h('div', { class: 'nps-split', 'aria-hidden': 'true' }, seg(T('Pas convaincu'), n.low, '#e5484d'), seg(T('Mitigé'), n.mid, '#e8890c'), seg(T('Fan'), n.fans, '#16a35a')),
+      h('div', { class: 'nps-split', 'aria-hidden': 'true' }, seg(T('Pas convaincu'), n.low, 'var(--danger)'), seg(T('Mitigé'), n.mid, 'var(--warn)'), seg(T('Fan'), n.fans, 'var(--ok)')),
       ...n.recent.filter((r) => r.comment).slice(0, 8).map((r) => h('div', { class: 'ai-stat-comment' }, h('b', { class: 'nps-score', text: String(r.score) }),
         h('div', {}, h('p', { text: r.comment }), h('small', { class: 'muted', text: [r.who, new Date(r.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ') })))));
   }

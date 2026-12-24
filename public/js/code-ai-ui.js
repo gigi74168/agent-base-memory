@@ -202,10 +202,10 @@ export function chatAiPanel({ onOpen } = {}) {
     }
     if (info.tag === 'leak') extra.push(T('La balise de réflexion de Gemma 4 a été essayée, mais le fournisseur efface ses balises : elle ne sera plus envoyée.'));
     else if (info.tag === 'none') extra.push(T('La balise de réflexion de Gemma 4 a été essayée aussi, sans effet chez ce fournisseur.'));
-    return h('div', { class: 'think-why', 'data-think-why': info.refused ? 'refused' : info.asked ? 'ignored' : 'off', style: { marginTop: '6px', fontSize: '12.5px', color: 'var(--muted)' } },
+    return h('div', { class: 'think-why', 'data-think-why': info.refused ? 'refused' : info.asked ? 'ignored' : 'off', style: { marginTop: '6px', fontSize: '12.5px', color: 'var(--text-3)' } },
       h('div', { text: why }),
       ...extra.map((t) => h('div', { 'data-think-extra': '', style: { marginTop: '2px' }, text: t })),
-      h('div', { style: { fontFamily: 'var(--mono, monospace)', fontSize: '11.5px', marginTop: '2px' }, text: T('Envoyé : {sent} · champs reçus : {got}', { sent: info.tag && info.tag !== 'off' && info.tag !== null ? `${sent}, <|think|>` : sent, got }) }));
+      h('div', { style: { fontFamily: 'var(--font-mono)', fontSize: '11.5px', marginTop: '2px' }, text: T('Envoyé : {sent} · champs reçus : {got}', { sent: info.tag && info.tag !== 'off' && info.tag !== null ? `${sent}, <|think|>` : sent, got }) }));
   }
   const testBtn = () => h('button', { class: 'btn', type: 'button', 'data-test': 'chat-ai', onclick: (e) => test(e.currentTarget) }, ico('bolt'), T('Tester'));
   const openBtn = () => h('button', { class: 'btn ghost', type: 'button', onclick: () => onOpen?.() }, ico('sparkles', 'ic-s'), T('Ouvrir l\'assistant'));

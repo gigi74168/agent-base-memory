@@ -179,7 +179,7 @@ test('vidéo de présentation', async ({ page, request }, info) => {
   const lat = page.locator('[data-latency]');
   if (await lat.count()) { await moveTo(lat.first()); await wait(1500); }
 
-  // 11. Les thèmes (dont Paul clair et sombre)
+  // 11. les cinq thèmes
   for (let i = 0; i < 5; i++) await click(page.getByRole('button', { name: 'Changer de thème' }), { after: 850 });
   await wait(500);
 

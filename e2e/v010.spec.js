@@ -27,27 +27,24 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await new Promise((r) => fake.close(r)); });
 
-test('thème Studio : choisi pour tout le monde, suit le clair/sombre de l\'appareil, puis on peut en changer', async ({ page }) => {
+test('thème : Studio sombre sans choix, puis ton choix est gardé quel que soit l\'appareil', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/settings/apparence');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio');
-  expect(await bg(page)).toBe('#f4f4f5');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(() => bg(page)).toBe('#121212');
-  // les trois variantes sont proposées
-  for (const id of ['studio', 'studio-clair', 'studio-sombre']) await expect(page.locator(`.theme-card[data-theme-id="${id}"]`)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio-sombre');
+  expect(await bg(page)).toBe('#121212'); // v0.18.5 : plus aucun thème ne suit l'appareil
   await page.locator('.theme-card[data-theme-id="studio-clair"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio-clair');
-  expect(await bg(page)).toBe('#f4f4f5'); // forcé clair, même si l'appareil est en sombre
-  // un choix fait après la mise à jour est gardé (on ne repasse pas à Studio)
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await bg(page)).toBe('#f4f4f5');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio-clair');
 });
 
-test('ancien thème : la mise à jour passe une fois tout le monde sur Studio', async ({ page }) => {
-  await page.addInitScript(() => { if (!sessionStorage.getItem('done')) { localStorage.setItem('abm-theme', 'obsidian'); localStorage.removeItem('abm-theme-v10'); sessionStorage.setItem('done', '1'); } });
+test('ancien thème : un thème retiré est remplacé une fois, un thème gardé ne bouge pas', async ({ page }) => {
+  await page.addInitScript(() => { if (!sessionStorage.getItem('done')) { localStorage.setItem('abm-theme', 'github'); sessionStorage.setItem('done', '1'); } });
   await page.goto('/');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'studio-sombre');
+  expect(await page.evaluate(() => localStorage.getItem('abm-theme'))).toContain('studio-sombre');
   await page.evaluate(() => localStorage.setItem('abm-theme', 'galet'));
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'galet');

@@ -1,6 +1,6 @@
 // Recherche web en direct dans le chat : une ligne par recherche (avec son nombre de résultats),
 // les petits logos des sites qui arrivent les uns après les autres, puis « 2 recherches faites »
-// et la liste des sources, qu'on déplie. Composant original. En thème Studio : vue en arbre.
+// et la liste des sources, qu'on déplie. Composant original, en arbre dans tous les thèmes.
 import { T, LOCALE } from './i18n.js';
 import { h, ico } from './ui.js';
 import { loader } from './ai-thinking.js';
@@ -26,11 +26,6 @@ export function favicon(url, { size = 16 } = {}) {
   return el;
 }
 
-function sourcesList(results) {
-  return h('ol', { class: 'ai-web-sources' }, ...results.map((r) => h('li', {},
-    h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', 'data-web-source': r.url, title: r.title || r.url },
-      favicon(r.url), h('span', { class: 'ai-web-src-title', text: r.title || hostOf(r.url) }), h('small', { text: hostOf(r.url) })))));
-}
 function stack(results, max = 5) {
   const hosts = [];
   for (const r of results) { const x = hostOf(r.url); if (!hosts.some((y) => y.host === x)) hosts.push({ host: x, url: r.url }); }
@@ -43,10 +38,9 @@ function stack(results, max = 5) {
 const ranLabel = (n) => (n === 1 ? T('1 recherche faite') : T('{n} recherches faites', { n }));
 const countLabel = (n) => (n === 1 ? T('1 résultat') : T('{n} résultats', { n }));
 
-// Thème Studio : vue « arbre » (v0.17). Chaque recherche est une branche avec son ampoule, son
+// La vue « arbre » (v0.17). Chaque recherche est une branche avec son ampoule, son
 // nombre de résultats et ses propres sources (logos empilés qui s'écartent au survol, liste qui
 // se déplie) ; en bas, « Travail en cours » avec les étoiles et un chrono tant que l'IA cherche.
-const isTree = () => String(document.documentElement.dataset.theme || 'studio').startsWith('studio');
 const SVGNS = 'http://www.w3.org/2000/svg';
 function bulb() {
   const s = document.createElementNS(SVGNS, 'svg');
@@ -61,37 +55,21 @@ function bulb() {
 const fmtSec = (ms) => `${(ms / 1000).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
 
 function frame({ live }) {
-  const tree = isTree();
   const label = h('span', { class: `ai-web-label${live ? ' shimmer' : ''}`, text: T('Recherche sur le web') });
   const icons = h('span', { class: 'ai-web-icons' });
-  const lead = live && !tree ? loader() : h('span', { class: 'ai-web-globe', 'aria-hidden': 'true' }, ico(tree ? 'search' : 'globe', 'ic-s'));
+  const lead = h('span', { class: 'ai-web-globe', 'aria-hidden': 'true' }, ico('search', 'ic-s'));
   const head = h('button', { class: 'ai-web-head', type: 'button', 'aria-expanded': String(live) }, lead, label, icons, ico('chevron-down', 'ic-s ai-web-chev'));
   const queries = h('ul', { class: 'ai-web-queries' });
-  const srcBtn = h('button', { class: 'ai-web-src-btn', type: 'button', hidden: true, 'aria-expanded': 'false', 'data-web-sources': '' });
-  const srcBox = h('div', { class: 'ai-web-src-box', hidden: true });
   const timer = h('span', { class: 'ai-web-time', text: fmtSec(0) });
-  const work = tree && live ? h('div', { class: 'ai-web-work', 'aria-hidden': 'true' }, loader('stars'), h('span', { class: 'ai-web-work-label shimmer', text: T('Travail en cours') }), timer) : null;
-  const el = h('div', { class: `ai-web${tree ? ' ai-web-tree' : ''}${live ? ' running' : ' finished collapsed'}`, 'data-ai-web': '' },
-    head, h('div', { class: 'ai-web-body' }, queries, tree ? null : srcBtn, tree ? null : srcBox, work));
+  const work = live ? h('div', { class: 'ai-web-work', 'aria-hidden': 'true' }, loader(), h('span', { class: 'ai-web-work-label shimmer', text: T('Travail en cours') }), timer) : null;
+  const el = h('div', { class: `ai-web ai-web-tree${live ? ' running' : ' finished collapsed'}`, 'data-ai-web': '' },
+    head, h('div', { class: 'ai-web-body' }, queries, work));
   head.addEventListener('click', () => { const open = !el.classList.toggle('collapsed'); head.setAttribute('aria-expanded', String(open)); });
-  srcBtn.addEventListener('click', () => {
-    const open = srcBox.hidden;
-    srcBox.hidden = !open;
-    srcBtn.setAttribute('aria-expanded', String(open));
-  });
-  return { el, head, label, icons, lead, queries, srcBtn, srcBox, tree, work, timer };
+  return { el, head, label, icons, queries, work, timer };
 }
 function fillSources(f, results) {
   f.icons.replaceChildren(results.length ? stack(results) : '');
-  if (f.tree) return; // en arbre, chaque recherche a ses sources
-  f.srcBtn.hidden = !results.length;
-  f.srcBtn.replaceChildren(ico('chevron-right', 'ic-s'), h('span', { text: T('Sources') }), h('small', { text: String(results.length) }));
-  f.srcBox.replaceChildren(sourcesList(results));
 }
-const queryRow = (q, n, state) => h('li', { class: state, 'data-web-query': q },
-  state === 'now' ? h('span', { class: 'spinner small', 'aria-hidden': 'true' }) : ico('search', 'ic-s'),
-  h('span', { class: 'ai-web-q', text: q }),
-  h('small', { class: 'ai-web-n', text: state === 'now' ? T('cherche…') : countLabel(n) }));
 // Une branche de l'arbre : l'ampoule, la recherche (qui brille tant qu'elle tourne), le nombre
 // de résultats, puis « Sources » avec ses logos, qui déplie la liste des pages trouvées.
 function treeNode(q, n, state, results = []) {
@@ -120,7 +98,7 @@ export function webRun() {
   const rows = new Map();
   const of = (q) => results.filter((r) => r.q === q);
   const draw = (x) => {
-    const li = f.tree ? treeNode(x.q, x.n, x.state, x.state === 'now' ? [] : of(x.q)) : queryRow(x.q, x.n, x.state);
+    const li = treeNode(x.q, x.n, x.state, x.state === 'now' ? [] : of(x.q));
     const was = rows.get(x);
     // la liste des sources reste ouverte si on l'avait dépliée
     if (was?.querySelector('.ai-web-sub.open')) { li.querySelector('.ai-web-sub')?.classList.add('open'); li.querySelector('.ai-web-src')?.setAttribute('aria-expanded', 'true'); }
@@ -159,7 +137,6 @@ export function webRun() {
       f.head.setAttribute('aria-expanded', 'false');
       f.label.classList.remove('shimmer');
       f.label.textContent = ranLabel(qs.length);
-      if (!f.tree) f.lead.replaceWith(h('span', { class: 'ai-web-globe', 'aria-hidden': 'true' }, ico('globe', 'ic-s')));
       for (const x of qs.filter((y) => y.state === 'now')) { x.state = stopped ? 'err' : 'ok'; draw(x); }
       return { queries: qs.map(({ q, n }) => ({ q, n })), sources: results.slice(0, 120).map(({ title, url, q }) => ({ title, url, q })) };
     },
@@ -174,7 +151,7 @@ export function webView(saved) {
   // discussions d'avant la v0.17 : sources sans leur recherche, rangées sous la dernière
   const last = saved.queries[saved.queries.length - 1].q;
   const src = (saved.sources || []).map((r) => (r.q ? r : { ...r, q: last }));
-  for (const x of saved.queries) f.queries.append(f.tree ? treeNode(x.q, x.n, 'ok', src.filter((r) => r.q === x.q)) : queryRow(x.q, x.n, 'ok'));
+  for (const x of saved.queries) f.queries.append(treeNode(x.q, x.n, 'ok', src.filter((r) => r.q === x.q)));
   fillSources(f, saved.sources || []);
   return f.el;
 }

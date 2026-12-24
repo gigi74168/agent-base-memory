@@ -8,9 +8,8 @@ import { relatedNotes, linkText } from './assistant.js';
 import { ChunkedUploads } from './uploads.js';
 import { normalizeBoard, parseBoard, boardText, addCard, moveCard, emptyBoard, PRIORITIES } from './board.js';
 import { fileKind } from './paths.js';
+import { THEMES, DEFAULT_THEME } from './themes.js';
 
-
-const THEMES = ['studio', 'studio-clair', 'studio-sombre', 'paul', 'paul-clair', 'paul-sombre', 'obsidian', 'basique', 'oled', 'github', 'galet'];
 const json = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], structuredContent: obj });
 const fail = (err) => ({ isError: true, content: [{ type: 'text', text: err instanceof HttpError ? `${err.code}: ${err.message}${err.currentVersion ? ` (version actuelle : ${err.currentVersion})` : ''}` : `Erreur : ${err.message}` }] });
 
@@ -160,7 +159,8 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
       device: z.enum(['ordinateur', 'tablette', 'telephone']).optional().describe('Largeur d\'écran simulée (par défaut : ordinateur, 1280 px)'),
       width: z.number().int().min(320).max(2560).optional().describe('Largeur en pixels (remplace device)'),
       full_page: z.boolean().optional().describe('Toute la hauteur de la page (par défaut : oui). Non : seulement le premier écran'),
-      theme: z.enum(THEMES).optional().describe('Thème de l\'appli pour la capture (par défaut : studio)'),
+      // pas un z.enum : un agent qui demande un thème retiré (« studio », « paul »…) reçoit son remplaçant, pas une erreur
+      theme: z.string().max(40).optional().describe(`Thème de l'appli pour la capture : ${THEMES.join(', ')} (par défaut : ${DEFAULT_THEME})`),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ path, slide, device, width, full_page, theme }) => {

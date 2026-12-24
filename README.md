@@ -97,7 +97,7 @@ Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 - **Mot de passe + code à 6 chiffres (2FA)**, « rester connecté » au choix, protection CSRF, limite d'essais, jetons révocables. Voir [docs/securite.md](docs/securite.md).
 - **Pensé pour le téléphone** : barre du bas collée au bord de l'écran (même en appli installée sur iPhone), appui long pour les menus, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli, elle est en ligne en HTTPS sans ouvrir de port.
-- **5 langues** (français, anglais, espagnol, italien, russe) et **11 thèmes**, dont **Studio** (par défaut) et **Paul** (crème et terre cuite, boutons en capsule, petites animations), chacun en clair, en sombre ou qui suit l'appareil.
+- **5 langues** (français, anglais, espagnol, italien, russe) et **5 thèmes** qui habillent toute l'appli : **Studio clair** et **Studio sombre** (gris neutres et verre), **Obsidian** (noir et violet), **OLED** (noir pur) et **Galet** (pierre chaude et vert lichen).
 - **Avatars personnalisés** pour chaque compte.
 - **Docker léger** multi-architecture : NAS, Raspberry Pi, serveur, PC.
 
@@ -118,24 +118,24 @@ Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou u
 | Assistant IA · Studio | Note et résumé IA · Studio |
 |---|---|
 | ![Assistant IA avec réflexion, recherche web et nouvelle zone de message](docs/screenshots/ordi-chat-studio.png) | ![Note Markdown avec carte de résumé IA, carte locale et rétroliens](docs/screenshots/ordi-note-studio.png) |
-| **Carte des notes · Obsidian** | **Éditeur visuel · Style Paul** |
-| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur visuel](docs/screenshots/ordi-editeur-paul.png) |
-| **Tableur avec formules · Style Paul** | **Présentation · Obsidian** |
-| ![Tableur](docs/screenshots/ordi-tableur-paul.png) | ![Présentation](docs/screenshots/ordi-presentation-obsidian.png) |
-| **Document · Basique** | **Éditeur de code · GitHub** |
-| ![Document](docs/screenshots/ordi-document-basique.png) | ![Éditeur de code](docs/screenshots/ordi-code-github.png) |
-| **Explorateur de fichiers · Studio** | **Apparence et 11 thèmes · Studio** |
-| ![Explorateur de fichiers](docs/screenshots/ordi-explorateur-studio.png) | ![Réglages Apparence et 11 thèmes](docs/screenshots/ordi-apparence-studio.png) |
-| **Statistiques et latence · Studio** | **Agents IA et MCP · Basique** |
-| ![Statistiques API, MCP et temps de réponse](docs/screenshots/ordi-stats-studio.png) | ![Réglages des agents IA et jetons MCP](docs/screenshots/ordi-reglages-basique.png) |
+| **Carte des notes · Obsidian** | **Éditeur visuel · Galet** |
+| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur visuel](docs/screenshots/ordi-editeur-galet.png) |
+| **Tableur avec formules · Studio clair** | **Présentation · Obsidian** |
+| ![Tableur](docs/screenshots/ordi-tableur-studio.png) | ![Présentation](docs/screenshots/ordi-presentation-obsidian.png) |
+| **Document · Studio sombre** | **Éditeur de code · OLED** |
+| ![Document](docs/screenshots/ordi-document-studio.png) | ![Éditeur de code](docs/screenshots/ordi-code-oled.png) |
+| **Explorateur de fichiers · Studio** | **Apparence et 5 thèmes · Studio sombre** |
+| ![Explorateur de fichiers](docs/screenshots/ordi-explorateur-studio.png) | ![Réglages Apparence et 5 thèmes](docs/screenshots/ordi-apparence-studio.png) |
+| **Statistiques et latence · Studio** | **Agents IA et MCP · Studio clair** |
+| ![Statistiques API, MCP et temps de réponse](docs/screenshots/ordi-stats-studio.png) | ![Réglages des agents IA et jetons MCP](docs/screenshots/ordi-reglages-studio.png) |
 | **Premier lancement · Studio** | **Brancher un agent (MCP) · Studio** |
 | ![Choix de la structure de la mémoire](docs/screenshots/ordi-assistant-structure.png) | ![Page de validation MCP OAuth 2.1](docs/screenshots/ordi-validation-mcp.png) |
 
-Sur téléphone (iPhone 14, WebKit) :
+Sur téléphone :
 
-| Note · OLED | Fichiers · Paul | Carte · Obsidian | Éditeur · GitHub | Tableur · Paul |
+| Note · OLED | Fichiers · Galet | Carte · Obsidian | Éditeur · Studio sombre | Tableur · Studio clair |
 |---|---|---|---|---|
-| ![Note sur téléphone](docs/screenshots/mobile-note-oled.png) | ![Fichiers sur téléphone](docs/screenshots/mobile-fichiers-paul.png) | ![Carte sur téléphone](docs/screenshots/mobile-graphe-obsidian.png) | ![Éditeur sur téléphone](docs/screenshots/mobile-editeur-github.png) | ![Tableur sur téléphone](docs/screenshots/mobile-tableur-paul.png) |
+| ![Note sur téléphone](docs/screenshots/mobile-note-oled.png) | ![Fichiers sur téléphone](docs/screenshots/mobile-fichiers-galet.png) | ![Carte sur téléphone](docs/screenshots/mobile-graphe-obsidian.png) | ![Éditeur sur téléphone](docs/screenshots/mobile-editeur-studio.png) | ![Tableur sur téléphone](docs/screenshots/mobile-tableur-studio.png) |
 
 ## Cartographie de l'infrastructure
 
