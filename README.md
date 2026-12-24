@@ -107,7 +107,7 @@ Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou u
 
 - **Chat sur tes notes** : réponses en direct mot à mot, discussions gardées et rangées en dossiers, choix d'un dossier précis à lire, message modifiable après envoi, 👍 / 👎 et copie sous chaque réponse.
 - **Mode réflexion** : pour les modèles qui savent réfléchir (Qwen 3, DeepSeek R1, Gemma 4…), on voit le raisonnement dans un bloc repliable. Le bouton **Tester** dit si le modèle réfléchit vraiment, et sinon pourquoi (paramètre ignoré par le fournisseur, modèle qui ne réfléchit pas chez lui, avec la liste de ceux qui le font).
-- **Recherche web intégrée** : Tavily si tu as une clé, sinon Wikipédia et DuckDuckGo, rien à installer. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
+- **Recherche web intégrée** : Tavily si tu as une clé, sinon Wikipédia et DuckDuckGo, rien à installer. L'IA **ouvre et lit les pages** trouvées (ou l'adresse que tu lui donnes) au lieu de se fier aux extraits, filtre par date ou par site, et cite ses sources. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
 - **Elle crée pour toi** : notes, présentations, documents, tableurs et pages HTML, avec un aperçu et un bouton « Modifier avec l'IA ».
 - **Assistant de code** : il lit le dossier, propose ses changements fichier par fichier, et la **prédiction de code** grise la suite pendant que tu tapes.
 - Dans une note, sélectionne un passage et demande à l'IA de le réécrire.
@@ -222,7 +222,7 @@ flowchart TB
 | `cloudflared` (embarqué) | Tunnel sortant Cloudflare HTTPS sans ouverture de port sur la box | `cloudflare/cloudflared:2026.12.0` (`docker/entrypoint.sh`, `src/tunnel.js`) | Sortant uniquement → `http://127.0.0.1:3000` | Inactif sans jeton ; `tunnel.token` en mode `600`, jeton retiré de l'environnement de Node |
 | `rendu` (`agent-base-memory-rendu`) | Navigateur sans écran pour l'outil MCP `screenshot` (facultatif) | `chromedp/headless-shell:latest` (`src/render.js`, profil `captures`) | Interne Compose uniquement : `rendu:9222` (aucun port hôte) | `shm_size: 256m`, limite `768m`, session éphémère en lecture seule |
 | Stockage `/data` | Source de vérité en fichiers Markdown + métadonnées + historique Git | `src/store.js`, `src/bases.js`, `src/git.js`, `src/uploads.js` | Volume local monté sur `/data` | Dossier caché `.agent-base-memory/` jamais servi par HTTP, droits `PUID:PGID` |
-| Fournisseur IA (externe) | Chat, réflexion, recherche web agentique, résumés auto, assistant & prédiction de code | `src/codeai.js`, `src/assistant.js`, `src/autosum.js`, `src/websearch.js` | Sortant vers Ollama ou API OpenAI-compatible (+ Tavily/Wikipédia/DuckDuckGo ou SearXNG) | Clé stockée côté serveur (`code-ai.json` ou `CODE_AI_KEY`), jamais exposée au navigateur |
+| Fournisseur IA (externe) | Chat, réflexion, recherche web agentique, résumés auto, assistant & prédiction de code | `src/codeai.js`, `src/assistant.js`, `src/autosum.js`, `src/websearch.js`, `src/web-tools.js`, `src/web-page.js`, `src/web-guard.js` | Sortant vers Ollama ou API OpenAI-compatible (+ Tavily/Wikipédia/DuckDuckGo ou SearXNG) | Clé stockée côté serveur (`code-ai.json` ou `CODE_AI_KEY`), jamais exposée au navigateur |
 
 ### Flux clés et cloisonnement
 

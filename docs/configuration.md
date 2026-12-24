@@ -47,6 +47,19 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `CODE_AI_CHAT_MAX_TOKENS` | `2048` | Longueur maximale d'une réponse du chatbot. |
 | `RENDER_APP_URL` | `http://memory:3000` | Adresse où le service de rendu joint l'appli. À changer seulement si le service de l'appli ne s'appelle pas `memory` dans ton compose. |
 
+### Recherche web de l'IA
+
+Le chat et l'assistant de code ont deux outils : **chercher** (mots-clés, avec un filtre de date ou de site) et **ouvrir une page** pour en lire le texte. Ils marchent aussi avec les modèles qui ne savent pas appeler d'outils. Plafonds par réponse :
+
+| Effort | Recherches | Pages lues |
+|---|---|---|
+| Rapide | 8 | 3 |
+| Normal | 20 | 8 |
+| Poussé | 50 | 20 |
+
+Une même recherche ou une même page redemandée dans les 10 minutes vient de la mémoire du serveur. Si tu écris une adresse dans ton message avec le bouton Web allumé, l'IA ouvre cette page directement. Les PDF et les pages qui n'affichent rien sans JavaScript ne sont pas lus. Ce que le serveur refuse d'ouvrir : voir [securite.md](securite.md).
+
+
 ## Compose (`.env`)
 
 | Variable | Rôle |

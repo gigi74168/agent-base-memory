@@ -10,7 +10,7 @@ import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
 import { streamChat, codeBlocks, lineDiff } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
-import { webRun, webView, favicon } from './ai-web.js';
+import { webRun, webView, webLinks, favicon } from './ai-web.js';
 import { popover } from './editors/common.js';
 import { contextMeter, deleteButton, questionnaire, npsStrip, calm } from './fx.js';
 import { composerPanel } from './composer.js';
@@ -64,17 +64,6 @@ export function shrinkImage(file, max = 1280) {
 const kindIcon = (p) => (/\.slides\.md$/i.test(p) ? 'multiples-screens' : /\.board\.json$/i.test(p) ? 'board' : /\.csv$/i.test(p) ? 'grid' : /\.html?$/i.test(p) ? 'globe' : 'paper');
 const kindName = (p) => (/\.slides\.md$/i.test(p) ? T('Présentation') : /\.board\.json$/i.test(p) ? T('Tableau de projet') : /\.csv$/i.test(p) ? T('Tableur') : /\.html?$/i.test(p) ? T('Document') : /\.md$/i.test(p) ? T('Note') : T('Fichier'));
 const noteTitle = (p) => nameOf(p).replace(/\.md$/i, '');
-// les résultats web sont cités [1], [2]… : on en fait des liens vers les pages
-const webLinks = (text, web) => {
-  if (!web?.length) return text;
-  const byN = new Map(web.filter((w) => w.n).map((w) => [w.n, w.url]));
-  // [1] ou [[1]] (si le modèle double les crochets) → lien numéroté ; un vrai lien [1](…) reste tel quel
-  return text.replace(/\[\[(\d{1,2})\]\]|\[(\d{1,2})\](?!\()/g, (all, a, b) => {
-    const n = Number(a || b);
-    return byN.has(n) ? `[[${n}](${byN.get(n)})]` : all;
-  });
-};
-
 // ctx : { setView, topbar, setNav, renderRightPanel, go, state, modal, folderPicker, openPath, isOwner }
 export async function showChatPage(ctx, id) {
   if (page?.root.isConnected) return page.open(id);
@@ -871,6 +860,13 @@ function buildPage(ctx) {
             // pendant l'écriture, les [1], [2]… deviennent déjà des liens
             if (o.results?.length) answer.web = o.results.map(({ title, url, n }) => ({ title, url, n }));
           },
+          // l'IA ouvre une page trouvée, puis l'a lue (ou pas)
+          open: (o) => {
+            webCard().open(o);
+            const s = st.open(o); if (s) think.step(s, { id: 'web', ...(o.state === 'now' ? { tool: 'open_page' } : {}) });
+            if (o.n && !answer.web?.some((w) => w.n === o.n)) answer.web = [...(answer.web || []), { title: o.title, url: o.url, n: o.n }];
+          },
+          reset: () => { if (wrote) think.retract('write'); answer.content = ''; wrote = false; paint(); },
           think: (t) => think.thought(t),
           // « Écrit la réponse » seulement pour du vrai texte (pas une ligne « @search … » ou « @read … »)
           delta: (t) => { answer.content += t; if (!wrote && /\S/.test(answer.content) && !/^\s*@/.test(answer.content)) { wrote = true; think.step(st.write(), { id: 'write' }); } if (!raf) raf = requestAnimationFrame(paint); },

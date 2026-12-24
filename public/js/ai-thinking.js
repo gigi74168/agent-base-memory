@@ -327,6 +327,12 @@ export function stepsFor(mode, { context, target, web = false } = {}) {
       const n = o?.found ?? o?.results?.length ?? 0;
       return n === 0 ? T('Rien trouvé sur le web') : n === 1 ? T('Trouve 1 page web') : T('Trouve {n} pages web', { n });
     },
+    open(o) {
+      const site = (() => { try { return new URL(o.url).hostname.replace(/^www\./, ''); } catch { return ''; } })();
+      if (o.state === 'now') return T('Ouvre {site}', { site });
+      if (o.state === 'err') return T('Page illisible : {site}', { site });
+      return T('A lu « {title} »', { title: o.title || site });
+    },
     write() { return mode === 'code' ? T('Écrit le code') : T('Écrit la réponse'); },
   };
 }
