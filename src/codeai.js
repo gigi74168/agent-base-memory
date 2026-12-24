@@ -373,7 +373,8 @@ export class CodeAI {
   // tools : outils au format OpenAI ([{ type: 'function', function: { name, description, parameters } }]) ;
   // la réponse a alors toolCalls ([{ id, name, args }]). Un fournisseur qui refuse les outils (400/422)
   // est relancé sans, et retenu : toolsRefused = true, l'appelant passe aux lignes « @search ».
-  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null, model = '' } = {}) {
+  // withoutTools : () => messages à envoyer à la place dans ce cas (consignes sans outils, v0.18.5).
+  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null, model = '', withoutTools = null } = {}) {
     const s = this.chatSettings();
     // v0.17.8 : modèle choisi dans la barre de saisie (un des modèles du fournisseur)
     if (model && typeof model === 'string') s.model = model.trim().slice(0, 200);
@@ -419,8 +420,9 @@ export class CodeAI {
       : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
     this.noTools ||= new Set();
     let toolsRefused = false;
+    const plain = () => { if (withoutTools) body.messages = withImages(withoutTools(), ollama); };
     if (tools?.length) {
-      if (this.noTools.has(thinkKey)) toolsRefused = true;
+      if (this.noTools.has(thinkKey)) { toolsRefused = true; plain(); }
       else body.tools = tools;
     }
     // appels d'outils reçus (en morceaux chez OpenAI : on recolle les arguments par index)
@@ -455,6 +457,7 @@ export class CodeAI {
           this.noTools.add(thinkKey);
           toolsRefused = true;
           delete body.tools;
+          plain();
           try {
             res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
           } catch (e) {
@@ -617,8 +620,9 @@ export class CodeAI {
       }
       const toolCalls = calls.filter((c) => c?.name).map((c, i) => {
         let args = c.args;
-        if (!args) { try { args = JSON.parse(c.raw || '{}'); } catch { args = {}; } }
-        return { id: c.id || `call_${i + 1}`, name: c.name, args: args && typeof args === 'object' ? args : {} };
+        let broken = null; // arguments coupés par la limite de longueur : l'outil sauve ce qu'il peut
+        if (!args) { try { args = JSON.parse(c.raw || '{}'); } catch { args = {}; broken = c.raw; } }
+        return { id: c.id || `call_${i + 1}`, name: c.name, args: args && typeof args === 'object' ? args : {}, ...(broken ? { broken } : {}) };
       });
       // coupée par la limite de tokens (ou par la taille max du texte) : l'appelant peut demander la suite
       const truncated = !toolCalls.length && (stop === 'length' || stop === 'max_tokens' || text.length > MAX_CHAT_OUT);

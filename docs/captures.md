@@ -49,6 +49,10 @@ curl -H "Authorization: Bearer abm_..." \
   "https://memoire.ton-domaine.fr/api/v1/screenshot?path=cours/oral.slides.md&slide=2" -o diapo2.png
 ```
 
+## Avec l'assistant de code
+
+L'[assistant de code](editeurs.md#assistant-de-code) regarde l'aperçu de ses pages même sans ce service. S'il est activé et que le modèle accepte les images, il reçoit en plus des captures de sa version de travail, avant qu'elle soit enregistrée. La page est servie par une adresse à jeton secret, valable une minute et quelques lectures, sans session, dans un cadre isolé.
+
 ## Sécurité
 
 - Le service « rendu » n'ouvre **aucun port** vers l'extérieur : seule l'appli lui parle, sur le réseau interne du compose.

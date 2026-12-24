@@ -7,6 +7,8 @@
 // v0.17.8 : un vrai assistant. Il voit les numéros de ligne et peut ne changer que quelques lignes
 // (blocs « file=… lines=12-18 » ou « after=12 »), il cherche sur le web (doc, erreurs) quand c'est prêt,
 // on peut lui ajouter des fichiers du dossier, et les discussions sont gardées (historique par dossier).
+// v0.18.5 : il a des outils (lire, chercher, modifier, vérifier) et regarde l'aperçu des pages qu'il fait
+// (voir ai-preview.js et src/code-tools.js) ; ce qu'il propose s'applique toujours ici.
 import { T } from './i18n.js';
 import { h, ico, toast } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
@@ -15,6 +17,7 @@ import { revealWords } from './ai-reveal.js';
 import { streamChat, codeBlocks, lineDiff, diffView, applyLineEdits } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 import { composerPanel } from './composer.js';
+import { previewDock, toolStep, lookStep, lookResult } from './ai-preview.js';
 
 let panel = null;
 // Discussions de l'assistant de code, gardées sur cet appareil (40 au plus, les plus récentes d'abord).
@@ -75,6 +78,7 @@ export function openAssistant(opts = {}) {
   const SUGGEST = [T('Explique ce code'), T('Trouve les bugs et corrige-les'), T('Ajoute des tests pour ce fichier'), T('Découpe ce fichier en plusieurs fichiers')];
   const history = h('div', { class: 'ai-history', 'data-ai-history-list': '', hidden: true });
   const ctxBar = h('div', { class: 'ai-ctx', 'data-ai-ctx': '' });
+  const look = previewDock(); // hors de la liste : un cadre déplacé dans la page se rechargerait
   // v0.17.8 : façon de travailler (menu « mode » de la nouvelle zone de message)
   const MODES = [
     { value: 'edit', icon: 'code', label: T('Proposer'), desc: T('Propose les modifications, tu les appliques') },
@@ -105,6 +109,7 @@ export function openAssistant(opts = {}) {
       h('button', { class: 'icon-btn', type: 'button', title: T('Fermer'), 'aria-label': T('Fermer l\'assistant'), onclick: () => close() }, ico('cross'))),
     history,
     list,
+    look.el,
     h('footer', { class: 'ai-foot' }, cpanel.el));
   const setWide = (on) => {
     box.classList.toggle('wide', on); wide.setAttribute('aria-pressed', String(on));
@@ -147,7 +152,7 @@ export function openAssistant(opts = {}) {
     const before = await current(target);
     if (before == null) throw new Error(T('Fichier introuvable : {name}', { name: target }));
     const done = m.lineDone?.[target] || [];
-    return { before, ...applyLineEdits(before, blocks.map((b) => ({ range: b.range, code: b.code, k: b.k })), done) };
+    return { before, ...applyLineEdits(before, blocks.map((b) => ({ range: b.range, code: b.code, k: b.k, sum: b.sum })), done) };
   }
 
   function bubble(m, i) {
@@ -162,7 +167,7 @@ export function openAssistant(opts = {}) {
     el.append(body);
     const pending = m.done ? fileBlocks(m).filter((b) => !(m.applied || []).includes(b.k)) : [];
     if (pending.length > 1) {
-      el.append(h('div', { class: 'ai-apply-all' }, h('button', { class: 'btn primary', type: 'button', 'data-ai-apply-all': '', onclick: (e) => applyAll(m, pending, e.currentTarget) }, ico('check', 'ic-s'), T('Tout appliquer ({n} fichiers)', { n: pending.length }))));
+      el.append(h('div', { class: 'ai-apply-all' }, h('button', { class: 'btn primary', type: 'button', 'data-ai-apply-all': '', onclick: (e) => applyAll(m, pending, e.currentTarget) }, ico('check', 'ic-s'), new Set(pending.map(targetOf)).size > 1 ? T('Tout appliquer ({n} fichiers)', { n: new Set(pending.map(targetOf)).size }) : T('Tout appliquer ({n} modifications)', { n: pending.length }))));
     }
     return el;
   }
@@ -272,6 +277,7 @@ export function openAssistant(opts = {}) {
   function startNew() {
     if (busy) busy.abort();
     persist();
+    look.clear();
     conv = { id: newId(), path: code.path, folder, title: '', at: Date.now(), msgs: [] };
     msgs = conv.msgs;
     history.hidden = true;
@@ -288,7 +294,7 @@ export function openAssistant(opts = {}) {
     history.replaceChildren(h('div', { class: 'ai-history-head' }, h('b', { text: T('Discussions dans {folder}', { folder: folder || T('racine') }) }),
       h('button', { class: 'btn ghost small', type: 'button', onclick: () => startNew() }, ico('plus', 'ic-s'), T('Nouvelle'))),
     ...(list.length ? list.map((c) => h('div', { class: `ai-history-item${c.id === conv.id ? ' on' : ''}`, 'data-ai-conv': c.id },
-      h('button', { class: 'ai-history-open', type: 'button', onclick: () => { if (busy) busy.abort(); persist(); conv = c; msgs = c.msgs || []; history.hidden = true; draw(); } },
+      h('button', { class: 'ai-history-open', type: 'button', onclick: () => { if (busy) busy.abort(); persist(); look.clear(); conv = c; msgs = c.msgs || []; history.hidden = true; draw(); } },
         h('span', { class: 'ai-history-title', text: c.title || T('Sans titre') }),
         h('small', { class: 'muted', text: `${nameOf(c.path || '')} · ${ago(c.at)} · ${T('{n} messages', { n: (c.msgs || []).length })}` })),
       h('button', { class: 'icon-btn small', type: 'button', title: T('Supprimer'), 'aria-label': T('Supprimer la discussion'), 'data-ai-conv-del': '', onclick: () => {
@@ -360,7 +366,7 @@ export function openAssistant(opts = {}) {
     input.value = ''; grow();
     const sel = code.getSelection();
     const content = code.getContent();
-    const ctx = { path: code.path, language: code.language || '', content, folder, files: [...pinned], web: webReady && webOn, mode: codeMode };
+    const ctx = { path: code.path, language: code.language || '', content, folder, files: [...pinned], web: webReady && webOn, mode: codeMode, preview: true };
     let range = null;
     if (sel?.text?.trim()) { ctx.selection = sel.text; ctx.selFrom = lineOf(content, sel.from); ctx.selTo = lineOf(content, sel.to); range = { from: sel.from, to: sel.to, text: sel.text }; }
     base.clear();
@@ -374,7 +380,7 @@ export function openAssistant(opts = {}) {
     const ctrl = new AbortController();
     busy = ctrl; stop.hidden = false; send.hidden = true;
     const el = () => list.querySelector(`.ai-msg[data-i="${msgs.indexOf(answer)}"] .ai-text`);
-    let raf = 0; let wrote = false;
+    let raf = 0; let wrote = false; let fixing = false;
     const paint = () => { raf = 0; const b = el(); if (b) { fill(b, answer); list.scrollTop = list.scrollHeight; } };
     try {
       await streamChat({
@@ -386,6 +392,14 @@ export function openAssistant(opts = {}) {
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); answer.reads.push(...(o.read || [])); draw(); },
           search: () => { answer.content = ''; wrote = false; draw(); },
           web: (o) => { const t = st.web(o); if (t) think.step(t); },
+          // v0.18.5 : ce que l'IA fait avec ses outils, et l'aperçu qu'elle regarde
+          tool: (o) => { const t = toolStep(o, { fixing }); if (t) think.step(t, { kind: 'tool' }); },
+          preview: (o) => { think.step(lookStep(o), { kind: 'tool' }); look.run(o); },
+          previewed: (o) => {
+            look.result(o);
+            if (!o.refused) fixing = Boolean(o.errors);
+            think.detail({ sub: [lookResult(o)] });
+          },
         },
       });
       answer.done = true;
@@ -397,6 +411,7 @@ export function openAssistant(opts = {}) {
     } finally {
       cancelAnimationFrame(raf);
       answer.thought = think.done({ stopped: ctrl.signal.aborted }); delete answer.live;
+      if (ctrl.signal.aborted) look.stop();
       busy = null; stop.hidden = true; send.hidden = false;
       persist();
       draw();
@@ -422,6 +437,7 @@ export function openAssistant(opts = {}) {
   function close({ keepFocus = false } = {}) {
     if (busy) busy.abort();
     document.removeEventListener('keydown', onKey);
+    look.clear();
     box.remove();
     document.body.classList.remove('ai-open');
     if (panel?.box === box) panel = null;

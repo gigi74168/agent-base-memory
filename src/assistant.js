@@ -5,8 +5,10 @@
 //   la liste des fichiers du dossier et une partie de leur contenu ; elle peut demander à lire un fichier
 //   (lignes « @read chemin ») et proposer de modifier ou créer plusieurs fichiers d'un coup
 //   (un bloc de code par fichier, avec « file=chemin »). L'appli applique chaque bloc en un clic.
+//   Ses outils (modifier, vérifier, voir l'aperçu) sont dans code-tools.js, ses consignes dans code-prompt.js.
 import { badRequest } from './errors.js';
 import { cleanRelPath, dirName, fileKind, TEXT_KINDS } from './paths.js';
+import { codePrompts } from './code-prompt.js';
 
 const MAX_HISTORY = 20; // messages gardés de la conversation
 const MAX_MSG = 20_000; // caractères par message
@@ -251,33 +253,6 @@ const NOTES_SYSTEM = [
   'Choose a clear file name and a sensible folder (the chosen folder if there is one). The user then clicks Create to save it in their base. Do not use file= for anything else.',
 ].join(' ');
 
-// v0.17.8 : un vrai agent de code. Il voit les fichiers avec leurs numéros de ligne, peut ne changer
-// que quelques lignes (lines=A-B, after=N), chercher sur le web (doc d'une API, message d'erreur…) et
-// lire d'autres fichiers avant de répondre.
-const CODE_SYSTEM = [
-  'You are an expert software engineer working as a coding agent inside the code editor of the user\'s workspace (a self-hosted knowledge base where code files live next to Markdown notes).',
-  'The user works on the file shown below, inside the folder "{folder}". Files are shown with line numbers ("  12 | code"): the numbers are NOT part of the code.',
-  'Answer in the language of the user\'s last message, briefly and precisely, using Markdown.',
-  '',
-  'How you work:',
-  '1. Understand the request and the code first. If a file you need is not shown, read it (tool read_file, or a reply made ONLY of lines "@read path/to/file").',
-  '{web}',
-  '2. Find the real cause before changing anything. Do not invent functions, options or files that do not exist.',
-  '3. Make the smallest change that fully solves the problem; keep the existing style, indentation, names and comments.',
-  '4. Say in one or two sentences what you change and why, then give the edits. After the edits, mention anything the user must check or run.',
-  '',
-  'How to give edits (the editor shows each one with Apply and a diff):',
-  '- Change some lines of an existing file: a fenced block whose opening line is the language, file=<path> and lines=<first>-<last> (line numbers of the version shown). Its content REPLACES exactly those lines, so include every line of that range that must stay. Example:\n```js file={example_open} lines=12-15\n...new lines 12 to 15...\n```',
-  '- Insert new lines without removing any: after=<line> instead of lines= (after=0 inserts at the very top).',
-  '- Delete lines: lines=<first>-<last> with an empty block.',
-  '- Several edits in one file are fine: always use the line numbers of the version shown, never renumber, and never let two edits overlap.',
-  '- New file, or a change touching most of a file: file=<path> without lines=, holding the COMPLETE file (no "..." and no "rest unchanged").',
-  '- Never copy the line numbers or the " | " into the code. Always give the full path in file=, written like the paths below.',
-  '{selection}',
-  'If the user only asks a question, answer without edits unless code helps. Never delete files.',
-].join('\n');
-const CODE_WEB = '   You can search the web (tool web_search, or a reply made ONLY of lines "@search keywords") for library docs, API changes, error messages or versions you are not sure about; then answer with what you found.';
-
 // Fichier avec ses numéros de ligne, pour que l'IA puisse viser des lignes précises.
 export function numbered(text, start = 1) {
   const lines = String(text ?? '').replace(/\n$/, '').split('\n');
@@ -286,10 +261,10 @@ export function numbered(text, start = 1) {
 }
 
 // Construit la conversation complète (avec les notes ou le dossier) et la liste des sources.
-export async function buildConversation(store, { messages, mode = 'notes', context = {}, effort = 'medium', notes: useNotes = true, web = false } = {}) {
+export async function buildConversation(store, { messages, mode = 'notes', context = {}, effort = 'medium', notes: useNotes = true, web = false, preview = false } = {}) {
   const list = cleanMessages(messages);
   const lastUser = list.filter((m) => m.role === 'user').slice(-2).map((m) => m.content).join(' ');
-  if (mode === 'code') return codeConversation(store, list, lastUser, context, { web });
+  if (mode === 'code') return codeConversation(store, list, lastUser, context, { web, preview });
 
   const folders = cleanFolders(context.folders);
   const pinnedPaths = (Array.isArray(context.notes) ? context.notes : []).slice(0, 4);
@@ -322,7 +297,7 @@ export async function buildConversation(store, { messages, mode = 'notes', conte
   };
 }
 
-async function codeConversation(store, list, lastUser, context, { web = false } = {}) {
+async function codeConversation(store, list, lastUser, context, { web = false, preview = false } = {}) {
   const filePath = safePath(context.path) || 'sans-titre.txt';
   const language = String(context.language || '').slice(0, 40);
   const content = typeof context.content === 'string' ? context.content : '';
@@ -356,19 +331,19 @@ async function codeConversation(store, list, lastUser, context, { web = false } 
   const selLines = sel && Number.isInteger(context.selFrom) && Number.isInteger(context.selTo) && context.selFrom > 0 && context.selTo >= context.selFrom
     ? ` (lines ${context.selFrom}-${context.selTo})` : '';
   const selRule = sel
-    ? `The user selected part of the open file${selLines}: their request is about that part. A code block WITHOUT file= replaces only that selection; prefer file=…  lines=… edits.`
-    : 'A code block without file= replaces the whole open file: prefer file=… lines=… edits for small changes.';
+    ? `The user selected part of the open file${selLines}: their request is about that part. A code block WITHOUT file= replaces only that selection; prefer precise edits (edit_file, or file=… lines=…).`
+    : 'A code block without file= replaces the whole open file: prefer precise edits for small changes.';
   let ctx = `Workspace folder: ${folder || '(root of the base)'}\nOpen file: ${filePath}${language ? ` (${language})` : ''}, ${content.split('\n').length} lines\n\n`;
   if (sel) ctx += `Selected part of the open file${selLines}:\n\`\`\`\n${sel}\n\`\`\`\n\nWhole open file:\n\`\`\`\n${numbered(content.slice(0, MAX_FILE))}\n\`\`\``;
   else ctx += `\`\`\`\n${numbered(content)}\n\`\`\``;
   if (listed.length) ctx += `\n\nOther files in the folder:\n${listed.map((f) => `- ${f.path}`).join('\n')}`;
   if (shown.length) ctx += `\n\n${shown.map((f) => `### ${f.path}${f.cut ? ' (cut: read it whole before editing)' : ''}\n\`\`\`\n${numbered(f.content)}\n\`\`\``).join('\n\n')}`;
-  const how = context.mode === 'plan'
-    ? '\n\nMode PLAN: first give a short numbered plan of the change (files, functions, lines) and ask the user to confirm. Give the edits only once the user has approved a plan.'
-    : context.mode === 'ask' ? '\n\nMode QUESTION: answer and explain; do not give file edits (code examples are fine without file=).' : '';
-  const system = (CODE_SYSTEM + how).replaceAll('{folder}', folder || '/').replace('{example_open}', filePath).replace('{selection}', selRule).replace('{web}', web ? CODE_WEB : '');
+  // v0.18.5 : consignes pour un modèle qui a des outils ; « prompts.plain » les remplace s'il n'en a pas (voir code-prompt.js)
+  const prompts = codePrompts({ folder, example: filePath, selection: selRule, web, preview, mode: context.mode });
   return {
-    messages: [{ role: 'system', content: `${system}\n\n${ctx}` }, ...list],
+    messages: [{ role: 'system', content: `${prompts.native}\n\n${ctx}` }, ...list],
+    prompts,
+    shown: [filePath, ...shown.map((f) => f.path), ...pinned],
     sources: shown.map((f) => ({ path: f.path, title: f.title })),
     target: sel ? 'selection' : 'file',
     folder,

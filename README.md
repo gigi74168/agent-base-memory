@@ -109,7 +109,7 @@ Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou u
 - **Mode réflexion** : pour les modèles qui savent réfléchir (Qwen 3, DeepSeek R1, Gemma 4…), on voit le raisonnement dans un bloc repliable. Le bouton **Tester** dit si le modèle réfléchit vraiment, et sinon pourquoi (paramètre ignoré par le fournisseur, modèle qui ne réfléchit pas chez lui, avec la liste de ceux qui le font).
 - **Recherche web intégrée** : Tavily si tu as une clé, sinon Wikipédia et DuckDuckGo, rien à installer. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
 - **Elle crée pour toi** : notes, présentations, documents, tableurs et pages HTML, avec un aperçu et un bouton « Modifier avec l'IA ».
-- **Assistant de code** : il lit le dossier, propose ses changements fichier par fichier, et la **prédiction de code** grise la suite pendant que tu tapes.
+- **Assistant de code** : il lit le dossier, propose ses changements fichier par fichier, **regarde l'aperçu** de la page qu'il crée et corrige ses erreurs, et la **prédiction de code** grise la suite pendant que tu tapes.
 - Dans une note, sélectionne un passage et demande à l'IA de le réécrire.
 - Par compte : l'IA est coupée par défaut pour les invités, tu l'actives pour qui tu veux.
 
