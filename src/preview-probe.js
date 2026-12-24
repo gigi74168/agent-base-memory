@@ -84,7 +84,8 @@ export function probe(steps) {
       || (act === 'click' ? [...D.querySelectorAll('body *')].reverse().find((x) => seen(x) && cut(x.innerText, 200).toLowerCase() === low) : null) || null;
   };
   // une page isolée ne quitte pas sa place : les liens vers l'extérieur sont notés, pas suivis
-  const outside = (e) => { const a = e.target?.closest?.('a[href]'); if (a && !e.defaultPrevented && !String(a.getAttribute('href')).startsWith('#')) { e.preventDefault(); add(logs, { kind: 'link', text: cut(`would open ${a.getAttribute('href')}`, 200) }, 12); } };
+  let went = '';
+  const outside = (e) => { const a = e.target?.closest?.('a[href]'); if (a && !e.defaultPrevented && !String(a.getAttribute('href')).startsWith('#')) { e.preventDefault(); went = cut(a.getAttribute('href'), 120); add(logs, { kind: 'link', text: cut(`would open ${a.getAttribute('href')}`, 200) }, 12); } };
   // Un cadre sans « allow-forms » n'envoie pas l'évènement submit : on l'envoie à la place du navigateur.
   const submit = (form, by) => {
     if (!form.noValidate && !by?.formNoValidate && !form.checkValidity()) { const bad = [...form.elements].find((x) => x.willValidate && !x.checkValidity()); return `the browser refuses the form: ${name(bad || form)} is not valid (${cut(bad?.validationMessage, 100)})`; }
@@ -135,7 +136,7 @@ export function probe(steps) {
     else Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? W.HTMLTextAreaElement.prototype : W.HTMLInputElement.prototype, 'value').set.call(el, s.text); // passe aussi avec React
     el.dispatchEvent(new InputEvent('input', { bubbles: true, data: s.text }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return { el: n, fail: '' };
+    return { el: n, fail: '', value: cut(el.isContentEditable ? el.textContent : el.type === 'password' ? '***' : el.value, 80) };
   };
   async function tryPage() {
     if (!D.body) return;
@@ -144,12 +145,12 @@ export function probe(steps) {
       const before = textLines(); const errs = errors.length; let changes = 0;
       const eye = new MutationObserver((l) => { changes += l.length; });
       eye.observe(D.body, { subtree: true, childList: true, attributes: true, characterData: true });
-      let out;
+      let out; went = '';
       try { out = act(s); } catch (e) { out = { fail: cut(e, 200) }; }
       await wait(320);
       changes += eye.takeRecords().length; eye.disconnect();
       const after = textLines();
-      tried.push({ said: s.said, ...out, added: after.filter((l) => !before.includes(l)).slice(0, 6), removed: before.filter((l) => !after.includes(l)).slice(0, 6), changes, errors: errors.length - errs });
+      tried.push({ said: s.said, ...out, link: went, added: after.filter((l) => !before.includes(l)).slice(0, 6), removed: before.filter((l) => !after.includes(l)).slice(0, 6), changes, errors: errors.length - errs });
       if (out.fail) break; // la suite dépend de cette étape
     }
   }

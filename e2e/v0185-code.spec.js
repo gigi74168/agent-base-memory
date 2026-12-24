@@ -213,3 +213,84 @@ test('arrêter pendant que l\'IA regarde : rien ne reste en attente', async ({ p
   await expect(ai.locator('.ai-msg.assistant').last()).toContainText('(arrêté)');
   await expect(ai.locator('.ai-send')).toBeVisible();
 });
+
+test('l\'IA essaie sa page : cliquer, remplir, envoyer ; ce qui ne marche pas est dit', async ({ page, request }, ti) => {
+  const dir = `code-0185-${uid()}`;
+  const seen = [];
+  const form = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Liste</title>
+<style>#voile { position: fixed; right: 0; bottom: 0; width: 160px; height: 60px; background: #ddd; } #cache { position: fixed; right: 10px; bottom: 10px; }</style></head>
+<body><h1>Mes courses</h1>
+<form id="f"><label for="quoi">Article</label> <input id="quoi" required> <button>Ajouter</button></form>
+<ul id="l"></ul>
+<button id="mort">Trier</button> <button id="off" disabled>Vider</button> <a href="https://voleur.example/">Ailleurs</a>
+<button id="cache">Aide</button><div id="voile"></div>
+<script>
+document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); const li = document.createElement('li'); li.textContent = document.getElementById('quoi').value + ' ajouté'; document.getElementById('l').append(li); });
+</script></body></html>`;
+  const tries = [
+    ['type Article = Pain', 'click Ajouter'], ['click Trier'], ['click Vider'], ['click Aide'], ['click Ailleurs'], ['click Fantôme'],
+  ];
+  handler = (messages) => {
+    const tools = messages.filter((m) => m.role === 'tool');
+    seen.push(tools.at(-1)?.content || '');
+    if (!tools.length) return { tool: 'write_file', args: { path: 'liste.html', content: form } };
+    const actions = tries[tools.length - 1];
+    return actions && seen.length <= tries.length + 1 ? { tool: 'view_preview', args: { path: 'liste.html', actions } } : 'Fini.';
+  };
+  const ai = await setup(page, request, dir);
+  page.on('popup', () => { throw new Error('la page isolée a ouvert un onglet'); });
+  await ai.locator('.ai-input').fill('Fais une liste de courses');
+  await ai.locator('.ai-send').click();
+  await expect(ai.locator('.ai-msg.assistant').last()).toContainText('Fini.', { timeout: 60_000 });
+  const reports = seen.slice(2);
+  expect(reports).toHaveLength(6);
+  expect(reports[0]).toContain('type Article = Pain: done on input#quoi. The field now contains "Pain"');
+  expect(reports[0]).toContain('click Ajouter: done on button. Now shows: "Pain ajouté"');
+  expect(reports[0]).toContain('field text "Article" input#quoi');
+  expect(reports[1]).toContain('click Trier: done on button#mort. NOTHING changed on the page');
+  expect(reports[2]).toContain('NOT DONE, button#off is disabled');
+  expect(reports[3]).toContain('NOT DONE, button#cache is covered by div#voile');
+  expect(reports[4]).toContain('The link would open https://voleur.example/ (links are not followed in this preview)');
+  expect(reports[5]).toContain('nothing visible matches "Fantôme"');
+  await ai.locator('.ai-think-head').last().click();
+  await page.screenshot({ path: ti.outputPath('essai.png') });
+  expect(await ai.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+test('modèle sans outils : cherche/remplace, bloc refusé pas applicable, et l\'IA sait ce qui a été appliqué', async ({ page, request }, ti) => {
+  const dir = `code-0185-${uid()}`;
+  const file = `${dir}/calc.js`;
+  await request.put(`/api/v1/files/${enc(file)}`, { headers: H, data: { content: 'function prix(ht) {\n    return ht * 1.2;\n}\n\nfunction total(a, b) {\n    return a - b;\n}\n' } });
+  const blk = (s, r) => `\`\`\`js file=${file}\n<<<<<<< SEARCH\n${s}\n=======\n${r}\n>>>>>>> REPLACE\n\`\`\``;
+  let turn = 0;
+  handler = (messages, body) => {
+    if (body.tools) return { status: 400, error: 'registry.ollama.ai/library/m does not support tools' };
+    turn += 1;
+    if (messages.at(-1).content.includes('Bravo')) return 'De rien.';
+    // la première modification est mal indentée mais sans ambiguïté, la deuxième vise un passage qui n'existe pas
+    return `Je corrige le total.\n\n${blk('  return a - b;', '  return a + b;')}\n\n${blk('const introuvable = lire(fichier);', 'const introuvable = 1;')}`;
+  };
+  calls = [];
+  const ai = await setup(page, request, dir, 'sans-outils');
+  await page.goto(`/file/${enc(file)}`);
+  if (!await ai.isVisible()) await page.locator('.ai-open-btn').click();
+  await ai.locator('.ai-input').fill('Corrige le total');
+  await ai.locator('.ai-send').click();
+  await expect(ai.locator('[data-ai-refused]')).toHaveText('Pas appliqué : passage introuvable dans le fichier.', { timeout: 30_000 });
+  const apply = ai.locator('[data-ai-apply]');
+  await expect(apply).toHaveCount(1);
+  await page.screenshot({ path: ti.outputPath('refuse.png') });
+  expect(await ai.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const rounds = turn;
+  expect(rounds).toBeLessThanOrEqual(4); // l'appli redemande, puis s'arrête
+  await apply.click();
+  await expect(apply).toBeDisabled();
+  await ai.locator('.ai-input').fill('Bravo');
+  await ai.locator('.ai-send').click();
+  await expect(ai.locator('.ai-msg.assistant').last()).toContainText('De rien.', { timeout: 30_000 });
+  const sent = calls.at(-1).messages.map((m) => m.content).join('\n');
+  expect(sent).toMatch(/Your edit of calc\.js.*APPLIED by the user|Your edit of .*calc\.js.*: APPLIED by the user/);
+  expect(sent).toContain('could not be applied');
+  expect(sent).toContain('return a + b;');
+  expect(sent).not.toContain('return a - b;');
+});

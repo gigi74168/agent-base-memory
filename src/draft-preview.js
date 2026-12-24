@@ -217,7 +217,7 @@ export function cleanReport(r) {
     wide: arr(r.wide, 6).map(box), contrast: arr(r.contrast, 6).map((e) => ({ el: one(e.el, 80), text: one(e.text, 60), ratio: Math.round((Number(e.ratio) || 0) * 10) / 10, fg: one(e.fg, 30), bg: one(e.bg, 30) })),
     empty: arr(r.empty, 5).map(box), clipped: arr(r.clipped, 5).map((e) => ({ ...box(e), text: one(e.text, 60) })), covered: arr(r.covered, 5).map((e) => ({ ...box(e), by: one(e.by, 80) })),
     controls: arr(r.controls, 25).map((e) => ({ ...box(e), role: one(e.role, 20), name: one(e.name, 60), state: one(e.state, 80) })),
-    steps: arr(r.steps, 8).map((e) => ({ said: one(e.said, 120), el: one(e.el, 80), fail: one(e.fail, 200), added: (Array.isArray(e.added) ? e.added : []).slice(0, 6).map((x) => one(x, 120)), removed: (Array.isArray(e.removed) ? e.removed : []).slice(0, 6).map((x) => one(x, 120)), changes: num(e.changes), errors: num(e.errors) })),
+    steps: arr(r.steps, 8).map((e) => ({ said: one(e.said, 120), el: one(e.el, 80), fail: one(e.fail, 200), value: one(e.value, 80), link: one(e.link, 120), added: (Array.isArray(e.added) ? e.added : []).slice(0, 6).map((x) => one(x, 120)), removed: (Array.isArray(e.removed) ? e.removed : []).slice(0, 6).map((x) => one(x, 120)), changes: num(e.changes), errors: num(e.errors) })),
     main: arr(r.main, 30).map((e) => ({ ...box(e), text: one(e.text, 60) })), text: str(r.text, 1800).trim(),
   };
 }
@@ -254,7 +254,7 @@ function deviceText(k, r, page) {
   list('Text cut off', r.clipped.map((e) => `${e.el} "${e.text}" at ${pos(e)}`));
   list('Buttons or links covered by something else', r.covered.map((e) => `${e.el} at ${pos(e)} covered by ${e.by}`));
   if (r.steps.length) {
-    const tell = r.steps.map((s, i) => `${i + 1}. ${s.said}: ${s.fail ? `NOT DONE, ${s.fail}` : `done on ${s.el}. ${s.added.length || s.removed.length ? [s.added.length ? `Now shows: ${s.added.map((x) => `"${x}"`).join(', ')}` : '', s.removed.length ? `No longer shows: ${s.removed.map((x) => `"${x}"`).join(', ')}` : ''].filter(Boolean).join('. ') : s.changes ? 'The text is the same, but the page changed (style or attributes)' : 'NOTHING changed on the page'}${s.errors ? `. ${s.errors} new JavaScript error(s), see above` : ''}`}`);
+    const tell = r.steps.map((s, i) => `${i + 1}. ${s.said}: ${s.fail ? `NOT DONE, ${s.fail}` : `done on ${s.el}. ${s.added.length || s.removed.length ? [s.added.length ? `Now shows: ${s.added.map((x) => `"${x}"`).join(', ')}` : '', s.removed.length ? `No longer shows: ${s.removed.map((x) => `"${x}"`).join(', ')}` : ''].filter(Boolean).join('. ') : s.changes ? 'The text is the same, but the page changed (style or attributes)' : s.link ? `The link would open ${s.link} (links are not followed in this preview)` : s.value ? `The field now contains "${s.value}"` : 'NOTHING changed on the page'}${s.errors ? `. ${s.errors} new JavaScript error(s), see above` : ''}`}`);
     L.push('What happened when the page was tried (the rest of this report describes it AFTER these actions):', ...tell);
   }
   if (k === 'phone' && !r.viewport) L.push('No <meta name="viewport">: on a real phone the page would be shown tiny.');

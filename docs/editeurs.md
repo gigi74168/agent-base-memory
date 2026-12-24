@@ -186,6 +186,11 @@ Dans un fichier de code, bouton **Assistant** (ou ✨, ou **Ctrl+J**) : l'assist
 - **Rien n'est enregistré sans toi** : il travaille sur une copie en mémoire. À la fin, chaque changement a son cadre : le chemin, **nouveau** ou **+x −y** lignes, **Appliquer**, **Voir les changements**, **Copier**. **Tout appliquer** fait tout d'un coup, et le mode **Auto** applique tout seul.
 - Si tu as modifié le fichier pendant qu'il travaillait, ses changements retrouvent leur place. Si les lignes visées ont changé, l'appli refuse au lieu d'écrire au mauvais endroit.
 - Sur le fichier ouvert, la modification passe par l'éditeur : **Ctrl+Z** annule. Avec une sélection, **Remplacer la sélection**.
+- Un passage recopié avec de petites erreurs (espaces, guillemets, numéros de ligne) est retrouvé s'il n'y a qu'un endroit possible. Sinon rien n'est changé, et l'IA doit préciser. Du code raccourci (`...`, « le reste est inchangé ») est refusé.
+- Un bloc marqué **Pas appliqué** n'a pas de bouton : l'IA n'a pas retrouvé le passage. Tu peux le copier, ou lui redemander.
+- Il sait ce que tu as **appliqué** ou laissé de côté dans la discussion.
+- **Gros fichier** (jusqu'à 400 000 caractères) ou petit modèle : il reçoit le début, ta sélection et le plan du fichier, puis lit le reste par morceaux. Sélectionne le passage qui t'intéresse pour aller plus vite.
+- S'il tourne en rond, l'appli l'arrête et il conclut avec ce qu'il a.
 - En **Plan d'abord** et **Question**, il n'a pas les outils pour modifier.
 - Il ne supprime jamais de fichier. **Agrandir** donne un panneau plus large.
 
@@ -193,11 +198,14 @@ Dans un fichier de code, bouton **Assistant** (ou ✨, ou **Ctrl+J**) : l'assist
 
 Quand il travaille sur une page (`.html`, `.svg`, `.md`, ou un `.css` / `.js` qu'une page utilise), ton navigateur affiche sa version de travail dans le panneau, en taille **ordinateur** et **téléphone** (touche un nom pour agrandir). L'IA reçoit un **rapport** : erreurs JavaScript avec leur ligne, fichiers qui ne chargent pas, texte visible, place et taille des éléments, débordements, contrastes trop faibles, zones vides. Elle corrige, puis regarde encore (6 fois au plus par réponse). Si elle oublie de regarder, l'appli vérifie à sa place et lui renvoie les erreurs.
 
+- Il peut **essayer la page** : cliquer sur un bouton, remplir un champ, choisir dans une liste, appuyer sur une touche. Il apprend ce qui a changé, ou pourquoi ça n'a pas marché (bouton désactivé, caché, recouvert). Les liens vers d'autres sites ne sont pas suivis.
 - Ça marche **sans rien installer**. Avec le service [rendu](captures.md) et un modèle qui voit les images, l'IA reçoit en plus de vraies **captures**. Le panneau dit toujours ce qu'elle a eu : captures, ou rapport écrit.
 - Les fichiers voisins (css, js, images) sont inclus dans cet aperçu. L'aperçu normal d'une page dans l'appli, lui, ne les charge pas : pour une page à garder dans l'appli, mets tout dans le `.html`.
 - La page est isolée : pas d'accès à l'appli, à ta session ni à tes notes. Elle ne peut charger que des bibliothèques, polices et images de quelques sites connus (jsDelivr, unpkg, cdnjs, Google Fonts, Unsplash…) et n'envoie rien ailleurs. Une page qui interroge une API affichera donc une erreur ici, sans que ce soit un bug.
 - Si l'onglet dort ou répond trop tard, l'IA continue et te dit qu'elle n'a pas vérifié la page.
-- Un modèle **sans outils** marche aussi : il écrit ses changements dans sa réponse, et l'appli lui renvoie les erreurs de la page.
+- Un modèle **sans outils** marche aussi : il écrit ses changements dans sa réponse (texte à chercher, texte à mettre), et l'appli lui renvoie les erreurs de la page.
+
+Comment les autres font, et pourquoi on a choisi ça : [recherche](recherche/assistant-code.md).
 
 ## Écran de chat
 

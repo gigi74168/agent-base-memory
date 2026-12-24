@@ -63,7 +63,7 @@ export class CodeAgent {
     this.looks = 0; this.rev = 0; this.seenRev = 0; this.nudges = 0;
     this.same = new Map(); // appels identiques répétés
     this.fails = new Map(); // chemin → modifications ratées d'affilée
-    this.failRow = 0; this.stuck = false; this.rejected = [];
+    this.failRow = 0; this.stuck = false; this.rejected = []; this.pairs = new Set();
     this.pendingImages = null;
   }
 
@@ -434,8 +434,10 @@ export class CodeAgent {
           const why = []; const left = [];
           for (const e of b.edits) {
             if (!e.old.trim() && !t?.trim()) { t = `${e.neu}\n`; continue; } // recherche vide : nouveau fichier
+            const pair = JSON.stringify([p, e.old, e.neu]); // renvoyée telle quelle après une correction : déjà faite
             const r = t == null ? { error: `${p} does not exist.` } : replaceText(t, e.old, e.neu, { ext });
-            if (r.error) { why.push(r.error.replaceAll('old_text', 'SEARCH').replaceAll('new_text', 'REPLACE').replace(', or set replace_all to true', '').replace(' (or use write_file for a new file)', '').replace('read the file again with read_file, then ', '')); left.push(e); } else t = r.text;
+            if (r.error && this.pairs.has(pair)) continue;
+            if (r.error) { why.push(r.error.replaceAll('old_text', 'SEARCH').replaceAll('new_text', 'REPLACE').replace(', or set replace_all to true', '').replace(' (or use write_file for a new file)', '').replace('read the file again with read_file, then ', '')); left.push(e); } else { t = r.text; this.pairs.add(pair); }
           }
           if (why.length) this.rejected.push({ b, p, why, left });
         }
