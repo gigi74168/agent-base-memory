@@ -318,6 +318,7 @@ export class CodeAgent {
     noVision.set(this.codeAI, mem);
     if ((mem.get(key) || 0) > Date.now()) return false;
     const s = this.codeAI.chatSettings();
+    if (this.codeAI.provider(s)?.llama) return (await this.codeAI.seesImages(this.model)) !== false; // llama-server le dit
     if (this.codeAI.provider(s)?.kind !== 'ollama') return true; // on essaie : un refus est retenu
     if (this.sees == null) {
       // Ollama dit si un modèle voit les images ; sinon il les ignore sans rien dire

@@ -15,6 +15,7 @@ export function codeEngine() {
 }
 const DELAY_MS = 550;
 const PREFIX_CHARS = 6000;
+const PREFIX_STEP = 2000;
 const SUFFIX_CHARS = 2000;
 
 // État du serveur (fournisseur prêt ou non), demandé une fois puis gardé jusqu'au prochain réglage.
@@ -134,7 +135,10 @@ export function predictionExtensions(V, { path, ai = true }) {
       // pas au milieu d'un mot : seulement en fin de ligne ou devant une fermeture
       const after = st.doc.sliceString(sel.head, st.doc.lineAt(sel.head).to);
       if (!/^[\s)\]}"'`;,>]*$/.test(after)) return;
-      const before = st.doc.sliceString(Math.max(0, sel.head - PREFIX_CHARS), sel.head);
+      // le début envoyé avance par paliers, pas à chaque lettre : un serveur local garde ainsi son cache
+      let from = Math.max(0, Math.ceil((sel.head - PREFIX_CHARS) / PREFIX_STEP) * PREFIX_STEP);
+      if (from && st.doc.lineAt(from).to < sel.head - PREFIX_STEP) from = st.doc.lineAt(from).to + 1; // début d'une ligne
+      const before = st.doc.sliceString(from, sel.head);
       if (!before.trim()) return;
       const suffix = st.doc.sliceString(sel.head, Math.min(st.doc.length, sel.head + SUFFIX_CHARS));
       const ctrl = new AbortController();

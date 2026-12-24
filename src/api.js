@@ -10,6 +10,7 @@ import path from 'node:path';
 import { search as searchWeb, diagnose, favicon } from './websearch.js';
 import { checkSearxng } from './searxng.js';
 import { WebSession, webLines, webRoom } from './web-tools.js';
+import { ContextFit, SteadyTools, ADDED } from './context-fit.js';
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, EFFORT, effortOf, makeHint, COMPACT_SYSTEM, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
@@ -252,6 +253,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
     // v0.18.5 : ce que le serveur llama.cpp dit de lui-même (carte des Réglages, propriétaire seulement)
     r.post('/code-ai/server', owner, small, ah(async (req, res) => res.json(await codeAI.serverInfo(req.body || {}))));
+    // mode routeur : charger un modèle d'avance, ou libérer la mémoire ({ target, load })
+    r.post('/code-ai/server/model', owner, small, ah(async (req, res) => res.json(await codeAI.serverModel(req.body || {}))));
     // essaie le SearXNG (adresse du formulaire ou celle enregistrée)
     r.post('/code-ai/web-test', owner, small, ah(async (req, res) => {
       const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
@@ -350,7 +353,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           // bouton Web ou effort « Poussé » : une première vague de recherches, ajoutée après la question
           const found = b.web || eff.alwaysWeb ? await web.first((m, o) => codeAI.chat(m, { model, ...o })) : '';
           const i = conv.messages.findLastIndex((m) => m.role === 'user');
-          if (found && i > 0) conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + found };
+          if (found && i > 0) conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + found, [ADDED]: found };
         }
         // assistant de code : copie de travail en mémoire et ses outils (code-tools.js)
         const code = mode === 'code' ? new CodeAgent({ store: req.store, context: b.context || {}, conv, codeAI, model, previews, user: req.principal.user, session: req.cookieSession, send, signal: ctrl.signal }) : null;
@@ -372,16 +375,28 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           if (mode === 'notes') list.push(ASK_TOOL, ARTIFACT_TOOL);
           return list.length ? list : null;
         };
+        // la conversation tient dans le vrai contexte du modèle, et son début ne bouge pas (context-fit.js)
+        const fit = new ContextFit({ codeAI, model, signal: ctrl.signal });
+        const steady = new SteadyTools();
         for (let round = 0; ; round++) {
           text = '';
           const last = round >= eff.reads + (web?.rounds || 0) + (code?.rounds || 0);
-          out = await (code || codeAI).chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onProgress: (p) => send({ type: 'prompt', ...p }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          const tools = last ? null : steady.next(toolsFor());
+          await fit.before(msgs, tools);
+          const call = () => (code || codeAI).chat(msgs, { model, signal: ctrl.signal, tools, retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onProgress: (p) => send({ type: 'prompt', ...p }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          try { out = await call(); } catch (e) {
+            // « trop long » malgré l'estimation : on raccourcit avec les chiffres du serveur, une fois
+            if (text || !(await fit.refused(e, msgs, tools))) throw e;
+            out = await call();
+          }
+          fit.measured(msgs, tools, out.usage);
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           // v0.17.6 : réponse coupée par la limite de tokens → on demande la suite (2 fois au plus),
           // qui arrive à la suite du texte déjà affiché
-          for (let more = 0; out.truncated && more < 2 && !ctrl.signal.aborted; more++) {
+          for (let more = 0; more < 2 && !ctrl.signal.aborted && (out.truncated || (out.usage?.ctxFull && text && !out.toolCalls?.length && await fit.room(msgs, tools))); more++) {
             const next = await codeAI.chat([...msgs, { role: 'assistant', content: text }, { role: 'user', content: 'Your answer was cut off by the length limit. Continue exactly where you stopped, without repeating anything and without any preamble.' }],
-              { model, signal: ctrl.signal, think: false, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+              { model, signal: ctrl.signal, think: false, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } }).catch((e) => { if (e.code === 'ai_context') return null; throw e; });
+            if (!next) { out = { ...out, truncated: false, usage: { ...out.usage, ctxFull: true } }; break; } // plus de place pour la suite
             if (next.usage) { total.out += next.usage.out; total.genMs += next.usage.genMs; total.ms += next.usage.ms; total.estimated ||= next.usage.estimated; }
             out = { ...next, thinkInfo: out.thinkInfo, toolCalls: [] };
           }
@@ -395,7 +410,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             // ce que le modèle a écrit avant d'appeler ses outils n'est pas la réponse
             send({ type: 'search', queries: [], tool: true, said: text.trim().slice(0, 2000) || undefined });
             const calls = out.toolCalls.slice(0, code ? 12 : 4);
-            msgs.push(codeAI.toolTurn(text, calls));
+            msgs.push(codeAI.toolTurn(text, calls, out.thought));
+            steady.called(calls.map((c) => c.name));
             for (const call of calls) {
               let content = '';
               if (code?.has(call.name)) content = await code.run(call);
@@ -451,7 +467,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         if (code) text = code.finish(text);
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
         // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
-        const usage = { ...serverUsage(out.usage), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
+        const usage = { ...serverUsage(out.usage && { ...out.usage, ctxTemp: fit.passing(msgs, out.usage), trimmed: fit.trimmed }), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
         send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: web ? web.used(text) : [], think: out.thinkInfo });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
