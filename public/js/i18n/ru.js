@@ -2032,4 +2032,13 @@ export default {
   "captures et rapport": "снимки и отчёт",
   "rapport écrit": "письменный отчёт",
   "Tout appliquer ({n} modifications)": "Применить всё (изменений: {n})",
+  "moteurs": "поисковики",
+  "en panne": "не работает",
+  "conseil": "совет",
+  "Le limiteur est allumé : il n'accorde que 4 recherches JSON par heure à une adresse. Ajoute l'adresse IP de l'appli à pass_ip dans limiter.toml.": "Ограничитель включён: он разрешает только 4 JSON-запроса в час с одного адреса. Добавьте IP-адрес приложения в pass_ip в limiter.toml.",
+  "Aucun moteur n'a répondu : regarde lesquels sont allumés dans les préférences de SearXNG.": "Ни один поисковик не ответил: проверьте, какие включены в настройках SearXNG.",
+  "Un seul moteur répond : allume-en d'autres dans SearXNG pour des résultats plus sûrs.": "Отвечает только один поисковик: включите другие в SearXNG, чтобы результаты были надёжнее.",
+  "Le limiteur de ton SearXNG bloque l'appli (réponse 429). Ajoute l'adresse IP de l'appli à pass_ip dans limiter.toml, ou mets « limiter: false » dans settings.yml, puis redémarre SearXNG.": "Ограничитель вашего SearXNG блокирует приложение (ответ 429). Добавьте IP-адрес приложения в pass_ip в limiter.toml или укажите «limiter: false» в settings.yml, затем перезапустите SearXNG.",
+  "Cette adresse répond, mais pas comme un SearXNG (page de connexion ou autre service ?).": "Этот адрес отвечает, но не как SearXNG (страница входа или другой сервис?).",
+  "Un proxy ou un pare-feu devant SearXNG refuse l'appli (réponse 403). Donne plutôt son adresse sur ton réseau, par exemple http://searxng:8080.": "Прокси или межсетевой экран перед SearXNG отклоняет приложение (ответ 403). Укажите его адрес в вашей сети, например http://searxng:8080.",
 };

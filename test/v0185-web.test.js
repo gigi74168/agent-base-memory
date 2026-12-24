@@ -200,6 +200,7 @@ test('filtres envoyés aux moteurs, et cache court', async () => {
   const srv = http.createServer(async (req, res) => {
     let body = ''; for await (const c of req) body += c;
     const u = new URL(req.url, 'http://x');
+    if (/^\/api\/(?:ps|show)$/.test(u.pathname)) { res.writeHead(404); return res.end('{}'); } // contexte du modèle (v0.18.5)
     seen.push({ path: u.pathname, q: u.searchParams, body });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ results: u.pathname === '/tavily' || u.pathname === '/search' ? [{ title: 'LEP', url: 'https://www.service-public.example/lep', content: 'x', publishedDate: '2026-12-01' }] : [] }));
@@ -290,6 +291,7 @@ for (const kind of ['outils', 'lignes']) {
     const ai = http.createServer(async (req, res) => {
       let body = ''; for await (const c of req) body += c;
       const u = new URL(req.url, 'http://x');
+      if (/^\/api\/(?:ps|show)$/.test(u.pathname)) { res.writeHead(404); return res.end('{}'); } // contexte du modèle (v0.18.5)
       if (u.pathname === '/search') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ results: [{ title: 'Livret A', url: 'https://site.example/livret', content: 'Extrait.' }] })); }
       const chat = JSON.parse(body);
       chats.push(chat);

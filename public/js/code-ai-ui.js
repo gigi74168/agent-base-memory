@@ -170,6 +170,15 @@ export function chatAiPanel({ onOpen } = {}) {
           ...(r.engines.tavily ? [row(r.engines.tavily.key ? T('Tavily (ta clé)') : T('Tavily (sans clé)'), r.engines.tavily)] : []),
           row('Wikipédia', r.engines.wikipedia), row('DuckDuckGo', r.engines.duckduckgo), row('DuckDuckGo lite', r.engines.duckduckgoLite)));
       }
+      // ton SearXNG : ses moteurs qui répondent, ceux en panne, et ce qu'il vaut mieux changer (v0.18.5)
+      if (r.searxng) {
+        const { version, engines, down, tips } = r.searxng;
+        const line = (kind, badge, text) => h('li', {}, h('span', { class: `badge ${kind}`, text: badge }), h('span', { text }));
+        webResult.append(h('ul', { class: 'web-engines', 'data-searxng': '' },
+          engines.length ? line('ok', T('moteurs'), engines.join(', ') + (version ? ` (SearXNG ${version})` : '')) : null,
+          ...down.map((d) => line('err', T('en panne'), d.name + (d.why ? ` : ${d.why}` : ''))),
+          ...tips.map((t) => line('', T('conseil'), T(t)))));
+      }
     } catch (ex) {
       webResult.replaceChildren(h('span', { class: 'badge err', text: T('erreur') }), ' ', h('span', { text: T(ex.message) }));
     } finally { b.disabled = false; }

@@ -2032,4 +2032,13 @@ export default {
   "captures et rapport": "screenshots and report",
   "rapport écrit": "written report",
   "Tout appliquer ({n} modifications)": "Apply all ({n} changes)",
+  "moteurs": "engines",
+  "en panne": "failing",
+  "conseil": "tip",
+  "Le limiteur est allumé : il n'accorde que 4 recherches JSON par heure à une adresse. Ajoute l'adresse IP de l'appli à pass_ip dans limiter.toml.": "The limiter is on: it only allows 4 JSON searches per hour for one address. Add the app's IP address to pass_ip in limiter.toml.",
+  "Aucun moteur n'a répondu : regarde lesquels sont allumés dans les préférences de SearXNG.": "No engine answered: check which ones are on in SearXNG's preferences.",
+  "Un seul moteur répond : allume-en d'autres dans SearXNG pour des résultats plus sûrs.": "Only one engine answers: turn on more in SearXNG for more reliable results.",
+  "Le limiteur de ton SearXNG bloque l'appli (réponse 429). Ajoute l'adresse IP de l'appli à pass_ip dans limiter.toml, ou mets « limiter: false » dans settings.yml, puis redémarre SearXNG.": "Your SearXNG's limiter is blocking the app (response 429). Add the app's IP address to pass_ip in limiter.toml, or set “limiter: false” in settings.yml, then restart SearXNG.",
+  "Cette adresse répond, mais pas comme un SearXNG (page de connexion ou autre service ?).": "This address answers, but not like a SearXNG (a sign-in page or another service?).",
+  "Un proxy ou un pare-feu devant SearXNG refuse l'appli (réponse 403). Donne plutôt son adresse sur ton réseau, par exemple http://searxng:8080.": "A proxy or firewall in front of SearXNG refuses the app (response 403). Use its address on your network instead, for example http://searxng:8080.",
 };

@@ -16,11 +16,11 @@ export const todayText = (d = new Date()) => `${new Intl.DateTimeFormat('en-CA',
 
 export const searchTool = (lines = 3, total = 0, pages = 0) => [
   '# Web tools',
-  `- web_search: finds pages. You can use it as many times as you need${total ? ` (up to ${total} searches for this answer)` : ''}. Queries are a few keywords, one subject each, names exactly as the user wrote them; never the whole question as one sentence.`,
+  `- web_search: finds pages. You can use it as many times as you need${total ? ` (up to ${total} searches for this answer)` : ''}. Queries are a few keywords, one subject each, names exactly as the user wrote them; never the whole question as one sentence. For software or science, also try English keywords.`,
   `- open_page: opens a result by its number and gives you the text of the page${pages ? ` (up to ${pages} pages for this answer)` : ''}.`,
   'Search when the answer depends on something recent or changing (news, prices, laws, versions, who holds a post), on a fact you are not sure of, or when the user asks for it. Do not search for a greeting, the user\'s own notes, a text to write or rewrite, or what you know for certain.',
   'How to work:',
-  '1. Search, then read the titles, dates and excerpts. Prefer official, primary and recent sources.',
+  '1. If results or pages are already given in the conversation, start from them. Otherwise search, then read the titles, dates and excerpts. Prefer official, primary and recent sources.',
   '2. An excerpt is not enough for a figure, a date, a quote or a detail: open the best page before you state it.',
   '3. Check what matters in a second, independent source. If sources disagree, say so and give their dates.',
   '4. If something is missing or outdated, search again with other keywords. Never repeat a search or reopen a page you already read.',
@@ -56,6 +56,14 @@ export const OPEN_TOOL = {
     }, required: ['page'] },
   },
 };
+
+// Place (en caractères) que le contexte du modèle laisse au web, une fois comptés la conversation et la réponse à
+// venir. 3 caractères par token : prudent pour du français. Infinity si le fournisseur ne dit pas son contexte.
+export function webRoom(ctx, messages = [], reply = 2048) {
+  if (!Number.isFinite(ctx) || ctx <= 0) return Infinity;
+  const used = messages.reduce((n, m) => n + (typeof m?.content === 'string' ? m.content.length : 0), 0) + 5000; // et les consignes des outils
+  return Math.max(1500, Math.floor((ctx - Math.min(reply, ctx / 4)) * 3 - used));
+}
 
 const clip = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 const unquote = (s) => String(s).trim().replace(/^["«“'\s]+|["»”'\s]+$/gu, '');
@@ -157,7 +165,10 @@ export function pageText(page, { n, part = 0, find = '', size = 6000, question =
 // ---------- une réponse ----------
 export class WebSession {
   // eff : l'effort choisi (EFFORT) ; send : évènement vers l'appli ; settings : réglages (SearXNG, clé Tavily)
-  constructor({ eff, settings = {}, lang = 'fr', signal, send = () => {}, messages = [], open = openPage } = {}) {
+  constructor({ eff, settings = {}, lang = 'fr', signal, send = () => {}, messages = [], open = openPage, room = Infinity } = {}) {
+    // un petit contexte : des pages plus courtes, et on s'arrête avant que le début de la discussion ne tombe
+    if (room < Infinity) eff = { ...eff, webChars: Math.min(eff.webChars, room), pageChars: Math.min(eff.pageChars, Math.max(1200, Math.floor(room * 0.4))) };
+    this.room = room;
     Object.assign(this, { eff, settings, lang, signal, send, open });
     this.results = []; // toutes les sources de la réponse, numérotées : { n, title, url, snippet, date, q }
     this.byKey = new Map(); // adresse canonique → source
@@ -173,6 +184,8 @@ export class WebSession {
     this.repeats = 0;
     this.openId = 0;
     const said = (Array.isArray(messages) ? messages : []).filter((m) => m?.role === 'user' && typeof m.content === 'string').slice(-20);
+    // les deux derniers échanges, pour qu'une suite (« et son âge ? ») donne une vraie recherche
+    this.before = (Array.isArray(messages) ? messages : []).slice(0, -1).filter((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string' && m.content.trim()).slice(-4).map((m) => ({ role: m.role, content: m.content.split('```')[0] }));
     this.question = said.at(-1)?.content.split('\n\n----')[0].slice(0, 4000) || '';
     // seulement ce que l'utilisateur a tapé : ni les fichiers joints ou documents de l'IA (en bloc de code),
     // ni le résumé d'une discussion compactée (écrit par l'IA)
@@ -182,9 +195,9 @@ export class WebSession {
 
   allow(url) { const k = canonical(url); if (!this.allowed.has(k)) this.allowed.set(k, url); }
 
-  get canSearch() { return this.searches < this.eff.searches && this.left > 0; }
+  get canSearch() { return this.searches < this.eff.searches && this.left > 0 && this.room >= 1000; }
 
-  get canOpen() { return this.pagesLeft > 0 && this.charsLeft >= 500; }
+  get canOpen() { return this.pagesLeft > 0 && Math.min(this.charsLeft, this.room) >= 500; }
 
   get rounds() { return this.eff.searches + this.eff.pages; }
 
@@ -207,7 +220,7 @@ export class WebSession {
     try {
       found = await searchMany(this.settings.webUrl, list, {
         signal: this.signal, lang: this.lang, key: this.settings.webKey || '', from: this.results.length + 1, seen: this.seen,
-        maxQueries: list.length, max: Math.min(24, Math.max(8, list.length * 3)),
+        maxQueries: list.length, max: Math.min(24, Math.max(8, list.length * 3), Math.max(3, Math.floor(this.room * 0.4 / 400))),
         onKnown: (r) => { const s = this.byKey.get(canonical(r.url)); if (s) known.set(s.n, s); },
       });
     } catch (e) {
@@ -216,7 +229,9 @@ export class WebSession {
     }
     for (const r of found) this.addSource(r);
     this.send({ type: 'web', queries: labels, results: this.results.map(({ title, url, snippet, n, q, date }) => ({ title, url, snippet, n, q, date })), found: found.length, error: failed || undefined });
-    return webContext(found, labels.join(' · '), { failed, known: [...known.values()] });
+    const text = webContext(found, labels.join(' · '), { failed, known: [...known.values()], extra: found.extra, filtered: list.some((x) => x.site || x.recency) });
+    this.room -= text.length;
+    return text;
   }
 
   addSource(r) {
@@ -262,7 +277,7 @@ export class WebSession {
     return same.length ? { url: same[0].url, source: same[0] } : null;
   }
 
-  async openOne({ page, part = 0, find = '' }) {
+  async openOne({ page, part = 0, find = '', signal = this.signal, size = Infinity }) {
     const t = this.target(page);
     if (!t) return { text: `Refused: "${clip(page, 80)}" is not a result of your searches, a link of a page you read, or an address written by the user. Use the number of a result.` };
     const key = canonical(t.url);
@@ -277,9 +292,9 @@ export class WebSession {
     const o = { type: 'open', id: ++this.openId, url: t.url, title: t.source?.title || t.title || '', n: t.source?.n };
     this.send({ ...o, state: 'now' });
     let p;
-    try { p = await this.open(t.url, { signal: this.signal }); } catch (e) {
-      if (e.code === 'aborted') throw e;
-      const why = e.expose ? e.message : 'La page ne s\'ouvre pas.';
+    try { p = await this.open(t.url, { signal }); } catch (e) {
+      if (e.code === 'aborted' && (signal === this.signal || this.signal?.aborted)) throw e;
+      const why = e.code === 'aborted' ? 'La page met trop de temps à répondre.' : e.expose ? e.message : 'La page ne s\'ouvre pas.';
       this.send({ ...o, state: 'err', error: why });
       return { text: `Page non lue (${hostOf(t.url)}) : ${why} Ne dis pas que tu l'as lue ; ouvre un autre résultat.` };
     }
@@ -289,10 +304,11 @@ export class WebSession {
     if (p.text) src.read = true;
     if (!src.date && p.date) src.date = p.date;
     for (const l of p.links) this.allow(l.url);
-    const view = pageText(p, { n: src.n, part, find, size: Math.min(this.eff.pageChars, this.charsLeft), question: `${this.question} ${src.q || ''}`, links: find || part > 1 ? [] : this.pickLinks(p) });
+    const view = pageText(p, { n: src.n, part, find, size: Math.max(400, Math.min(this.eff.pageChars, this.charsLeft, this.room, size)), question: `${this.question} ${src.q || ''}`, links: find || part > 1 ? [] : this.pickLinks(p) });
     this.charsLeft -= view.text.length;
+    this.room -= view.text.length;
     this.send({ ...o, state: p.text ? 'ok' : 'err', n: src.n, title: src.title, date: p.date || undefined, parts: view.parts, part: view.part, find: find || undefined, ...(p.text ? {} : { error: 'La page n\'a pas de texte lisible.' }) });
-    return { text: view.text, ok: true };
+    return { text: view.text, ok: true, read: Boolean(p.text) };
   }
 
   // Les liens montrés à l'IA : ceux qui parlent de la question, ou les premiers d'une page qui n'a presque que des liens.
@@ -365,7 +381,7 @@ export class WebSession {
     this.signal?.addEventListener('abort', stop, { once: true });
     const timer = setTimeout(stop, 15_000);
     try {
-      const plan = (await chat(planMessages(webQuery(this.question), max, todayText()), { signal: ctrl.signal, maxTokens: 40 * max + 60, think: false })).text;
+      const plan = (await chat(planMessages(webQuery(this.question), max, todayText(), this.before), { signal: ctrl.signal, maxTokens: 40 * max + 60, think: false })).text;
       if (planSaysNone(plan)) return '';
       texts = parsePlan(plan, max);
     } catch (e) { if (this.signal?.aborted) throw e; } finally { clearTimeout(timer); this.signal?.removeEventListener('abort', stop); }
@@ -378,6 +394,26 @@ export class WebSession {
     const list = [];
     for (const t of texts) { const x = parseQuery(t); if (x.q && !list.some((y) => sameKey(y) === sameKey(x))) list.push(x); }
     if (!list.length) return '';
-    return this.search(list.slice(0, Math.min(max, this.left)));
+    const found = await this.search(list.slice(0, Math.min(max, this.left)));
+    const read = await this.readBest();
+    return read ? `${found}\n\n----\nPages déjà ouvertes par l'appli (les meilleurs résultats). Ce ne sont PAS des notes.\n\n${read}\n\nRéponds à la question, avec ces pages d'abord.` : found;
+  }
+
+  // Les meilleurs résultats sont lus tout de suite, ensemble : un petit modèle n'ouvre pas toujours les pages
+  // lui-même, et un extrait ne suffit pas pour un chiffre. 8 s au plus ; une page qui ne vient pas est laissée.
+  async readBest() {
+    const want = Math.min(this.eff.autoOpen || 0, this.pagesLeft, Math.floor(Math.min(this.charsLeft, this.room) / 1500));
+    const hosts = new Set();
+    const best = this.results.filter((r) => !/\.(?:pdf|docx?|xlsx?|pptx?|zip|mp4)(?:$|[?#])/i.test(r.url) && !/(?:^|\.)(?:youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com|x\.com|twitter\.com)$/.test(hostOf(r.url)) && !hosts.has(hostOf(r.url)) && hosts.add(hostOf(r.url))).slice(0, want);
+    if (!best.length) return '';
+    const ctrl = new AbortController();
+    const stop = () => ctrl.abort();
+    this.signal?.addEventListener('abort', stop, { once: true });
+    const timer = setTimeout(stop, 8000);
+    const size = Math.floor(Math.min(4000, Math.min(this.charsLeft, this.room) * 0.6 / best.length));
+    try {
+      const got = await Promise.all(best.map((r) => this.openOne({ page: String(r.n), signal: ctrl.signal, size })));
+      return got.filter((x) => x.read).map((x) => x.text).join('\n\n');
+    } finally { clearTimeout(timer); this.signal?.removeEventListener('abort', stop); }
   }
 }

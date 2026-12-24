@@ -2032,4 +2032,13 @@ export default {
   "captures et rapport": "capturas e informe",
   "rapport écrit": "informe escrito",
   "Tout appliquer ({n} modifications)": "Aplicar todo ({n} cambios)",
+  "moteurs": "motores",
+  "en panne": "con fallos",
+  "conseil": "consejo",
+  "Le limiteur est allumé : il n'accorde que 4 recherches JSON par heure à une adresse. Ajoute l'adresse IP de l'appli à pass_ip dans limiter.toml.": "El limitador está activado: solo permite 4 búsquedas JSON por hora y dirección. Añade la dirección IP de la app a pass_ip en limiter.toml.",
+  "Aucun moteur n'a répondu : regarde lesquels sont allumés dans les préférences de SearXNG.": "Ningún motor ha respondido: mira cuáles están activados en las preferencias de SearXNG.",
+  "Un seul moteur répond : allume-en d'autres dans SearXNG pour des résultats plus sûrs.": "Solo responde un motor: activa otros en SearXNG para tener resultados más fiables.",
+  "Le limiteur de ton SearXNG bloque l'appli (réponse 429). Ajoute l'adresse IP de l'appli à pass_ip dans limiter.toml, ou mets « limiter: false » dans settings.yml, puis redémarre SearXNG.": "El limitador de tu SearXNG bloquea la app (respuesta 429). Añade la dirección IP de la app a pass_ip en limiter.toml, o pon «limiter: false» en settings.yml, y reinicia SearXNG.",
+  "Cette adresse répond, mais pas comme un SearXNG (page de connexion ou autre service ?).": "Esta dirección responde, pero no como un SearXNG (¿una página de inicio de sesión u otro servicio?).",
+  "Un proxy ou un pare-feu devant SearXNG refuse l'appli (réponse 403). Donne plutôt son adresse sur ton réseau, par exemple http://searxng:8080.": "Un proxy o un cortafuegos delante de SearXNG rechaza la app (respuesta 403). Indica mejor su dirección en tu red, por ejemplo http://searxng:8080.",
 };

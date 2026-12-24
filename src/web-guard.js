@@ -149,10 +149,24 @@ function readBody(res, max, signal) {
   });
 }
 
-function decode(data, type) {
-  let cs = String(type).match(/charset=["']?([\w-]+)/i)?.[1];
+// Jeu de caractères : la marque en tête du fichier, l'en-tête HTTP, la balise meta, puis les octets eux-mêmes.
+// Les vieilles pages n'annoncent rien, ou annoncent faux : un texte qui n'est pas de l'UTF-8 valable est du windows-1252.
+export function decode(data, type) {
+  const bom = data[0] === 0xef && data[1] === 0xbb && data[2] === 0xbf ? 'utf-8' : data[0] === 0xff && data[1] === 0xfe ? 'utf-16le' : data[0] === 0xfe && data[1] === 0xff ? 'utf-16be' : '';
+  let cs = bom || String(type).match(/charset=["']?([\w-]+)/i)?.[1];
   if (!cs && /html|xml/i.test(type)) cs = data.subarray(0, 4096).toString('latin1').match(/<(?:meta|\?xml)[^>]{0,300}?(?:charset|encoding)\s*=\s*["']?\s*([\w-]+)/i)?.[1];
-  try { return new TextDecoder(cs || 'utf-8').decode(data); } catch { return new TextDecoder().decode(data); }
+  let dec = null;
+  try { dec = new TextDecoder(cs || 'utf-8', { fatal: true }); } catch { /* nom inconnu */ }
+  if (!dec || dec.encoding === 'utf-8') {
+    // stream : une page coupée au milieu d'une lettre reste de l'UTF-8
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(data, { stream: true }); } catch { /* pas de l'UTF-8 */ }
+    // quelques octets abîmés dans une vraie page UTF-8 ne changent pas tout
+    const text = new TextDecoder().decode(data);
+    const bad = text.split('\ufffd').length - 1;
+    const good = (text.match(/[\u0080-\ufffc]/g) || []).length;
+    return good > 3 * bad ? text : new TextDecoder('windows-1252').decode(data);
+  }
+  return new TextDecoder(dec.encoding).decode(data);
 }
 
 // Ouvre une page : { url (après redirections), type, text, cut }.

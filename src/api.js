@@ -8,7 +8,8 @@ import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
 import { search as searchWeb, diagnose, favicon } from './websearch.js';
-import { WebSession, webLines } from './web-tools.js';
+import { checkSearxng } from './searxng.js';
+import { WebSession, webLines, webRoom } from './web-tools.js';
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, EFFORT, effortOf, makeHint, COMPACT_SYSTEM, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
@@ -256,13 +257,15 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
       const t0 = Date.now();
+      // un SearXNG : ses moteurs, ceux en panne, et quoi changer s'il refuse (searxng.js)
+      if (url) return res.json({ ok: true, ...await checkSearxng(url, { lang: langOf(req) }), ms: Date.now() - t0 });
       // moteur intégré : on dit aussi quel moteur répond depuis ce serveur
       const [found, engines] = await Promise.all([
-        searchWeb(url, 'Wikipedia', { lang: langOf(req), key: codeAI.settings.webKey || '' }).catch((e) => { if (url) throw e; return []; }),
-        url ? null : diagnose({ lang: langOf(req), key: codeAI.settings.webKey || '' }),
+        searchWeb('', 'Wikipedia', { lang: langOf(req), key: codeAI.settings.webKey || '' }).catch(() => []),
+        diagnose({ lang: langOf(req), key: codeAI.settings.webKey || '' }),
       ]);
-      if (!url && !found.length) throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
-      res.json({ ok: true, count: found.length, first: found[0]?.title || '', ms: Date.now() - t0, engines: engines || undefined });
+      if (!found.length) throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
+      res.json({ ok: true, count: found.length, first: found[0]?.title || '', ms: Date.now() - t0, engines });
     }));
     r.post('/code-ai/complete', session, needAi, express.json({ limit: '1mb' }), ah(async (req, res) => {
       // si l'éditeur annule (tu continues de taper), on annule aussi la demande au fournisseur
@@ -339,7 +342,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       try {
         // Outils web (chercher, ouvrir une page) : tout est dans web-tools.js
         const webOk = mode === 'notes' ? Boolean(codeAI.status().webReady) : codeWeb;
-        const web = webOk ? new WebSession({ eff, settings: codeAI.settings, lang: langOf(req), signal: ctrl.signal, send, messages: b.messages }) : null;
+        // le texte du web s'adapte au contexte réel du modèle (inconnu : les plafonds de l'effort)
+        const room = webOk ? webRoom((await Promise.race([codeAI.contextInfo(model), new Promise((ok) => { setTimeout(ok, 1500).unref(); })]).catch(() => null))?.max, conv.messages, codeAI.settings.chatMaxTokens) : Infinity;
+        const web = webOk ? new WebSession({ eff, settings: codeAI.settings, lang: langOf(req), signal: ctrl.signal, send, messages: b.messages, room }) : null;
         if (web) {
           conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${web.prompt({ date: mode === 'code' })}` };
           // bouton Web ou effort « Poussé » : une première vague de recherches, ajoutée après la question
