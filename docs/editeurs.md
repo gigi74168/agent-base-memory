@@ -181,11 +181,23 @@ La jauge utilise aussi le vrai contexte d'**Ollama** : celui du modèle chargé 
 
 Dans un fichier de code, bouton **Assistant** (ou ✨, ou **Ctrl+J**) : l'assistant travaille sur **le dossier du fichier ouvert**.
 
-- Il voit le fichier (ou ta sélection), la liste des fichiers du dossier et les petits fichiers voisins. S'il lui en manque un, il le **lit tout seul** (« A lu : … », trois fois au plus par réponse).
-- Demande « explique ce code », « trouve les bugs », « découpe ce fichier en plusieurs fichiers », « ajoute des tests »…
-- Quand il propose du code, chaque fichier a son cadre : le chemin, **nouveau** ou **+x −y** lignes, **Appliquer**, **Voir les changements**, **Copier**. **Tout appliquer** écrit tous les fichiers d'un coup.
+- Il voit le fichier (ou ta sélection), la liste des fichiers du dossier et les petits fichiers voisins.
+- Il a des **outils** : lire un fichier (ou quelques lignes), chercher un texte dans le dossier, modifier un passage, créer un fichier, vérifier la syntaxe (HTML et ses scripts, JavaScript, JSON, CSS, YAML, SVG, sans exécuter le code) et **regarder l'aperçu**. Il reste dans le dossier du fichier ouvert, plus les fichiers que tu ajoutes.
+- **Rien n'est enregistré sans toi** : il travaille sur une copie en mémoire. À la fin, chaque changement a son cadre : le chemin, **nouveau** ou **+x −y** lignes, **Appliquer**, **Voir les changements**, **Copier**. **Tout appliquer** fait tout d'un coup, et le mode **Auto** applique tout seul.
+- Si tu as modifié le fichier pendant qu'il travaillait, ses changements retrouvent leur place. Si les lignes visées ont changé, l'appli refuse au lieu d'écrire au mauvais endroit.
 - Sur le fichier ouvert, la modification passe par l'éditeur : **Ctrl+Z** annule. Avec une sélection, **Remplacer la sélection**.
+- En **Plan d'abord** et **Question**, il n'a pas les outils pour modifier.
 - Il ne supprime jamais de fichier. **Agrandir** donne un panneau plus large.
+
+### Il voit ce qu'il crée
+
+Quand il travaille sur une page (`.html`, `.svg`, `.md`, ou un `.css` / `.js` qu'une page utilise), ton navigateur affiche sa version de travail dans le panneau, en taille **ordinateur** et **téléphone** (touche un nom pour agrandir). L'IA reçoit un **rapport** : erreurs JavaScript avec leur ligne, fichiers qui ne chargent pas, texte visible, place et taille des éléments, débordements, contrastes trop faibles, zones vides. Elle corrige, puis regarde encore (6 fois au plus par réponse). Si elle oublie de regarder, l'appli vérifie à sa place et lui renvoie les erreurs.
+
+- Ça marche **sans rien installer**. Avec le service [rendu](captures.md) et un modèle qui voit les images, l'IA reçoit en plus de vraies **captures**. Le panneau dit toujours ce qu'elle a eu : captures, ou rapport écrit.
+- Les fichiers voisins (css, js, images) sont inclus dans cet aperçu. L'aperçu normal d'une page dans l'appli, lui, ne les charge pas : pour une page à garder dans l'appli, mets tout dans le `.html`.
+- La page est isolée : pas d'accès à l'appli, à ta session ni à tes notes. Elle ne peut charger que des bibliothèques, polices et images de quelques sites connus (jsDelivr, unpkg, cdnjs, Google Fonts, Unsplash…) et n'envoie rien ailleurs. Une page qui interroge une API affichera donc une erreur ici, sans que ce soit un bug.
+- Si l'onglet dort ou répond trop tard, l'IA continue et te dit qu'elle n'a pas vérifié la page.
+- Un modèle **sans outils** marche aussi : il écrit ses changements dans sa réponse, et l'appli lui renvoie les erreurs de la page.
 
 ## Écran de chat
 

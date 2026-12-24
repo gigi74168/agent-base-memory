@@ -15,6 +15,8 @@ import { APP_DIR } from './store.js';
 import { AutoSummary, AUTO_BATCH, stripAuto, withAuto, autoHash } from './autosum.js';
 import { baseKey } from './bases.js';
 import { PROVIDERS } from './codeai.js';
+import { CodeAgent } from './code-tools.js';
+import { DraftPreviews, DRAFT_FRAME, DRAFT_HEADERS, draftShell } from './draft-preview.js';
 
 const NO_ANSWER = { fr: 'Je n\'ai pas réussi à conclure avec ces recherches. Repose ta question plus précisément, ou passe l\'effort sur « Poussé ».', en: 'I could not reach an answer with these searches. Ask a more precise question, or raise the effort.' };
 
@@ -295,6 +297,24 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (!ic) return res.status(404).set('Cache-Control', 'private, max-age=86400').end();
       res.set({ 'Content-Type': ic.type, 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' }).send(ic.data);
     }));
+    // v0.18.5 : aperçu que l'assistant de code regarde (voir draft-preview.js). Le navigateur renvoie son rapport ici.
+    const previews = new DraftPreviews({ renderer });
+    r.get('/ai/preview-frame', session, (_req, res) => res.set(DRAFT_HEADERS).send(DRAFT_FRAME));
+    r.post('/ai/preview/:id', session, needAi, express.json({ limit: '200kb' }), (req, res) => {
+      if (!previews.answer(req.params.id, { user: req.principal.user, session: req.cookieSession, body: req.body })) throw new HttpError(404, 'no_preview', 'Cet aperçu n\'est plus attendu.');
+      res.json({ ok: true });
+    });
+    // pour le service de rendu seulement : pas de session, un jeton d'une minute et de quelques lectures
+    r.get('/ai/draft/:token', (req, res) => {
+      const d = previews.takeDraft(req.params.token);
+      if (!d) return res.status(404).end();
+      const shell = draftShell(req.params.token, d.html);
+      res.set(shell.headers).send(shell.html);
+    });
+    r.get('/ai/draft/:token/page', (req, res) => {
+      if (!previews.takeDraft(req.params.token)) return res.status(404).end();
+      res.set(DRAFT_HEADERS).send(DRAFT_FRAME);
+    });
     // Réponse en flux : une ligne JSON par morceau ({ type: 'meta' | 'delta' | 'done' | 'error' }).
     r.post('/ai/chat', session, needAi, express.json({ limit: '2mb' }), ah(async (req, res) => {
       const b = req.body || {};
@@ -306,7 +326,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const eff = EFFORT[effort];
       // v0.17.8 : l'assistant de code a lui aussi accès au web (doc, messages d'erreur…), sauf si on le coupe
       const codeWeb = mode === 'code' && b.context?.web !== false && Boolean(codeAI.status().webReady);
-      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb });
+      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb, preview: b.context?.preview === true });
       const about = mode === 'notes' && auth?.profilePrompt ? auth.profilePrompt(req.principal?.user) : '';
       const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', mode === 'notes' ? INTERACTIVE_HINT : '', about].filter(Boolean).join('\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
@@ -327,6 +347,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           const i = conv.messages.findLastIndex((m) => m.role === 'user');
           if (found && i > 0) conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + found };
         }
+        // assistant de code : copie de travail en mémoire et ses outils (code-tools.js)
+        const code = mode === 'code' ? new CodeAgent({ store: req.store, context: b.context || {}, conv, codeAI, model, previews, user: req.principal.user, session: req.cookieSession, send, signal: ctrl.signal }) : null;
         // L'IA peut demander à lire des fichiers (« @read chemin ») ; ses demandes web passent par web.
         const msgs = [...conv.messages];
         let out;
@@ -340,14 +362,15 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         const toolsFor = () => {
           const list = [];
           if (web) list.push(...web.tools());
-          if (reads < eff.reads) list.push(READ_TOOL);
+          if (code) list.push(...code.tools());
+          else if (reads < eff.reads) list.push(READ_TOOL);
           if (mode === 'notes') list.push(ASK_TOOL, ARTIFACT_TOOL);
           return list.length ? list : null;
         };
         for (let round = 0; ; round++) {
           text = '';
-          const last = round >= eff.reads + (web?.rounds || 0);
-          out = await codeAI.chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onProgress: (p) => send({ type: 'prompt', ...p }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          const last = round >= eff.reads + (web?.rounds || 0) + (code?.rounds || 0);
+          out = await (code || codeAI).chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onProgress: (p) => send({ type: 'prompt', ...p }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           // v0.17.6 : réponse coupée par la limite de tokens → on demande la suite (2 fois au plus),
           // qui arrive à la suite du texte déjà affiché
@@ -366,11 +389,12 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           if (out.toolCalls?.length && !last) {
             // ce que le modèle a écrit avant d'appeler ses outils n'est pas la réponse
             send({ type: 'search', queries: [], tool: true, said: text.trim().slice(0, 2000) || undefined });
-            const calls = out.toolCalls.slice(0, 4);
+            const calls = out.toolCalls.slice(0, code ? 12 : 4);
             msgs.push(codeAI.toolTurn(text, calls));
             for (const call of calls) {
               let content = '';
-              if (web?.handles(call.name)) {
+              if (code?.has(call.name)) content = await code.run(call);
+              else if (web?.handles(call.name)) {
                 content = await web.call(call);
               } else if (call.name === 'read_file') {
                 const want = toolList(call.args, 'paths', 'path').slice(0, 6);
@@ -385,6 +409,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
               } else content = `Unknown tool: ${call.name}.`;
               msgs.push(codeAI.toolResult(call, content));
             }
+            code?.afterTools(msgs);
             continue;
           }
           // modèle sans outils : lignes « @search … » et « @open … »
@@ -403,13 +428,22 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           }
           if (last) break;
           const want = reads < eff.reads ? readRequest(text) : null;
-          if (!want) break;
+          if (!want) {
+            // l'IA a fini : ce qu'elle a changé est vérifié ; s'il y a une erreur, elle corrige
+            const fix = code ? await code.review(text) : null;
+            if (!fix) break;
+            send({ type: 'search', queries: [], tool: true });
+            msgs.push({ role: 'assistant', content: text }, ...fix);
+            code.afterTools(msgs);
+            continue;
+          }
           reads++;
           const rep = await readReply(req.store, want, { lines: mode === 'code' });
           readPaths.push(...rep.read);
           send({ type: 'read', paths: want, read: rep.read });
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
+        if (code) text = code.finish(text);
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
         // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
         const usage = { ...serverUsage(out.usage), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };

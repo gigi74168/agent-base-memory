@@ -2,6 +2,7 @@
 // les blocs de code « file=chemin » d'une réponse et un petit calcul de différences ligne à ligne.
 import { T } from './i18n.js';
 import { h } from './ui.js';
+import { codeBlocks, stripNumbers, applyLineEdits as applyEdits } from './line-edits.js';
 
 // Envoie la discussion et lit la réponse morceau par morceau.
 // on.meta({ sources, target, folder }), on.delta(text), on.read({ paths, read }) : l'IA a lu des fichiers,
@@ -53,58 +54,13 @@ export async function streamLines(url, body, { signal, on = {} }) {
   }
 }
 
-// Tous les blocs de code d'un texte Markdown, dans l'ordre (le n-ième correspond au n-ième <pre> affiché).
-// path : le fichier visé par « file=chemin » (null : le fichier ouvert ou la sélection).
-export function codeBlocks(markdown) {
-  const out = [];
-  const re = /^ {0,3}(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)\n? {0,3}\1[ \t]*$/gm;
-  let m;
-  while ((m = re.exec(String(markdown || '')))) {
-    const info = m[2].trim();
-    const file = info.match(/(?:^|\s)(?:file|path)=["']?([^\s"']+)["']?/i);
-    // v0.17.8 : modification de quelques lignes seulement : lines=12-18 (remplace), after=12 (insère)
-    const lines = info.match(/(?:^|\s)lines?=["']?(\d+)(?:\s*[-–:]\s*(\d+))?/i);
-    const after = info.match(/(?:^|\s)after=["']?(\d+)/i);
-    const range = lines ? { from: Number(lines[1]), to: Math.max(Number(lines[1]), Number(lines[2] || lines[1])) } : after ? { after: Number(after[1]) } : null;
-    out.push({ lang: info.split(/\s+/)[0] || '', info, path: file ? file[1].replace(/^\.?\/+/, '') : null, code: range ? stripNumbers(m[3]) : m[3], range });
-  }
-  return out;
-}
-
-// L'IA recopie parfois les numéros de ligne qu'on lui montre (« 12 | code ») : on les enlève.
-export function stripNumbers(code) {
-  const lines = String(code).split('\n');
-  return lines.length && lines.every((l) => !l.trim() || /^\s*\d+ \| ?/.test(l)) ? lines.map((l) => l.replace(/^\s*\d+ \| ?/, '')).join('\n') : String(code);
-}
-
-// v0.17.8 : applique des modifications de lignes (numéros de la version vue par l'IA) à un texte.
-// edits : [{ range: { from, to } | { after }, code }]. Les plus basses d'abord, pour garder les numéros justes.
-// done : modifications déjà appliquées au texte (même numérotation), pour décaler les suivantes.
+// Blocs « file=chemin lines=12-18 » d'une réponse et leur application : voir line-edits.js (partagé avec le serveur)
+export { codeBlocks, stripNumbers };
 export function applyLineEdits(text, edits, done = []) {
-  const lines = String(text ?? '').split('\n');
-  const trailing = lines.length > 1 && lines[lines.length - 1] === '';
-  if (trailing) lines.pop();
-  const start = (e) => (e.range.after != null ? e.range.after + 0.5 : e.range.from);
-  const shiftAt = (pos) => done.filter((d) => start(d) < pos).reduce((n, d) => n + d.delta, 0);
-  const sorted = [...edits].sort((a, b) => start(b) - start(a));
-  const applied = [];
-  for (const e of sorted) {
-    const add = e.code === '' ? [] : String(e.code).replace(/\n$/, '').split('\n');
-    const shift = shiftAt(start(e));
-    if (e.range.after != null) {
-      const at = Math.min(Math.max(0, e.range.after + shift), lines.length);
-      lines.splice(at, 0, ...add);
-      applied.push({ ...e, delta: add.length });
-    } else {
-      const from = Math.max(1, e.range.from + shift);
-      const to = Math.max(from, e.range.to + shift);
-      if (from > lines.length + 1) throw new Error(T('Les lignes {from}-{to} n\'existent plus dans le fichier.', { from: e.range.from, to: e.range.to }));
-      const removed = Math.min(to, lines.length) - from + 1;
-      lines.splice(from - 1, Math.max(0, removed), ...add);
-      applied.push({ ...e, delta: add.length - Math.max(0, removed) });
-    }
+  try { return applyEdits(text, edits, done); } catch (e) {
+    if (e.code !== 'lines_gone') throw e;
+    throw new Error(T('Les lignes {from}-{to} n\'existent plus dans le fichier.', e.range));
   }
-  return { text: lines.join('\n') + (trailing ? '\n' : ''), applied };
 }
 
 // Différences ligne à ligne (plus longue sous-suite commune). Pour les gros fichiers, un simple décompte.
