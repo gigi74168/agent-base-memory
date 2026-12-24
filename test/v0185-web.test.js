@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { startServer, tmpDir } from './helpers.js';
-import { isBlockedIp, checkUrl, resolveSafe, pinnedLookup, fetchPage } from '../src/web-guard.js';
+import { networksOf, isBlockedIp, checkUrl, resolveSafe, pinnedLookup, fetchPage } from '../src/web-guard.js';
 import { extractPage, splitParts, findPassages, toDay, dayFromUrl, openPage, clearPageCache } from '../src/web-page.js';
 import { WebSession, webLines, parseQuery, urlsIn, pageText, searchTool } from '../src/web-tools.js';
 import { searchMany, searchBuiltin, rankResults, canonical, citedNumbers, usedWeb, planMessages, webQuery, webContext, clearSearchCache } from '../src/websearch.js';
@@ -34,6 +34,17 @@ test('SSRF : IP privées, locales, réservées et leurs équivalents IPv6 refus�
   for (const ip of ['0.0.0.0', '10.1.2.3', '100.64.0.1', '100.100.100.200', '127.0.0.1', '127.9.9.9', '169.254.169.254', '172.16.0.1', '172.31.255.255', '192.0.0.192', '192.168.1.1', '198.18.0.1', '224.0.0.1', '239.255.255.250', '240.0.0.1', '255.255.255.255', '168.63.129.16',
     '::', '::1', '::ffff:127.0.0.1', '::ffff:192.168.1.1', '::ffff:8.8.8.8', '::ffff:7f00:1', '::7f00:1', 'fe80::1', 'fe80::1%eth0', 'fc00::1', 'fd00:ec2::254', 'ff02::1', '64:ff9b::7f00:1', '64:ff9b:1::1', '2002:7f00:1::', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001:db8::1', '100::1', 'fec0::1', '', 'localhost', '1.2.3']) assert.equal(isBlockedIp(ip), true, ip);
   for (const ip of ['8.8.8.8', '1.1.1.1', '172.15.0.1', '172.32.0.1', '100.63.0.1', '100.128.0.1', '192.167.1.1', '2606:4700:4700::1111', '2a01:e0a::1']) assert.equal(isBlockedIp(ip), false, ip);
+});
+
+test('SSRF : réseaux de la machine refusés, sans bloquer Internet à cause de ::1 ou fe80::', () => {
+  const list = networksOf({
+    lo: [{ family: 'IPv4', address: '127.0.0.1', cidr: '127.0.0.1/8' }, { family: 'IPv6', address: '::1', cidr: '::1/128' }],
+    eth0: [{ family: 'IPv4', address: '81.2.69.10', cidr: '81.2.69.10/24' }, { family: 'IPv6', address: 'fe80::1', cidr: 'fe80::1/64' }, { family: 'IPv6', address: '2a01:cb00:12:3400::5', cidr: '2a01:cb00:12:3400::5/64' }],
+  });
+  for (const ip of ['8.8.8.8', '1.1.1.1', '93.184.215.14']) assert.equal(list.check(ip, 'ipv4'), false, ip);
+  assert.equal(list.check('81.2.69.200', 'ipv4'), true);
+  assert.equal(list.check('2a01:cb00:12:34ff::9', 'ipv6'), true, 'un autre appareil de la maison');
+  assert.equal(list.check('2606:4700:4700::1111', 'ipv6'), false);
 });
 
 test('SSRF : adresses refusées avant toute connexion', () => {

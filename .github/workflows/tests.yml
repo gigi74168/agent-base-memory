@@ -32,7 +32,12 @@ jobs:
           RENDER_URL: http://127.0.0.1:9222
 
   navigateur:
-    name: Tests navigateur (ordi, iPhone, Android)
+    name: Tests navigateur (${{ matrix.appareil }})
+    # un appareil par tâche, en même temps : la suite entière d'un coup dépassait les 30 minutes
+    strategy:
+      fail-fast: false
+      matrix:
+        appareil: [ordinateur, iphone, android]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -40,21 +45,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright test
+      - run: npx playwright test --project=${{ matrix.appareil }}
         env:
           CI: "1"
       # captures de chaque écran (ordi, iPhone, Android), regardées avant chaque version
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: captures-ecrans
+          name: captures-ecrans-${{ matrix.appareil }}
           path: captures/
           retention-days: 7
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: rapport-playwright
+          name: rapport-playwright-${{ matrix.appareil }}
           path: |
             playwright-report/
             test-results/

@@ -42,21 +42,23 @@ const V6_RESERVED = new net.BlockList();
 for (const [ip, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]]) V6_RESERVED.addSubnet(ip, bits, 'ipv6');
 
 // Les réseaux où la machine est branchée. En IPv6, les appareils de la maison ont une adresse publique :
-// on refuse tout le bloc /56 de la connexion.
+// on refuse tout le bloc /56 de la connexion. Seulement pour les adresses publiques : ::1 élargi à /56 couvrirait
+// ::ffff:0:0/96, donc toutes les IPv4 (le reste de l'IPv6 est déjà refusé plus haut).
 let own = { at: 0, list: null };
-function ownNetworks() {
-  if (own.list && Date.now() - own.at < 60_000) return own.list;
+export function networksOf(interfaces) {
   const list = new net.BlockList();
-  for (const i of Object.values(os.networkInterfaces()).flat()) {
+  for (const i of Object.values(interfaces).flat()) {
     if (!i?.cidr) continue;
     const bits = Number(i.cidr.split('/')[1]);
     try {
-      if (i.family === 'IPv6') list.addSubnet(i.address, Math.min(bits, 56), 'ipv6');
-      else list.addSubnet(i.address, Math.max(bits, 8), 'ipv4');
+      if (i.family === 'IPv6') { if (V6_PUBLIC.check(i.address, 'ipv6')) list.addSubnet(i.address, Math.min(bits, 56), 'ipv6'); } else list.addSubnet(i.address, Math.max(bits, 8), 'ipv4');
     } catch { /* interface illisible : les plages ci-dessus suffisent */ }
   }
-  own = { at: Date.now(), list };
   return list;
+}
+function ownNetworks() {
+  if (!own.list || Date.now() - own.at >= 60_000) own = { at: Date.now(), list: networksOf(os.networkInterfaces()) };
+  return own.list;
 }
 
 export function isBlockedIp(ip) {
