@@ -11,6 +11,11 @@ test.beforeAll(async () => {
     let body = '';
     for await (const c of req) body += c;
     const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/config') { res.writeHead(200); return res.end(JSON.stringify({ version: '2026.10.1', limiter: { enabled: true } })); }
+    if (u.pathname === '/search' && u.searchParams.get('q') === 'Wikipedia') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ results: [{ title: 'Wikipedia', url: 'https://www.wikipedia.org/', content: 'Encyclopédie', engines: ['bing', 'qwant'], score: 4 }], unresponsive_engines: [['duckduckgo', 'CAPTCHA'], ['google', 'accès refusé, suspendu pour 24 heures']] }));
+    }
     if (u.pathname === '/search') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ results: [
@@ -82,3 +87,30 @@ for (const theme of ['studio-sombre', 'studio-clair', 'galet']) {
     await check(page.locator('.chat-msg.assistant').last().locator('.ai-web[data-ai-web]'));
   });
 }
+
+// bouton Web : une vague de recherche, et la meilleure page est lue avant même la première réponse
+test('le bouton Web lit la meilleure page d\'office', async ({ page, request }, ti) => {
+  chats = [];
+  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'mistral-nu', webUrl: fakeUrl, webOff: false } });
+  await page.goto('/chat/new');
+  await page.locator('.chat-input').fill('Combien rapporte le Livret A ?');
+  await page.locator('[data-chat-web]').click();
+  await page.locator('.chat-send').click();
+  await expect(page.locator('.chat-msg.assistant').last()).toContainText('Le Livret A rapporte');
+  const answered = chats.find((m) => m.some((x) => /Recherche web faite par l'appli/.test(x.content)));
+  expect(answered.map((m) => m.content).join('\n')).toContain('Le taux est de 1,5 %');
+  if (process.env.SCREENSHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `/tmp/w/v0185-auto-${ti.project.name}.png` }); }
+});
+
+test('tester son SearXNG : moteurs, pannes et conseil', async ({ page, request }, ti) => {
+  await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, webUrl: fakeUrl, webOff: false } });
+  await page.goto('/settings/plus');
+  await page.locator('[data-test="web"]').click();
+  const box = page.locator('[data-searxng]');
+  await expect(box).toContainText('bing, qwant (SearXNG 2026.10.1)');
+  await expect(box).toContainText('duckduckgo : CAPTCHA');
+  await expect(box).toContainText('pass_ip');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await box.scrollIntoViewIfNeeded();
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: `/tmp/w/v0185-searxng-${ti.project.name}.png` });
+});

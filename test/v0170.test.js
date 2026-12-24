@@ -31,6 +31,7 @@ test('chat Normal : l\'IA relance seule plusieurs recherches d\'affilée, puis r
   const srv = http.createServer(async (req, res) => {
     let body = ''; for await (const c of req) body += c;
     const u = new URL(req.url, 'http://x');
+    if (/^\/api\/(?:ps|show)$/.test(u.pathname)) { res.writeHead(404); return res.end('{}'); } // contexte du modèle (v0.18.5)
     if (u.pathname === '/search') {
       const q = u.searchParams.get('q');
       searches.push(q);

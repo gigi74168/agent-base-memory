@@ -209,14 +209,14 @@ export function toolList(args, ...keys) {
 
 // Effort choisi dans la barre de saisie : « Rapide » répond vite (une recherche au plus),
 // « Poussé » cherche partout (base + web, plusieurs fois) et lit plus de fichiers avant de répondre.
-// pages : pages web ouvertes au plus ; pageChars : texte rendu par page ; webChars : texte de pages en tout.
+// autoOpen : meilleures pages lues d'office par la première vague (bouton Web) ; pages : pages web ouvertes au plus ; pageChars : texte rendu par page ; webChars : texte de pages en tout.
 export const EFFORT = {
   // « Rapide » (le choix par défaut) : l'IA peut aussi relancer ses recherches, mais moins (4 tours, 8 recherches, 3 pages)
-  low: { reads: 1, searches: 4, maxQueries: 8, planMax: 2, lines: 3, notes: 4, pages: 3, pageChars: 3500, webChars: 10_000, prompt: 'Effort: quick. Give a short, direct answer (a few sentences or a short list). Use a tool only when the answer needs it, then answer.' },
+  low: { reads: 1, searches: 4, maxQueries: 8, planMax: 2, lines: 3, notes: 4, pages: 3, pageChars: 3500, webChars: 10_000, autoOpen: 1, prompt: 'Effort: quick. Give a short, direct answer (a few sentences or a short list). Use a tool only when the answer needs it, then answer.' },
   // « Normal » : l'IA relance ses recherches autant qu'il faut (8 tours, 20 recherches, 8 pages au plus)
-  medium: { reads: MAX_READ_ROUNDS, searches: MAX_SEARCH_ROUNDS, maxQueries: 20, planMax: 3, lines: 3, notes: MAX_NOTES, pages: 8, pageChars: 6000, webChars: 36_000, prompt: '' },
+  medium: { reads: MAX_READ_ROUNDS, searches: MAX_SEARCH_ROUNDS, maxQueries: 20, planMax: 3, lines: 3, notes: MAX_NOTES, pages: 8, pageChars: 6000, webChars: 36_000, autoOpen: 2, prompt: '' },
   // « Poussé » : jusqu'à 50 recherches et 20 pages en tout, que l'IA choisit elle-même (6 d'un coup au plus)
-  high: { reads: 5, searches: 20, maxQueries: 50, planMax: 6, lines: 6, notes: 10, pages: 20, pageChars: 8000, webChars: 110_000, alwaysWeb: true, prompt: 'Effort: thorough. Read every listed file that may help. Split a complex question into parts (each option, figure, person) and look into each one. On the web, open the key pages, cross-check every important figure in two sources, and search again while facts are missing, outdated or contradictory. Then give a complete, well-organised answer that says where each fact comes from and what stays uncertain.' },
+  high: { reads: 5, searches: 20, maxQueries: 50, planMax: 6, lines: 6, notes: 10, pages: 20, pageChars: 8000, webChars: 110_000, autoOpen: 3, alwaysWeb: true, prompt: 'Effort: thorough. Read every listed file that may help. Split a complex question into parts (each option, figure, person) and look into each one. On the web, open the key pages, cross-check every important figure in two sources, and search again while facts are missing, outdated or contradictory. Then give a complete, well-organised answer that says where each fact comes from and what stays uncertain.' },
 };
 export const effortOf = (v) => (v === 'low' || v === 'high' ? v : 'medium');
 // Ce que l'utilisateur veut créer (menu « + » de la barre de saisie).

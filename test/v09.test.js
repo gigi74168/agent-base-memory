@@ -14,6 +14,7 @@ async function fakeAI(answers) {
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
+    if (/^\/api\/(?:ps|show)$/.test(req.url)) { res.writeHead(404); return res.end('{}'); } // contexte du modèle (v0.18.5)
     calls.push({ url: req.url, body: body ? JSON.parse(body) : null });
     const text = answers[Math.min(calls.length - 1, answers.length - 1)];
     if (req.url.endsWith('/chat/completions')) {
