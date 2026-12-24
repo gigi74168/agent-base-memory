@@ -240,7 +240,7 @@ test('réglages : son (allumé, volume, ambiance) et un son joué au clic', asyn
   });
   await page.goto('/settings/son');
   await expect(page.locator('[data-sound-on]')).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('[data-sound-pack]')).toHaveCount(3);
+  await expect(page.locator('[data-sound-pack]')).toHaveCount(2); // v0.18.5 : Doux et Rétro
   await page.locator('[data-sound-pack="retro"]').click();
   await expect(page.locator('[data-sound-pack="retro"]')).toHaveAttribute('aria-checked', 'true');
   expect(JSON.parse(await page.evaluate(() => localStorage.getItem('abm-sound'))).pack).toBe('retro');

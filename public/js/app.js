@@ -2403,7 +2403,7 @@ const SETTINGS_GROUPS = [
 const SETTINGS = [
   { id: 'apparence', group: 'moi', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème, couleurs, texte, animations et langue'), keys: () => 'thème couleur accent sombre clair langue icône police taille densité arrondi animations info-bulles étincelles' },
   { id: 'profil', group: 'moi', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar, ton nom et ce que l\'IA doit savoir de toi'), keys: () => 'avatar photo tête nom bio pronoms métier ville site ia' },
-  { id: 'son', group: 'moi', icon: 'volume', title: () => T('Son'), desc: () => T('Bruitages des boutons, volume et ambiance'), keys: () => 'son bruitages bruit clic volume muet sons ambiance rétro machine à écrire' },
+  { id: 'son', group: 'moi', icon: 'volume', title: () => T('Son'), desc: () => T('Bruitages des boutons, volume et ambiance'), keys: () => 'son bruitages bruit clic volume muet sons ambiance doux rétro' },
   { id: 'editeur', group: 'moi', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes'), keys: () => 'markdown visuel lecture modification aperçu' },
   { id: 'securite', group: 'moi', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés'), keys: () => 'mot de passe appareils déconnecter code' },
   { id: 'plus', group: 'ia', icon: 'sparkles', title: () => T('IA et chatbot'), desc: () => T('Fournisseur, chatbot, ce que l\'IA sait de toi, résumés'), keys: () => 'ollama openai openrouter elephantpool opencode modèle clé recherche web tavily prédiction chatbot résumés automatiques profil pour l\'ia ton tutoiement emojis assistant de code' },
@@ -2525,7 +2525,7 @@ function settingsSection(id) {
   // v0.17.8 : Réglages › Son
   if (id === 'son') {
     const p = soundPrefs();
-    const PACK_LABEL = { doux: [T('Doux'), T('petits clics feutrés')], retro: [T('Rétro'), T('bips 8-bit de jeu vidéo')], machine: [T('Machine à écrire'), T('frappes et clochette')] };
+    const PACK_LABEL = { doux: [T('Doux'), T('petits clics feutrés')], retro: [T('Rétro'), T('bips 8-bit de jeu vidéo')] };
     const SOUND_LABEL = { tick: T('Clic'), open: T('Ouvrir'), close: T('Fermer'), toggle: T('Interrupteur'), send: T('Envoyer'), success: T('Réussi'), error: T('Erreur'), delete: T('Supprimer') };
     const packs = h('div', { class: 'sound-packs', role: 'radiogroup', 'aria-label': T('Ambiance'), 'data-sound-packs': '' });
     const drawPacks = () => packs.replaceChildren(...PACKS.map((k) => h('button', { type: 'button', role: 'radio', class: `sound-pack${soundPrefs().pack === k ? ' on' : ''}`, 'aria-checked': String(soundPrefs().pack === k), 'data-sound-pack': k, 'data-sound': 'none',

@@ -1842,7 +1842,6 @@ export default {
   "petits clics feutrés": "soft little clicks",
   "Rétro": "Retro",
   "bips 8-bit de jeu vidéo": "8-bit video game beeps",
-  "frappes et clochette": "keystrokes and a bell",
   "Clic": "Click",
   "Interrupteur": "Switch",
   "Réussi": "Success",

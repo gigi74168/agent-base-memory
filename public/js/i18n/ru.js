@@ -1842,7 +1842,6 @@ export default {
   "petits clics feutrés": "мягкие тихие щелчки",
   "Rétro": "Ретро",
   "bips 8-bit de jeu vidéo": "8-битные звуки видеоигр",
-  "frappes et clochette": "удары клавиш и звоночек",
   "Clic": "Щелчок",
   "Interrupteur": "Переключатель",
   "Réussi": "Успех",

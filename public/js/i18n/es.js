@@ -1842,7 +1842,6 @@ export default {
   "petits clics feutrés": "pequeños clics suaves",
   "Rétro": "Retro",
   "bips 8-bit de jeu vidéo": "pitidos 8-bit de videojuego",
-  "frappes et clochette": "teclas y campanilla",
   "Clic": "Clic",
   "Interrupteur": "Interruptor",
   "Réussi": "Éxito",

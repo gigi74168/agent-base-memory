@@ -1842,7 +1842,6 @@ export default {
   "petits clics feutrés": "piccoli clic ovattati",
   "Rétro": "Retrò",
   "bips 8-bit de jeu vidéo": "bip 8-bit da videogioco",
-  "frappes et clochette": "tasti e campanello",
   "Clic": "Clic",
   "Interrupteur": "Interruttore",
   "Réussi": "Riuscito",
