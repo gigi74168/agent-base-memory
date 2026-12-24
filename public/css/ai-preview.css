@@ -11,8 +11,8 @@
 .ai-look.folded .ai-look-note { display: none; }
 .ai-look-stage { display: flex; align-items: flex-start; gap: 10px; width: 100%; max-width: 560px; margin: 8px auto 0; }
 .ai-look-dev { margin: 0; flex: 1 1 0; min-width: 0; display: grid; gap: 4px; justify-items: center; }
-.ai-look-screen { position: relative; width: 100%; overflow: hidden; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px var(--border); }
-.ai-look-screen iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
+.ai-look-screen { position: relative; width: 100%; overflow: hidden; background: var(--paper); border-radius: 8px; box-shadow: 0 0 0 1px var(--border); }
+.ai-look-screen iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--paper); }
 .ai-look-stage[data-only] .ai-look-dev { display: none; }
 .ai-look-stage[data-only="desktop"] .ai-look-dev[data-dev="desktop"], .ai-look-stage[data-only="phone"] .ai-look-dev[data-dev="phone"] { display: grid; }
 .ai-look-stage[data-only] iframe { pointer-events: auto; }
