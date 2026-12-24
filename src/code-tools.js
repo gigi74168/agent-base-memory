@@ -351,7 +351,7 @@ export class CodeAgent {
   // Captures : après les réponses des outils, dans un message à part (les API n'en veulent pas dans un résultat d'outil).
   // Les anciennes sont retirées, pour ne pas remplir le contexte.
   afterTools(msgs) {
-    compact(msgs, this.room);
+    this.trimmed = (this.trimmed || 0) + compact(msgs, this.room);
     if (!this.pendingImages) return;
     const { path, look, images } = this.pendingImages;
     this.pendingImages = null;
