@@ -1,0 +1,30 @@
+/* Contraste demandé par l'appareil. Chargée en dernier, sur toutes les pages : elle passe après les composants. */
+/* l'appareil demande plus de contraste (iOS, macOS, Android, Windows) et rien n'est choisi ici : même réglage « Fort » */
+@media (prefers-contrast: more) {
+  :root:not([data-contrast]) { --text-2: var(--text); --text-3: color-mix(in srgb, var(--text) 78%, var(--bg)); --border: color-mix(in srgb, var(--text) 38%, transparent); --border-strong: color-mix(in srgb, var(--text) 62%, transparent); --chip-text: var(--text); --chip-line: var(--border); }
+  :root:not([data-contrast]) a, :root:not([data-contrast]) .md a { text-decoration: underline; text-underline-offset: 2px; }
+}
+
+/* ---------- v0.18.5 : couleurs forcées (thèmes de contraste de Windows) ----------
+   Le système impose sa palette et enlève ombres et dégradés : on redonne un trait à ce qui n'était montré que
+   par une ombre ou un fond (focus, élément choisi, interrupteurs, cases), et on garde les couleurs qui sont une donnée. */
+@media (forced-colors: active) {
+  :focus-visible, .input:focus, .fx-input:focus, .chat-compose:focus-within, .composer:focus-within { outline: 2px solid Highlight !important; outline-offset: 2px; }
+  .composer :focus-visible:is(textarea), .chat-compose textarea:focus-visible, .otp-input:focus-visible { outline: none !important; }
+  .otp-slot.active { outline: 2px solid Highlight; outline-offset: -3px; }
+  .btn, .chip, .ie-field { border: 1px solid ButtonBorder; }
+  :is(button, a, label, li, .tree-item, .exp-item, .palette-item, .thumb):is(.on, .sel, .active, [aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])),
+  .cp-menu .it:is(:hover, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .sw { border: 1px solid ButtonText; background: ButtonFace; }
+  .sw::after { left: 2px; top: 2px; background: ButtonText; }
+  .ap-toggle[aria-checked="true"] .sw { background: Highlight; forced-color-adjust: none; }
+  .ap-toggle[aria-checked="true"] .sw::after { background: HighlightText; }
+  .qn-cb, .cp-menu .radio { border: 1px solid ButtonText; }
+  :is(.qn-o, .fb-reason, .cp-menu .it).on :is(.qn-cb, .radio) { background: Highlight; forced-color-adjust: none; }
+  :is(.qn-o, .fb-reason).on .qn-cb::after { border-color: HighlightText; }
+  /* barres et points qui n'étaient qu'un fond */
+  :is(.steps span, .tour-dots i, .ai-slides-dots i, .llama-slot, .ai-stat-bar) { border: 1px solid CanvasText; }
+  :is(.steps span, .tour-dots i, .ai-slides-dots i).on, .llama-slot.busy b, .ai-stat-bar i, .stats-bars .bar i, .stats-spark .tick, .tour-bar i, .present-bar i, .board-drop-mark { background: Highlight; }
+  /* ici la couleur est l'information : on la laisse */
+  .accent-swatch, .avatar-swatch, .avatar, .theme-card .preview, .ap-preview, .qr, .cm-bar, .pdf-sw, .slide, .ai-look-screen { forced-color-adjust: none; }
+}

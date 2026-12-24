@@ -22,6 +22,13 @@
 - Les fichiers du dossier (`/files/…`) sont servis dans un bac à sable : un SVG ou un HTML piégé ne peut pas lire ta session.
 - Impossible de sortir du dossier des données (`../`), les dossiers cachés (`.git`, `.agent-base-memory`) ne sont pas servis.
 
+**Pages web ouvertes par l'IA**
+- Le serveur n'ouvre que des adresses `http` et `https` (ports 80 et 443) qui mènent à Internet : ta box, ton NAS, le réseau local, les adresses réservées et les métadonnées des hébergeurs sont refusés, en IPv4 comme en IPv6. Le contrôle est refait à chaque redirection, et la connexion part vers l'IP vérifiée.
+- L'adresse de ton SearXNG est la seule exception au réseau privé : c'est toi qui la règles, et seule la recherche s'en sert. Un résultat de SearXNG qui pointe vers ton réseau n'est jamais ouvert.
+- L'IA n'ouvre que les pages trouvées par la recherche, les liens des pages lues et les adresses que tu as écrites. Une page piégée ne peut donc pas lui faire envoyer tes notes dans une adresse fabriquée.
+- Taille (2 Mo), durée (12 s) et redirections (5) sont limitées. Aucun cookie, aucune clé, aucune information sur toi n'est envoyée.
+- Le texte d'une page est donné à l'IA comme une donnée, pas comme une consigne. Aucun modèle n'est infaillible : relis ce qu'il propose après une recherche, surtout une page interactive ou du code.
+
 **Conteneur**
 - Tourne avec ton utilisateur (PUID/PGID), jamais en root une fois démarré.
 - Système de fichiers en lecture seule (`read_only`), `no-new-privileges`, limite mémoire, `tini` pour un arrêt propre.

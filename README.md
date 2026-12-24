@@ -79,7 +79,7 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 - **Tableur** avec formules en français ou en anglais.
 - **Présentations** en Markdown : réglages par diapo (fond, police, couleurs), diapos libres en HTML/SVG, mode présentateur.
 - **PDF** : lecture, recherche, et modification (dessin, rectangle, rond, flèche, surligneur, zones de texte, pages à tourner, déplacer, ajouter ou supprimer). Le fichier reste un vrai PDF.
-- **Code** coloré avec **prédiction de code** (suggestions des mots du fichier et texte grisé d'une IA : Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode…), **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
+- **Code** coloré avec **prédiction de code** (suggestions des mots du fichier et texte grisé d'une IA : Ollama, llama.cpp, OpenAI, ElephantPool, OpenRouter, OpenCode…), **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
 - **Assistant IA** : voir [plus bas](#lassistant-ia).
 
 Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
@@ -97,19 +97,19 @@ Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 - **Mot de passe + code à 6 chiffres (2FA)**, « rester connecté » au choix, protection CSRF, limite d'essais, jetons révocables. Voir [docs/securite.md](docs/securite.md).
 - **Pensé pour le téléphone** : barre du bas collée au bord de l'écran (même en appli installée sur iPhone), appui long pour les menus, installable en appli (PWA). Testé en boucle sur iPhone et Android simulés.
 - **Tunnel Cloudflare intégré** : colle ton jeton de tunnel dans l'appli, elle est en ligne en HTTPS sans ouvrir de port.
-- **5 langues** (français, anglais, espagnol, italien, russe) et **11 thèmes**, dont **Studio** (par défaut) et **Paul** (crème et terre cuite, boutons en capsule, petites animations), chacun en clair, en sombre ou qui suit l'appareil.
+- **5 langues** (français, anglais, espagnol, italien, russe) et **5 thèmes** qui habillent toute l'appli : **Studio clair** et **Studio sombre** (gris neutres et verre), **Obsidian** (noir et violet), **OLED** (noir pur) et **Galet** (pierre chaude et vert lichen).
 - **Avatars personnalisés** pour chaque compte.
 - **Docker léger** multi-architecture : NAS, Raspberry Pi, serveur, PC.
 
 ## L'assistant IA
 
-Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou un service compatible OpenAI (**OpenAI, ElephantPool, OpenRouter, OpenCode**…). La clé reste sur le serveur, jamais dans le navigateur.
+Branche ton IA dans Réglages › Assistant IA : **Ollama** ou **llama.cpp** (contexte et vitesses réels) sur ta machine, ou un service compatible OpenAI (**OpenAI, ElephantPool, OpenRouter, OpenCode**…). La clé reste sur le serveur, jamais dans le navigateur.
 
 - **Chat sur tes notes** : réponses en direct mot à mot, discussions gardées et rangées en dossiers, choix d'un dossier précis à lire, message modifiable après envoi, 👍 / 👎 et copie sous chaque réponse.
 - **Mode réflexion** : pour les modèles qui savent réfléchir (Qwen 3, DeepSeek R1, Gemma 4…), on voit le raisonnement dans un bloc repliable. Le bouton **Tester** dit si le modèle réfléchit vraiment, et sinon pourquoi (paramètre ignoré par le fournisseur, modèle qui ne réfléchit pas chez lui, avec la liste de ceux qui le font).
-- **Recherche web intégrée** : Tavily si tu as une clé, sinon Wikipédia et DuckDuckGo, rien à installer. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
+- **Recherche web intégrée** : Tavily si tu as une clé, sinon Wikipédia et DuckDuckGo, rien à installer. L'IA **ouvre et lit les pages** trouvées (ou l'adresse que tu lui donnes) au lieu de se fier aux extraits, filtre par date ou par site, et cite ses sources. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
 - **Elle crée pour toi** : notes, présentations, documents, tableurs et pages HTML, avec un aperçu et un bouton « Modifier avec l'IA ».
-- **Assistant de code** : il lit le dossier, propose ses changements fichier par fichier, et la **prédiction de code** grise la suite pendant que tu tapes.
+- **Assistant de code** : il lit le dossier, propose ses changements fichier par fichier, **regarde l'aperçu** de la page qu'il crée, **essaie ses boutons** et corrige ses erreurs, et la **prédiction de code** grise la suite pendant que tu tapes.
 - Dans une note, sélectionne un passage et demande à l'IA de le réécrire.
 - Par compte : l'IA est coupée par défaut pour les invités, tu l'actives pour qui tu veux.
 
@@ -118,24 +118,24 @@ Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou u
 | Assistant IA · Studio | Note et résumé IA · Studio |
 |---|---|
 | ![Assistant IA avec réflexion, recherche web et nouvelle zone de message](docs/screenshots/ordi-chat-studio.png) | ![Note Markdown avec carte de résumé IA, carte locale et rétroliens](docs/screenshots/ordi-note-studio.png) |
-| **Carte des notes · Obsidian** | **Éditeur visuel · Style Paul** |
-| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur visuel](docs/screenshots/ordi-editeur-paul.png) |
-| **Tableur avec formules · Style Paul** | **Présentation · Obsidian** |
-| ![Tableur](docs/screenshots/ordi-tableur-paul.png) | ![Présentation](docs/screenshots/ordi-presentation-obsidian.png) |
-| **Document · Basique** | **Éditeur de code · GitHub** |
-| ![Document](docs/screenshots/ordi-document-basique.png) | ![Éditeur de code](docs/screenshots/ordi-code-github.png) |
-| **Explorateur de fichiers · Studio** | **Apparence et 11 thèmes · Studio** |
-| ![Explorateur de fichiers](docs/screenshots/ordi-explorateur-studio.png) | ![Réglages Apparence et 11 thèmes](docs/screenshots/ordi-apparence-studio.png) |
-| **Statistiques et latence · Studio** | **Agents IA et MCP · Basique** |
-| ![Statistiques API, MCP et temps de réponse](docs/screenshots/ordi-stats-studio.png) | ![Réglages des agents IA et jetons MCP](docs/screenshots/ordi-reglages-basique.png) |
+| **Carte des notes · Obsidian** | **Éditeur visuel · Galet** |
+| ![Carte des notes](docs/screenshots/ordi-graphe-obsidian.png) | ![Éditeur visuel](docs/screenshots/ordi-editeur-galet.png) |
+| **Tableur avec formules · Studio clair** | **Présentation · Obsidian** |
+| ![Tableur](docs/screenshots/ordi-tableur-studio.png) | ![Présentation](docs/screenshots/ordi-presentation-obsidian.png) |
+| **Document · Studio sombre** | **Éditeur de code · OLED** |
+| ![Document](docs/screenshots/ordi-document-studio.png) | ![Éditeur de code](docs/screenshots/ordi-code-oled.png) |
+| **Explorateur de fichiers · Studio** | **Apparence et 5 thèmes · Studio sombre** |
+| ![Explorateur de fichiers](docs/screenshots/ordi-explorateur-studio.png) | ![Réglages Apparence et 5 thèmes](docs/screenshots/ordi-apparence-studio.png) |
+| **Statistiques et latence · Studio** | **Agents IA et MCP · Studio clair** |
+| ![Statistiques API, MCP et temps de réponse](docs/screenshots/ordi-stats-studio.png) | ![Réglages des agents IA et jetons MCP](docs/screenshots/ordi-reglages-studio.png) |
 | **Premier lancement · Studio** | **Brancher un agent (MCP) · Studio** |
 | ![Choix de la structure de la mémoire](docs/screenshots/ordi-assistant-structure.png) | ![Page de validation MCP OAuth 2.1](docs/screenshots/ordi-validation-mcp.png) |
 
-Sur téléphone (iPhone 14, WebKit) :
+Sur téléphone :
 
-| Note · OLED | Fichiers · Paul | Carte · Obsidian | Éditeur · GitHub | Tableur · Paul |
+| Note · OLED | Fichiers · Galet | Carte · Obsidian | Éditeur · Studio sombre | Tableur · Studio clair |
 |---|---|---|---|---|
-| ![Note sur téléphone](docs/screenshots/mobile-note-oled.png) | ![Fichiers sur téléphone](docs/screenshots/mobile-fichiers-paul.png) | ![Carte sur téléphone](docs/screenshots/mobile-graphe-obsidian.png) | ![Éditeur sur téléphone](docs/screenshots/mobile-editeur-github.png) | ![Tableur sur téléphone](docs/screenshots/mobile-tableur-paul.png) |
+| ![Note sur téléphone](docs/screenshots/mobile-note-oled.png) | ![Fichiers sur téléphone](docs/screenshots/mobile-fichiers-galet.png) | ![Carte sur téléphone](docs/screenshots/mobile-graphe-obsidian.png) | ![Éditeur sur téléphone](docs/screenshots/mobile-editeur-studio.png) | ![Tableur sur téléphone](docs/screenshots/mobile-tableur-studio.png) |
 
 ## Cartographie de l'infrastructure
 
@@ -180,7 +180,7 @@ flowchart TB
   end
 
   subgraph EXT["Services externes sortants (optionnels)"]
-    LLM["Fournisseur IA (Ollama local ou API OpenAI-compatible)"]
+    LLM["Fournisseur IA (Ollama ou llama.cpp local, ou API OpenAI-compatible)"]
     SEARCH["Recherche web (Tavily / Wikipédia / DuckDuckGo ou SearXNG)"]
     UPD["Lecture numéro de version (GitHub package.json)"]
   end
@@ -222,7 +222,7 @@ flowchart TB
 | `cloudflared` (embarqué) | Tunnel sortant Cloudflare HTTPS sans ouverture de port sur la box | `cloudflare/cloudflared:2026.12.0` (`docker/entrypoint.sh`, `src/tunnel.js`) | Sortant uniquement → `http://127.0.0.1:3000` | Inactif sans jeton ; `tunnel.token` en mode `600`, jeton retiré de l'environnement de Node |
 | `rendu` (`agent-base-memory-rendu`) | Navigateur sans écran pour l'outil MCP `screenshot` (facultatif) | `chromedp/headless-shell:latest` (`src/render.js`, profil `captures`) | Interne Compose uniquement : `rendu:9222` (aucun port hôte) | `shm_size: 256m`, limite `768m`, session éphémère en lecture seule |
 | Stockage `/data` | Source de vérité en fichiers Markdown + métadonnées + historique Git | `src/store.js`, `src/bases.js`, `src/git.js`, `src/uploads.js` | Volume local monté sur `/data` | Dossier caché `.agent-base-memory/` jamais servi par HTTP, droits `PUID:PGID` |
-| Fournisseur IA (externe) | Chat, réflexion, recherche web agentique, résumés auto, assistant & prédiction de code | `src/codeai.js`, `src/assistant.js`, `src/autosum.js`, `src/websearch.js` | Sortant vers Ollama ou API OpenAI-compatible (+ Tavily/Wikipédia/DuckDuckGo ou SearXNG) | Clé stockée côté serveur (`code-ai.json` ou `CODE_AI_KEY`), jamais exposée au navigateur |
+| Fournisseur IA (externe) | Chat, réflexion, recherche web agentique, résumés auto, assistant & prédiction de code | `src/codeai.js`, `src/llamacpp.js`, `src/context-fit.js`, `src/assistant.js`, `src/autosum.js`, `src/websearch.js`, `src/searxng.js`, `src/web-tools.js`, `src/web-page.js`, `src/web-guard.js` | Sortant vers Ollama ou API OpenAI-compatible (+ Tavily/Wikipédia/DuckDuckGo ou SearXNG) | Clé stockée côté serveur (`code-ai.json` ou `CODE_AI_KEY`), jamais exposée au navigateur |
 
 ### Flux clés et cloisonnement
 

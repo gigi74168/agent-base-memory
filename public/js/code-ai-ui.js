@@ -4,9 +4,11 @@ import { T } from './i18n.js';
 import { api } from './api.js';
 import { h, ico, toast, passwordField } from './ui.js';
 import { resetAiStatus } from './editors/predict.js';
+import { llamaCard } from './llama-ui.js';
 
 const PROVIDER_HELP = {
   ollama: () => T('Ton serveur Ollama, chez toi. Rien ne sort de ton réseau. Les modèles de code (qwen2.5-coder, codellama, starcoder2…) voient le code avant et après le curseur.'),
+  llamacpp: () => T('Ton serveur llama.cpp (llama-server), chez toi. Rien ne sort de ton réseau. Adresse avec ou sans /v1 ; clé seulement si tu l\'as lancé avec --api-key. L\'appli lit son vrai contexte et sa vraie vitesse.'),
   openai: () => T('Clé sur platform.openai.com. Payant à l\'usage : ton code est envoyé à OpenAI.'),
   elephantpool: () => T('Clé sur elephantpool.ai. Ton code est envoyé à ElephantPool.'),
   openrouter: () => T('Clé sur openrouter.ai, des centaines de modèles (certains gratuits). Ton code est envoyé à OpenRouter.'),
@@ -32,6 +34,18 @@ export function codeAiPanel() {
   const onSwitch = h('input', { type: 'checkbox', id: 'cai-on', });
 
   const form = () => ({ provider, url: urlIn.value.trim(), model: modelIn.value.trim(), ...(keyIn.value.trim() ? { key: keyIn.value.trim() } : {}) });
+  // v0.18.5 : état en direct du serveur llama.cpp
+  const llama = llamaCard({ form: () => (st.source === 'env' ? {} : form()),
+    onInfo: (i) => { if (st.source !== 'env' && !modelIn.value && !i.router && i.model?.id) modelIn.value = i.model.id; },
+    onPick: (id) => { modelIn.value = id; llama.refresh(); } });
+  for (const x of [urlIn, keyIn, modelIn]) x.addEventListener('change', () => { if (provider === 'llamacpp') llama.refresh(); });
+  let llamaOn = false;
+  function syncLlama() {
+    const on = provider === 'llamacpp';
+    llama.el.hidden = !on;
+    if (on && !llamaOn) llama.refresh(); else if (!on) llama.stop();
+    llamaOn = on;
+  }
   const info = (p) => st.providers.find((x) => x.id === p) || st.providers[0];
 
   function syncProvider() {
@@ -42,6 +56,7 @@ export function codeAiPanel() {
     const sameAsSaved = provider === st.provider;
     keyIn.placeholder = sameAsSaved && st.hasKey ? T('Clé enregistrée (laisse vide pour la garder)') : (p.needsKey ? T('Colle ta clé ici') : T('Facultatif'));
     clearKeyBtn.hidden = !(sameAsSaved && st.hasKey);
+    syncLlama();
   }
 
   function draw() {
@@ -50,7 +65,10 @@ export function codeAiPanel() {
       box.replaceChildren(
         h('p', { class: 'render-line' }, h('span', { class: `badge ${st.ready ? 'ok' : 'err'}`, text: st.ready ? T('prête') : T('incomplète') }), ' ',
           h('span', { text: T('Réglée par les variables CODE_AI_… du conteneur : {provider}, modèle {model}.', { provider: p?.name || st.provider, model: st.model || '?' }) })),
+        llama.el,
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, testBtn()), result);
+      provider = st.provider;
+      syncLlama();
       return;
     }
     provider = provider && st.providers.some((x) => x.id === provider) && box.dataset.drawn ? provider : st.provider;
@@ -84,6 +102,7 @@ export function codeAiPanel() {
       h('div', { class: 'field' }, h('label', { for: 'cai-url', text: T('Adresse') }), urlIn, h('small', { class: 'code-ai-hint', text: T('Laisse vide pour l\'adresse par défaut.') })),
       keyField, clearKeyBtn,
       h('div', { class: 'field' }, h('label', { for: 'cai-model', text: T('Modèle') }), modelIn, modelList, loadModels),
+      llama.el,
       h('label', { class: 'remember-row', for: 'cai-on' }, onSwitch, h('span', { text: T('Activer le texte grisé de l\'IA') })),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, save, testBtn()),
       result);
@@ -94,6 +113,7 @@ export function codeAiPanel() {
         st = await api('PUT', '/api/v1/code-ai', { body: { ...form(), enabled: onSwitch.checked } });
         keyIn.value = '';
         resetAiStatus();
+        llamaOn = false; // relit le serveur avec les réglages enregistrés
         draw();
         toast(st.enabled && !st.ready ? T('Enregistré, mais il manque le modèle ou la clé') : T('Réglage enregistré'));
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }
@@ -150,6 +170,15 @@ export function chatAiPanel({ onOpen } = {}) {
           ...(r.engines.tavily ? [row(r.engines.tavily.key ? T('Tavily (ta clé)') : T('Tavily (sans clé)'), r.engines.tavily)] : []),
           row('Wikipédia', r.engines.wikipedia), row('DuckDuckGo', r.engines.duckduckgo), row('DuckDuckGo lite', r.engines.duckduckgoLite)));
       }
+      // ton SearXNG : ses moteurs qui répondent, ceux en panne, et ce qu'il vaut mieux changer (v0.18.5)
+      if (r.searxng) {
+        const { version, engines, down, tips } = r.searxng;
+        const line = (kind, badge, text) => h('li', {}, h('span', { class: `badge ${kind}`, text: badge }), h('span', { text }));
+        webResult.append(h('ul', { class: 'web-engines', 'data-searxng': '' },
+          engines.length ? line('ok', T('moteurs'), engines.join(', ') + (version ? ` (SearXNG ${version})` : '')) : null,
+          ...down.map((d) => line('err', T('en panne'), d.name + (d.why ? ` : ${d.why}` : ''))),
+          ...tips.map((t) => line('', T('conseil'), T(t)))));
+      }
     } catch (ex) {
       webResult.replaceChildren(h('span', { class: 'badge err', text: T('erreur') }), ' ', h('span', { text: T(ex.message) }));
     } finally { b.disabled = false; }
@@ -202,10 +231,10 @@ export function chatAiPanel({ onOpen } = {}) {
     }
     if (info.tag === 'leak') extra.push(T('La balise de réflexion de Gemma 4 a été essayée, mais le fournisseur efface ses balises : elle ne sera plus envoyée.'));
     else if (info.tag === 'none') extra.push(T('La balise de réflexion de Gemma 4 a été essayée aussi, sans effet chez ce fournisseur.'));
-    return h('div', { class: 'think-why', 'data-think-why': info.refused ? 'refused' : info.asked ? 'ignored' : 'off', style: { marginTop: '6px', fontSize: '12.5px', color: 'var(--muted)' } },
+    return h('div', { class: 'think-why', 'data-think-why': info.refused ? 'refused' : info.asked ? 'ignored' : 'off', style: { marginTop: '6px', fontSize: '12.5px', color: 'var(--text-3)' } },
       h('div', { text: why }),
       ...extra.map((t) => h('div', { 'data-think-extra': '', style: { marginTop: '2px' }, text: t })),
-      h('div', { style: { fontFamily: 'var(--mono, monospace)', fontSize: '11.5px', marginTop: '2px' }, text: T('Envoyé : {sent} · champs reçus : {got}', { sent: info.tag && info.tag !== 'off' && info.tag !== null ? `${sent}, <|think|>` : sent, got }) }));
+      h('div', { style: { fontFamily: 'var(--font-mono)', fontSize: '11.5px', marginTop: '2px' }, text: T('Envoyé : {sent} · champs reçus : {got}', { sent: info.tag && info.tag !== 'off' && info.tag !== null ? `${sent}, <|think|>` : sent, got }) }));
   }
   const testBtn = () => h('button', { class: 'btn', type: 'button', 'data-test': 'chat-ai', onclick: (e) => test(e.currentTarget) }, ico('bolt'), T('Tester'));
   const openBtn = () => h('button', { class: 'btn ghost', type: 'button', onclick: () => onOpen?.() }, ico('sparkles', 'ic-s'), T('Ouvrir l\'assistant'));

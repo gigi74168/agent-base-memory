@@ -1,0 +1,32 @@
+/* Aperçu que l'assistant de code regarde (public/js/ai-preview.js) : ordinateur et téléphone côte à côte. */
+.ai-look { flex: none; border-top: 1px solid var(--border); background: var(--bg-2); padding: 8px 12px 10px; }
+.ai-look[hidden] { display: none; }
+.ai-look-head { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; color: var(--text-2); }
+.ai-look-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.ai-look-head .badge { margin-right: auto; flex: none; white-space: nowrap; }
+.ai-look-head [data-ai-look-fold] .ic { transition: transform var(--dur) var(--ease); }
+.ai-look.folded [data-ai-look-fold] .ic { transform: rotate(180deg); }
+/* repliée, la page reste affichée (hors de vue) : un cadre caché arrêterait ses animations */
+.ai-look.folded .ai-look-stage { height: 0; margin: 0; overflow: hidden; }
+.ai-look.folded .ai-look-note { display: none; }
+.ai-look-stage { display: flex; align-items: flex-start; gap: 10px; width: 100%; max-width: 560px; margin: 8px auto 0; }
+.ai-look-dev { margin: 0; flex: 1 1 0; min-width: 0; display: grid; gap: 4px; justify-items: center; }
+.ai-look-screen { position: relative; width: 100%; overflow: hidden; background: var(--paper); border-radius: 8px; box-shadow: 0 0 0 1px var(--border); }
+.ai-look-screen iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: var(--paper); }
+.ai-look-stage[data-only] .ai-look-dev { display: none; }
+.ai-look-stage[data-only="desktop"] .ai-look-dev[data-dev="desktop"], .ai-look-stage[data-only="phone"] .ai-look-dev[data-dev="phone"] { display: grid; }
+.ai-look-stage[data-only] iframe { pointer-events: auto; }
+.ai-look-stage[data-only="phone"] { max-width: 19dvh; }
+.ai-look-stage[data-only] .ai-look-dev { flex-grow: 1 !important; }
+.ai-look-zoom { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 26px; max-width: 100%; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
+.ai-look-zoom span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-look-zoom:hover, .ai-look-zoom[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.ai-look-note { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-3); text-align: center; }
+.ai-look-note:empty { display: none; }
+@media (max-width: 760px) {
+  .ai-look-stage { max-width: 420px; }
+  .ai-look-zoom { min-height: 32px; }
+}
+@media (max-height: 620px) { .ai-look-stage { max-width: 300px; } }
+/* « .md svg » laisse la hauteur libre : les icônes des blocs de code prenaient 150 px de haut */
+.ai-text.md .ic-s { height: 16px; }

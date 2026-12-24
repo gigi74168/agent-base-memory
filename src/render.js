@@ -37,6 +37,46 @@ export class Renderer {
     return run;
   }
 
+  // v0.18.5 : brouillon d'une page (aperçu que l'IA regarde). La page vient d'une adresse à usage limité de
+  // l'appli, sans cookie, et tourne dans un cadre isolé. → { images: [base64 JPEG], report }
+  draft(url, opts) {
+    const run = this.queue.then(() => this._draft(url, opts));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  async _draft(url, { width, height, screens = 1 }) {
+    const cdp = await Cdp.connect(await this._endpoint(), 15000);
+    let ctxId = null;
+    try {
+      ({ browserContextId: ctxId } = await cdp.send('Target.createBrowserContext', { disposeOnDetach: true }));
+      const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId: ctxId });
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      const s = (method, params) => cdp.send(method, params, sessionId);
+      const val = async (expression) => (await s('Runtime.evaluate', { expression, returnByValue: true })).result?.value;
+      await s('Page.enable');
+      await s('Runtime.enable');
+      await s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await s('Emulation.setScrollbarsHidden', { hidden: true }).catch(() => {});
+      await s('Page.navigate', { url: `${this.appUrl}${url}` });
+      // pas de rapport (script qui ne rend pas la main) : on photographie quand même ce qui est affiché
+      const report = await waitFor(() => val('window.report'), 9000).catch(() => null);
+      const images = [];
+      const pages = Math.min(screens, Math.max(1, Math.ceil(((report?.docH || 0) - height * 0.25) / height)));
+      for (let i = 0; i < pages; i++) {
+        if (i) {
+          await val(`window.scrolled=null;document.querySelector("iframe").contentWindow.postMessage({abm:"scroll",y:${i * height}},"*")`);
+          await waitFor(async () => (await val('window.scrolled')) != null, 2000).catch(() => {});
+        }
+        images.push((await s('Page.captureScreenshot', { format: 'jpeg', quality: 72, captureBeyondViewport: false })).data);
+      }
+      return { images, report };
+    } finally {
+      if (ctxId) await cdp.send('Target.disposeBrowserContext', { browserContextId: ctxId }).catch(() => {});
+      cdp.close();
+    }
+  }
+
   async _endpoint(timeoutMs = 5000) {
     // Chrome refuse un en-tête Host qui n'est pas une IP : on résout le nom nous-mêmes.
     const u = new URL(this.url.replace(/^ws/, 'http'));

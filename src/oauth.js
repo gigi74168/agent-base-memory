@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { RateLimiter, FORBIDDEN_NAMES } from './auth.js';
 import { langOf, tr } from './i18n.js';
+import { BARRE, DEFAULT_THEME } from './themes.js';
 
 const CODE_TTL = 5 * 60 * 1000;
 const REQUEST_TTL = 15 * 60 * 1000;
@@ -36,17 +37,19 @@ const pickScope = (s) => (String(s || '').split(/\s+/).includes('write') || !s ?
 function page({ title, body, formAction, lang = 'fr' }) {
   const csp = `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${formAction ? ' ' + formAction : ''}`;
   const html = `<!doctype html>
-<html lang="${lang}" data-theme="studio">
+<html lang="${lang}" data-theme="${DEFAULT_THEME}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="${BARRE}">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>${esc(title)} · Agent Base Memory</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/themes.css">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/contrast.css">
 <script src="/js/theme-boot.js"></script>
 </head>
 <body>

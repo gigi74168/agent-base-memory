@@ -5,7 +5,7 @@ Au premier lancement, l'appli te guide en 6 étapes. Tout se refait plus tard da
 | Étape | Ce que tu fais |
 |---|---|
 | 1. Bonjour | Les fonctionnalités en bref, et le choix de la **langue** : français, anglais, espagnol, italien ou russe. |
-| 2. Thème | Un des 6 thèmes, avec aperçu. |
+| 2. Thème | Un des 5 thèmes, avec aperçu. Il ne suit pas l'appareil : il reste celui que tu as choisi. |
 | 3. Structure de la mémoire | Comment ranger tes notes (voir plus bas). Si ton dossier contient déjà des notes, elles sont gardées. |
 | 4. Compte | Code d'installation (affiché dans les logs du conteneur), identifiant et mot de passe. |
 | 5. Double authentification | QR code à scanner, puis le code à 6 chiffres. |

@@ -160,7 +160,7 @@ export function liveKbd({ keys = ['mod', 'k'], label = '', run = () => {}, liste
 // ---------- maintenir pour confirmer ----------
 // Remplace un « Tu es sûr ? » : on garde le bouton appuyé 1,2 s, la couleur le remplit, puis
 // « Supprimé ✓ ». Relâcher avant annule. Clavier : Espace ou Entrée maintenus.
-export function holdToConfirm({ label, done = T('Fait'), icon = 'trash', color = 'var(--danger, #dc2626)', fill = 'sweep', ms = 1200, cls = 'btn', run = async () => {} }) {
+export function holdToConfirm({ label, done = T('Fait'), icon = 'trash', color = 'var(--danger)', fill = 'sweep', ms = 1200, cls = 'btn', run = async () => {} }) {
   const CLIPS = { sweep: (p) => `inset(0 ${(1 - p) * 100}% 0 0)`, rise: (p) => `inset(${(1 - p) * 100}% 0 0 0)`, center: (p) => `inset(0 ${(1 - p) * 50}% 0 ${(1 - p) * 50}%)` };
   const content = () => h('span', { class: 'hc-c', 'aria-hidden': 'true' },
     h('span', { class: 'hc-s hc-a' }, ico(icon, 'ic-s'), label), h('span', { class: 'hc-s hc-b' }, ico('check', 'ic-s'), done));
@@ -260,7 +260,7 @@ export function bookmarkButton({ saved = false, labels = [T('Épingler'), T('Ép
 // ---------- archive avec 5 s pour annuler ----------
 // Clic : les feuilles tombent dans la boîte, le couvercle claque, un anneau se vide pendant 5 s
 // (« Archivé · Annuler ») ; un 2e clic annule ; à la fin, commit(). Le survol met le compte à rebours en pause.
-export function archiveButton({ label = T('Supprimer'), pending = T('Supprimé'), undo = T('Annuler'), window: WIN = 5, tone = '#d97706', onArchive = () => {}, onUndo = () => {}, commit = () => {} }) {
+export function archiveButton({ label = T('Supprimer'), pending = T('Supprimé'), undo = T('Annuler'), window: WIN = 5, tone = 'var(--warn)', onArchive = () => {}, onUndo = () => {}, commit = () => {} }) {
   const id = `ab${++uid}`;
   const TILT = [-18, 14, -6]; const DRIFT = [-1.6, 1.4, 0]; const SKY = -26; const FLOOR = 14;
   const g = h('span', { class: 'ab-g' });
@@ -500,7 +500,7 @@ export function passwordStrength(input, { min = 8 } = {}) {
 
 // ---------- note de 0 à 10 (« Tu recommanderais l'appli ? ») ----------
 export function npsStrip({ question = T('Tu recommanderais Agent Base Memory à un ami ?'), send = async () => {} } = {}) {
-  const colors = ['#e5484d', '#e8890c', '#16a35a'];
+  const colors = ['var(--danger)', 'var(--warn)', 'var(--ok)'];
   const labels = [T('Pas convaincu'), T('Mitigé'), T('Fan')];
   const followUps = [T('Qu\'est-ce qui aurait été mieux ?'), T('Qu\'est-ce qui en ferait un 10 ?'), T('Qu\'est-ce que tu préfères ?')];
   const SEGS = [[0, 6], [7, 8], [9, 10]];
@@ -545,7 +545,7 @@ export function npsStrip({ question = T('Tu recommanderais Agent Base Memory à 
     if (done) {
       const tone = colors[segOf(score)];
       const ok = h('div', { class: 'np-done', 'data-nps-done': '' });
-      ok.innerHTML = `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="${tone}" style="transform-origin:center"/><path d="M6 10.4l2.7 2.7L14.2 7.6" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1"/></svg>`;
+      ok.innerHTML = `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="${tone}" style="transform-origin:center"/><path d="M6 10.4l2.7 2.7L14.2 7.6" fill="none" stroke="var(--on-tone)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1"/></svg>`;
       ok.append(h('span', { text: T('Merci pour ton avis !') }));
       inner.replaceChildren(ok);
       if (!calm()) {
@@ -616,7 +616,7 @@ export function questionnaire({ title = '', steps, finish = async () => {}, clos
     if (finished) {
       head.textContent = doneTitle;
       const d = h('div', { class: 'qn-done qn-step', 'data-qn-done': '' });
-      d.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6" pathLength="1" stroke-dasharray="1"/></svg>';
+      d.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6" pathLength="1" stroke-dasharray="1"/></svg>';
       d.append(h('b', { text: doneTitle }), doneText ? h('span', { text: doneText }) : '');
       body.replaceChildren(d);
       if (!calm()) d.querySelector('path').animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 400, delay: 150, easing: EASE, fill: 'backwards' });
@@ -681,6 +681,7 @@ export function contextMeter({ onCompact = null } = {}) {
   let compacting = false;
   const WARN = 0.8;
   const tok = (chars) => Math.round(chars / 4);
+  const size = (p) => (p.tokens == null ? tok(p.chars) : p.tokens); // tokens donnés par le serveur, sinon estimés
   const lang = () => document.documentElement.lang || 'fr';
   const fmtK = (n) => (n >= 1000 ? `${(n / 1000).toLocaleString(lang(), { maximumFractionDigits: 1 })}k` : String(n));
   const pc = (n) => `${Math.round(n * 100)} %`;
@@ -693,44 +694,50 @@ export function contextMeter({ onCompact = null } = {}) {
   const bar = h('div', { class: 'cm-bar' });
   const rows = h('ul', { class: 'cm-rows' });
   const left = h('span', { class: 'cm-left' });
+  const measured = h('small', { class: 'cm-note', 'data-cm-note': '', hidden: true }); // ce que le serveur a mesuré
   const compact = h('button', { type: 'button', class: 'cm-compact', 'data-cm-compact': '' }, ico('sparkles', 'ic-s'), h('span', { text: T('Compacter') }), h('small'));
   compact.addEventListener('click', async () => {
     if (compacting || !onCompact) return;
     compacting = true; root.classList.add('compacting'); draw();
     try { await onCompact(); } catch (e) { toast(T(e.message || 'Erreur'), { err: true }); } finally { compacting = false; root.classList.remove('compacting'); draw(); }
   });
-  pop.append(h('div', { class: 'cm-head' }, big, h('div', { class: 'cm-hd' }, bigPct, sub), chip), h('div', { class: 'cm-panel' }, bar, rows), h('div', { class: 'cm-foot' }, left, compact));
+  pop.append(h('div', { class: 'cm-head' }, big, h('div', { class: 'cm-hd' }, bigPct, sub), chip), h('div', { class: 'cm-panel' }, bar, rows, measured), h('div', { class: 'cm-foot' }, left, compact));
   const focus = (i) => { pop.classList.toggle('focus', i !== null); [...rows.children].forEach((r, j) => r.classList.toggle('hl', j === i)); [...bar.children].forEach((b, j) => b.classList.toggle('hl', j === i)); };
   const draw = () => {
-    const used = data.parts.reduce((a, p) => a + tok(p.chars), 0);
+    const used = data.parts.reduce((a, p) => a + size(p), 0);
     const r = Math.min(1, used / data.limit);
     const hot = r >= WARN;
-    const color = r > 0.92 ? 'var(--danger, #dc2626)' : hot ? 'var(--warn, #f59e0b)' : 'var(--accent)';
+    const color = r > 0.92 ? 'var(--danger)' : hot ? 'var(--warn)' : 'var(--accent-ink)';
     root.classList.toggle('hot', hot);
     ring.style.setProperty('--cm-c', color);
     ring.querySelector('.val').setAttribute('stroke-dashoffset', String(C * (1 - r)));
     pct.textContent = pc(r);
     root.dataset.used = String(used);
     root.dataset.pct = String(Math.round(r * 100));
+    root.dataset.limit = String(data.limit);
+    root.dataset.real = data.real ? 'oui' : data.realMax ? 'max' : 'non';
     if (pop.hidden) return;
     pop.style.setProperty('--cm-c', color);
     big.querySelector('.fg').setAttribute('stroke-dashoffset', String(100 - r * 100));
     bigPct.textContent = pc(r);
     sub.textContent = T('Contexte · {used} sur {max} tokens', { used: fmtK(used), max: fmtK(data.limit) });
-    chip.textContent = data.model || T('Modèle inconnu');
+    sub.title = data.real ? T('Valeurs données par ton serveur d\'IA') : data.realMax ? T('Maximum donné par ton serveur d\'IA, tokens utilisés estimés') : T('Estimation : ton fournisseur ne donne pas la taille du contexte');
+    chip.textContent = String(data.model || '').split('/').pop() || T('Modèle inconnu');
     chip.title = data.model || '';
-    const shown = data.parts.map((p, i) => ({ ...p, i, t: tok(p.chars) }));
+    const shown = data.parts.map((p, i) => ({ ...p, i, t: size(p) }));
     const last = shown.reduce((k, p) => (p.t ? p.i : k), -1);
-    bar.replaceChildren(...shown.map((p) => h('i', { class: `${hot && p.i === last ? 'over' : ''}${compacting && p.compactable ? ' hatch' : ''}`, 'data-i': String(p.i), style: { flexGrow: String(p.t), minWidth: p.t ? '4px' : '0', background: hot && p.i === last ? 'var(--warn, #f59e0b)' : p.color } })),
+    bar.replaceChildren(...shown.map((p) => h('i', { class: `${hot && p.i === last ? 'over' : ''}${compacting && p.compactable ? ' hatch' : ''}`, 'data-i': String(p.i), style: { flexGrow: String(p.t), minWidth: p.t ? '4px' : '0', background: hot && p.i === last ? 'var(--warn)' : p.color } })),
       h('i', { class: 'rest', style: { flexGrow: String(Math.max(0, data.limit - used)) } }));
     rows.replaceChildren(...shown.map((p) => h('li', { class: `cm-row${hot && p.i === last ? ' over' : ''}`, 'data-i': String(p.i), 'data-cm-row': p.label },
       h('i', { class: 'cm-dot', style: { background: p.color } }), h('span', { class: 'cm-name', text: p.label }),
       h('span', { class: 'cm-mini' }, h('i', { style: { width: `${Math.min(100, (p.t / data.limit) * 100)}%`, background: p.color } })),
       h('b', { class: 'cm-val' }, fmtK(p.t), h('small', { text: ` · ${pc(used ? p.t / used : 0)}` })))));
     [...rows.children, ...bar.children].forEach((el) => { if (el.dataset.i == null) return; el.onpointerenter = () => focus(Number(el.dataset.i)); el.onpointerleave = () => focus(null); });
+    measured.hidden = !data.note;
+    measured.textContent = data.note || '';
     const free = Math.max(0, data.limit - used);
     left.textContent = used >= data.limit ? T('Plein : les plus vieux messages seront oubliés.') : hot ? T('Bientôt plein · il reste ≈ {left} tokens', { left: fmtK(free) }) : T('Il reste ≈ {left} tokens', { left: fmtK(free) });
-    const conv = data.parts.filter((p) => p.compactable).reduce((a, p) => a + tok(p.chars), 0);
+    const conv = data.parts.filter((p) => p.compactable).reduce((a, p) => a + size(p), 0);
     compact.hidden = !onCompact;
     compact.disabled = compacting || conv < 200;
     compact.classList.toggle('on', hot || compacting);
@@ -815,7 +822,7 @@ export function installSparks() {
     const c = LS.get('abm-look', {})?.sparkColor;
     if (c === 'or') return '#f5b301';
     if (c === 'arcenciel') { hue = (hue + 37) % 360; return `hsl(${hue} 95% 58%)`; }
-    return getComputedStyle(document.documentElement).getPropertyValue(c === 'texte' ? '--text' : '--accent').trim() || '#888';
+    return getComputedStyle(document.documentElement).getPropertyValue(c === 'texte' ? '--text' : '--accent').trim();
   };
   function burst(x, y, power) {
     power *= SPARK_FORCE[LS.get('abm-look', {})?.sparkPower] || 1;

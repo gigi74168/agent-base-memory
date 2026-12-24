@@ -1,6 +1,6 @@
 // Prédiction de code par IA : le texte grisé proposé dans l'éditeur de code (Tab pour l'accepter).
 // Le navigateur envoie le code autour du curseur à /api/v1/code-ai/complete ; le serveur appelle le
-// fournisseur choisi (Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI).
+// fournisseur choisi (Ollama, llama.cpp, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI).
 // Réglages dans .agent-base-memory/code-ai.json (mode 600). La clé n'est jamais renvoyée au navigateur.
 // Si CODE_AI_PROVIDER est posé dans l'environnement, c'est lui qui décide et l'appli ne modifie rien.
 import fs from 'node:fs/promises';
@@ -9,9 +9,13 @@ import { APP_DIR } from './store.js';
 import { writeJsonAtomic } from './json-file.js';
 import { badRequest, conflict, HttpError } from './errors.js';
 import { estimateTokens } from './stats.js';
+import { LlamaServer, llamaRoot, readTimings, readProgress, contextError, knownError, noImages, contextFull, ollamaContext } from './llamacpp.js';
+import { stableStart } from './context-fit.js';
 
 export const PROVIDERS = {
   ollama: { name: 'Ollama', url: 'http://ollama:11434', key: false, kind: 'ollama' },
+  // v0.18.5 : llama-server (ggml-org/llama.cpp) ; compatible OpenAI, et ses vraies valeurs à côté (src/llamacpp.js)
+  llamacpp: { name: 'llama.cpp', url: 'http://llamacpp:8080', key: false, kind: 'openai', llama: true },
   openai: { name: 'OpenAI', url: 'https://api.openai.com/v1', key: true, kind: 'openai' },
   elephantpool: { name: 'ElephantPool', url: 'https://app.elephantpool.ai/api/gateway/v1', key: true, kind: 'openai' },
   openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', key: true, kind: 'openai', headers: { 'HTTP-Referer': 'https://github.com/gigi74168/agent-base-memory', 'X-Title': 'Agent Base Memory' } },
@@ -33,6 +37,7 @@ const THINK_PARAMS = {
   openrouter: { reasoning: { effort: 'medium' } },
   elephantpool: { reasoning_effort: 'medium', think: true, chat_template_kwargs: { enable_thinking: true } },
   opencode: { reasoning_effort: 'medium' },
+  llamacpp: { chat_template_kwargs: { enable_thinking: true } },
   custom: { reasoning_effort: 'medium', think: true, chat_template_kwargs: { enable_thinking: true } },
 };
 
@@ -48,7 +53,7 @@ const CAPS_URL = { elephantpool: (base) => `${base}/public/models` };
 const CAPS_TTL = 10 * 60_000;
 
 // fournisseurs qui donnent les tokens à la fin d'une réponse en flux si on le demande
-const USAGE_IN_STREAM = new Set(['openai', 'openrouter']);
+const USAGE_IN_STREAM = new Set(['openai', 'openrouter', 'llamacpp']);
 
 // Tokens produits et vitesse (tok/s) d'un appel. Si le fournisseur ne donne rien, on estime
 // les tokens à partir du texte (estimated: true) et la vitesse à partir du premier morceau reçu.
@@ -62,8 +67,18 @@ export function usageOf(use = {}, { text = '', ms = 0, end = Date.now(), start =
   if (!use.genNs && use.first && ms > 0 && genMs < ms * 0.1) genMs = ms;
   if (!(genMs > 0)) genMs = ms;
   genMs = Math.max(1, Math.round(genMs));
-  const tps = out ? Math.round((out / genMs) * 10000) / 10 : 0;
-  return { out, in: Math.max(0, Math.round(Number(use.in) || 0)), genMs, ms: Math.max(0, Math.round(ms)), tps, estimated };
+  // vitesse donnée par le serveur (llama.cpp), sinon calculée
+  const tps = !estimated && use.tps ? Math.round(use.tps * 10) / 10 : out ? Math.round((out / genMs) * 10000) / 10 : 0;
+  const usage = { out, in: Math.max(0, Math.round(Number(use.in) || 0)), genMs, ms: Math.max(0, Math.round(ms)), tps, estimated };
+  // valeurs que seuls certains serveurs donnent : cache, vitesse de lecture, contexte occupé et maximum
+  if (!estimated) {
+    if (use.cached) usage.cached = use.cached;
+    if (use.promptTps) usage.promptTps = Math.round(use.promptTps * 10) / 10;
+    if (use.ctxUsed) usage.ctxUsed = use.ctxUsed;
+  }
+  if (use.ctxMax) usage.ctxMax = use.ctxMax;
+  if (contextFull(usage.ctxUsed, usage.ctxMax)) usage.ctxFull = true;
+  return usage;
 }
 
 const MAX_PREFIX = 6000;
@@ -71,6 +86,7 @@ const MAX_SUFFIX = 2000;
 const MAX_OUT = 2000;
 const TIMEOUT_MS = 20_000;
 const CHAT_IDLE_MS = 90_000;
+const LLAMA_IDLE_MS = 290_000; // llama.cpp : un modèle à charger ou un long prompt à lire prend du temps
 const MAX_CHAT_OUT = 200_000;
 const THINK_BUDGET = 6144; // tokens en plus pour la réflexion du modèle (v0.17.6)
 
@@ -131,6 +147,7 @@ export class CodeAI {
     this.file = path.join(root, APP_DIR, 'code-ai.json');
     this.log = log;
     this.fetch = fetchImpl;
+    this.llama = new LlamaServer(fetchImpl);
     this.onUsage = null; // (u) => … : chaque appel à l'IA (stats tok/s par fournisseur et modèle)
     this.managedByEnv = Boolean(env.CODE_AI_PROVIDER);
     this.envSettings = this.managedByEnv ? {
@@ -173,7 +190,65 @@ export class CodeAI {
 
   provider(s = this.settings) { return PROVIDERS[s.provider] || null; }
 
-  baseUrl(s = this.settings) { return cleanUrl(s.url || this.provider(s)?.url); }
+  baseUrl(s = this.settings) {
+    const u = cleanUrl(s.url || this.provider(s)?.url);
+    return this.provider(s)?.llama ? llamaRoot(u) : u; // llama.cpp : adresse acceptée avec ou sans /v1
+  }
+
+  // racine des chemins compatibles OpenAI (/chat/completions, /models)
+  apiUrl(s = this.settings) { return this.provider(s)?.llama ? `${this.baseUrl(s)}/v1` : this.baseUrl(s); }
+
+  llamaConf(s) { return { url: this.baseUrl(s), key: s.key || '', model: s.model || '' }; }
+
+  // Carte d'état du serveur llama.cpp (Réglages), avec les valeurs du formulaire pas encore enregistrées.
+  async serverInfo(draft = {}) {
+    const s = this.draft(draft);
+    if (!this.provider(s)?.llama) throw badRequest('Ce fournisseur ne donne pas son état.', 'no_server_info');
+    if (!validUrl(this.baseUrl(s))) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+    return this.llama.probe(this.llamaConf(s), { light: draft.light === true });
+  }
+
+  // Mode routeur : charger ou décharger un des modèles du serveur (carte des Réglages, propriétaire).
+  async serverModel(draft = {}) {
+    const info = await this.serverInfo({ ...draft, light: true });
+    const id = String(draft.target || '');
+    if (!info.router || !info.models.some((m) => m.id === id)) throw badRequest('Ce modèle n\'est pas sur le serveur.', 'bad_model');
+    await this.llama.setModel(this.llamaConf(this.draft(draft)), id, draft.load === true);
+    return { ok: true };
+  }
+
+  // Nombre exact de tokens d'une conversation (llama.cpp) ; null si le fournisseur ne sait pas compter.
+  async countChat(messages, { tools = null, model = '', signal } = {}) {
+    const s = this.chatSettings();
+    if (model) s.model = model;
+    if (!this.provider(s)?.llama) return null;
+    return this.llama.countTokens(this.llamaConf(s), { model: s.model, messages: withImages(stableStart(messages), false), ...(tools?.length ? { tools } : {}) }, { signal }).catch((e) => { if (e.code === 'aborted') throw e; return null; });
+  }
+
+  // Le modèle voit-il les images ? true, false, ou null si le serveur ne le dit pas (llama.cpp : /props › modalities).
+  async seesImages(model = '') {
+    const s = this.chatSettings();
+    if (model) s.model = model;
+    return this.provider(s)?.llama ? (await this.llama.known(this.llamaConf(s)))?.vision ?? null : null;
+  }
+
+  // Le vrai contexte du modèle de discussion, pour la jauge : { max, train, state } ou max null si le
+  // fournisseur ne le donne pas. Rien d'autre (les personnes invitées le reçoivent aussi).
+  async contextInfo(model = '') {
+    const s = this.chatSettings();
+    if (model) s.model = model;
+    const p = this.provider(s);
+    if (!this.configured(s)) return { max: null, train: null, state: null };
+    if (p.llama) {
+      const i = await this.llama.known(this.llamaConf(s));
+      return { max: i?.ctx || null, train: i?.ctxTrain || null, state: i?.state || null };
+    }
+    if (p.kind === 'ollama') {
+      const i = await ollamaContext(this.llama, { url: this.baseUrl(s), key: s.key, model: s.model });
+      return { max: i.ctx, train: i.ctxTrain, state: i.state };
+    }
+    return { max: null, train: null, state: null };
+  }
 
   configured(s = this.settings) {
     const p = this.provider(s);
@@ -243,7 +318,7 @@ export class CodeAI {
     if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
     // fournisseur, adresse ou modèle changés : on oublie les refus de réflexion et les capacités
     // retenus (avant la v0.14, un refus restait en mémoire jusqu'au redémarrage : « ça ne rafraîchit pas »)
-    if (['provider', 'url', 'model', 'chatModel', 'chatThink', 'key'].some((k) => next[k] !== this.data[k])) { this.noThink?.clear(); this.thinkLight?.clear(); this.noTools?.clear(); this.caps = null; }
+    if (['provider', 'url', 'model', 'chatModel', 'chatThink', 'key'].some((k) => next[k] !== this.data[k])) { this.noThink?.clear(); this.thinkLight?.clear(); this.noTools?.clear(); this.caps = null; this.llama.forget(); }
     this.data = next;
     await this.save();
     return this.status();
@@ -276,6 +351,8 @@ export class CodeAI {
       let json = null;
       try { json = JSON.parse(text); } catch { /* réponse non JSON */ }
       if (!res.ok) {
+        const known = knownError(res.status, text, json);
+        if (known) throw known;
         const msg = json?.error?.message || json?.error || json?.message || text.slice(0, 200);
         const code = res.status === 401 || res.status === 403 ? 'ai_auth' : res.status === 404 ? 'ai_not_found' : res.status === 429 ? 'ai_rate_limited' : 'ai_error';
         const human = code === 'ai_auth' ? 'Le fournisseur d\'IA refuse la clé.' : code === 'ai_not_found' ? 'Modèle ou adresse introuvable chez le fournisseur d\'IA.' : code === 'ai_rate_limited' ? 'Trop de demandes : le fournisseur d\'IA demande d\'attendre.' : 'Le fournisseur d\'IA a renvoyé une erreur.';
@@ -326,9 +403,13 @@ export class CodeAI {
         use = { out: Number(out.eval_count) || 0, in: Number(out.prompt_eval_count) || 0, genNs: Number(out.eval_duration) || 0 };
       }
     } else {
-      const out = await this.call(`${base}/chat/completions`, { s, signal, body: this.chatBody(s, input) });
-      raw = out.choices?.[0]?.message?.content ?? out.choices?.[0]?.text ?? '';
-      if (out.usage) use = { out: Number(out.usage.completion_tokens) || 0, in: Number(out.usage.prompt_tokens) || 0 };
+      const llama = this.provider(s).llama === true;
+      // llama.cpp : /infill donne au modèle le code avant ET après le curseur ; sinon, repli sur le chat
+      const fim = llama ? await this.llama.infill(this.llamaConf(s), { prefix: input.prefix, suffix: input.suffix, maxTokens: s.maxTokens || 128 }, (url, body) => this.call(url, { s, signal, body })) : null;
+      const out = fim ? {} : await this.call(`${this.apiUrl(s)}/chat/completions`, { s, signal, body: { ...this.chatBody(s, input), ...(llama ? { chat_template_kwargs: { enable_thinking: false } } : {}) } });
+      raw = fim ? fim.raw : out.choices?.[0]?.message?.content ?? out.choices?.[0]?.text ?? '';
+      if (fim || (llama && readTimings(out.timings))) use = fim ? fim.use : readTimings(out.timings);
+      else if (out.usage) use = { out: Number(out.usage.completion_tokens) || 0, in: Number(out.usage.prompt_tokens) || 0 };
     }
     const ms = Date.now() - t0;
     if (!settings) this.noteUsage({ kind: 'complete', provider: s.provider, model: s.model, ...usageOf(use, { text: raw, ms, end: Date.now() }) });
@@ -355,11 +436,14 @@ export class CodeAI {
   }
 
   // Messages à renvoyer au modèle après ses appels d'outils (format Ollama ou OpenAI).
-  toolTurn(text, calls) {
-    const ollama = this.provider(this.chatSettings()).kind === 'ollama';
+  // thought : sa réflexion, rendue à llama.cpp et Ollama seulement (les gabarits la gardent jusqu'à la réponse
+  // finale : le modèle ne perd pas le fil, et le cache reste bon).
+  toolTurn(text, calls, thought = '') {
+    const p = this.provider(this.chatSettings());
+    const ollama = p.kind === 'ollama';
     return ollama
-      ? { role: 'assistant', content: text || '', tool_calls: calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) }
-      : { role: 'assistant', content: text || null, tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) };
+      ? { role: 'assistant', content: text || '', ...(thought ? { thinking: thought } : {}), tool_calls: calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) }
+      : { role: 'assistant', content: text || null, ...(thought && p.llama ? { reasoning_content: thought } : {}), tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) };
   }
 
   toolResult(call, content) {
@@ -371,13 +455,17 @@ export class CodeAI {
   // messages : [{ role: 'system'|'user'|'assistant', content }]
   // onThink(texte) : la réflexion du modèle, en direct (think: false pour un petit appel sans réflexion).
   // tools : outils au format OpenAI ([{ type: 'function', function: { name, description, parameters } }]) ;
+  // onProgress({ total, done, cached, ms }) : lecture du prompt, si le serveur la donne (llama.cpp).
   // la réponse a alors toolCalls ([{ id, name, args }]). Un fournisseur qui refuse les outils (400/422)
   // est relancé sans, et retenu : toolsRefused = true, l'appelant passe aux lignes « @search ».
-  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null, model = '' } = {}) {
+  // withoutTools : () => messages à envoyer à la place dans ce cas (consignes sans outils, v0.18.5).
+  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null, model = '', withoutTools = null, onProgress = null } = {}) {
     const s = this.chatSettings();
     // v0.17.8 : modèle choisi dans la barre de saisie (un des modèles du fournisseur)
     if (model && typeof model === 'string') s.model = model.trim().slice(0, 200);
-    messages = withImages(messages, this.provider(s)?.kind === 'ollama');
+    // llama.cpp : ce qui change à chaque question passe après la discussion, pour que son cache serve
+    const shape = (list) => withImages(this.provider(s)?.llama ? stableStart(list) : list, this.provider(s)?.kind === 'ollama');
+    messages = shape(messages);
     // modèles Ollama qui ont refusé « think » : on ne le redemande plus
     this.noThink ||= new Set();
     let askThink = think && this.settings.chatThink !== false;
@@ -385,7 +473,8 @@ export class CodeAI {
     const base = this.baseUrl(s);
     const ollama = this.provider(s).kind === 'ollama';
     let max = Math.min(8192, maxTokens || s.chatMaxTokens || 2048);
-    const url = ollama ? `${base}/api/chat` : `${base}/chat/completions`;
+    const llama = this.provider(s).llama === true;
+    const url = ollama ? `${base}/api/chat` : `${this.apiUrl(s)}/chat/completions`;
     const thinkKey = `${base}|${s.model}`;
     // « Tester » redemande la réflexion même si le modèle l'a refusée avant
     if (retryThink) this.noThink.delete(thinkKey);
@@ -396,7 +485,7 @@ export class CodeAI {
     if (retryThink) this.thinkLight.delete(thinkKey);
     // Ollama : « think: false » dit explicitement au modèle de ne pas réfléchir (sans ce champ, les modèles
     // qui réfléchissent le font quand même et mangent la place de la réponse)
-    const thinkExtra = askThink ? (ollama ? { think: true } : this.thinkLight.has(thinkKey) ? { ...THINK_LIGHT } : THINK_PARAMS[s.provider] || {}) : (ollama && !think && !this.noThink.has(thinkKey) ? { think: false } : {});
+    const thinkExtra = askThink ? (ollama ? { think: true } : this.thinkLight.has(thinkKey) ? { ...THINK_LIGHT } : THINK_PARAMS[s.provider] || {}) : (ollama && !think && !this.noThink.has(thinkKey) ? { think: false } : llama && !cached && !this.noThink.has(thinkKey) ? { chat_template_kwargs: { enable_thinking: false } } : {});
     // Gemma 4 hors Ollama : balise <|think|> dans le message système, si « Tester » l'essaie ou si elle a déjà marché
     this.data.thinkTag ||= {};
     const tagState = this.data.thinkTag[thinkKey] || null;
@@ -419,9 +508,24 @@ export class CodeAI {
       : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
     this.noTools ||= new Set();
     let toolsRefused = false;
+    const plain = () => { if (withoutTools) body.messages = shape(withoutTools()); };
     if (tools?.length) {
-      if (this.noTools.has(thinkKey)) toolsRefused = true;
+      if (this.noTools.has(thinkKey)) { toolsRefused = true; plain(); }
       else body.tools = tools;
+    }
+    // llama.cpp : progression de la lecture du prompt, et une réponse qui tient dans le vrai contexte
+    let ctxMax = null;
+    if (llama) {
+      body.return_progress = true;
+      const fit = await this.llama.fitTokens(this.llamaConf(s), body, max, { signal });
+      ctxMax = fit.ctx;
+      body.max_tokens = fit.max;
+      // la réflexion s'arrête à temps pour laisser au moins la moitié (ou la longueur réglée) à la réponse ;
+      // « thinking_budget_tokens » est compris par les serveurs récents, ignoré par les anciens
+      if (askThink) {
+        body.thinking_budget_tokens = Math.max(1, fit.max - Math.min(s.chatMaxTokens || 2048, Math.ceil(fit.max / 2)));
+        body.reasoning_budget_message = '\n\nI have thought enough: I answer now.\n';
+      }
     }
     // appels d'outils reçus (en morceaux chez OpenAI : on recolle les arguments par index)
     const calls = [];
@@ -430,7 +534,7 @@ export class CodeAI {
     const ctrl = new AbortController();
     let timer = null;
     // pas de nouvelles du fournisseur pendant CHAT_IDLE_MS : on abandonne
-    const arm = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(new Error('timeout')), CHAT_IDLE_MS); };
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(new Error('timeout')), llama ? LLAMA_IDLE_MS : CHAT_IDLE_MS); };
     const onAbort = () => ctrl.abort(new Error('aborted'));
     signal?.addEventListener('abort', onAbort, { once: true });
     arm();
@@ -438,7 +542,7 @@ export class CodeAI {
     let text = '';
     let thought = '';
     // tokens et temps de génération, si le fournisseur les donne (sinon estimés)
-    const use = { out: 0, in: 0, genNs: 0, first: 0 };
+    const use = { out: 0, in: 0, genNs: 0, first: 0, ctxMax };
     try {
       let res;
       try {
@@ -451,10 +555,11 @@ export class CodeAI {
       if (!res.ok && body.tools && (res.status === 400 || res.status === 422)) {
         // modèle sans outils (« does not support tools ») : on relance sans, et on retient
         const raw = await res.text().catch(() => '');
-        if (/tool|function/i.test(raw)) {
+        if (/tool|function/i.test(raw) && !contextError(raw) && !noImages(raw)) {
           this.noTools.add(thinkKey);
           toolsRefused = true;
           delete body.tools;
+          plain();
           try {
             res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
           } catch (e) {
@@ -466,7 +571,8 @@ export class CodeAI {
       if (!res.ok && Object.keys(thinkExtra).length && (res.status === 400 || res.status === 422)) {
         // modèle ou fournisseur sans mode réflexion : il refuse la demande, on relance sans (et on retient)
         const raw = await res.text().catch(() => '');
-        if (!ollama || /think/i.test(raw)) {
+        // llama.cpp accepte toujours ces paramètres : un 400 vient d'autre chose, sauf si son message en parle
+        if (!contextError(raw) && !noImages(raw) && (ollama ? /think/i.test(raw) : !llama || /think|reason|template|jinja/i.test(raw))) {
           this.noThink.add(thinkKey);
           let why = raw;
           try { const j = JSON.parse(raw); why = j?.error?.message || j?.error || j?.message || raw; } catch { /* texte */ }
@@ -493,6 +599,8 @@ export class CodeAI {
         const raw = await res.text().catch(() => '');
         let json = null;
         try { json = JSON.parse(raw); } catch { /* texte */ }
+        const known = knownError(res.status, raw, json);
+        if (known) throw known;
         const msg = json?.error?.message || json?.error || json?.message || raw.slice(0, 200);
         const code = res.status === 401 || res.status === 403 ? 'ai_auth' : res.status === 404 ? 'ai_not_found' : res.status === 429 ? 'ai_rate_limited' : 'ai_error';
         const human = code === 'ai_auth' ? 'Le fournisseur d\'IA refuse la clé.' : code === 'ai_not_found' ? 'Modèle ou adresse introuvable chez le fournisseur d\'IA.' : code === 'ai_rate_limited' ? 'Trop de demandes : le fournisseur d\'IA demande d\'attendre.' : 'Le fournisseur d\'IA a renvoyé une erreur.';
@@ -512,6 +620,7 @@ export class CodeAI {
         text = msg.content ?? '';
         for (const [i, c] of (Array.isArray(msg.tool_calls) ? msg.tool_calls : []).entries()) Object.assign(callAt(i), { id: c.id || '', name: c.function?.name || '', raw: typeof c.function?.arguments === 'string' ? c.function.arguments : '', args: typeof c.function?.arguments === 'object' ? c.function.arguments : null });
         if (json.usage) { use.out = Number(json.usage.completion_tokens) || 0; use.in = Number(json.usage.prompt_tokens) || 0; }
+        Object.assign(use, readTimings(json.timings));
         if (text) { use.first = Date.now(); onDelta(text); }
       } else {
         const decoder = new TextDecoder();
@@ -560,15 +669,20 @@ export class CodeAI {
             }
             push(j.message?.content || '');
             if (j.done_reason) stop = j.done_reason;
-            if (j.done) { use.out = Number(j.eval_count) || 0; use.in = Number(j.prompt_eval_count) || 0; use.genNs = Number(j.eval_duration) || 0; }
+            if (j.done) { use.out = Number(j.eval_count) || 0; use.in = Number(j.prompt_eval_count) || 0; use.genNs = Number(j.eval_duration) || 0; if (use.in) { use.ctxUsed = use.in + use.out; if (j.prompt_eval_duration > 0) use.promptTps = use.in / (j.prompt_eval_duration / 1e9); } }
             return;
           }
           if (!t.startsWith('data:')) return;
           const data = t.slice(5).trim();
           if (data === '[DONE]') return;
           let j; try { j = JSON.parse(data); } catch { return; }
-          if (j.error) throw new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error.message || j.error).slice(0, 300) });
+          if (j.error) throw contextError(j) || new HttpError(502, 'ai_error', 'Le fournisseur d\'IA a renvoyé une erreur.', { expose: true, detail: String(j.error.message || j.error).slice(0, 300) });
           if (j.usage) { use.out = Number(j.usage.completion_tokens) || use.out; use.in = Number(j.usage.prompt_tokens) || use.in; }
+          if (llama) {
+            Object.assign(use, readTimings(j.timings));
+            const p = onProgress && !use.first ? readProgress(j.prompt_progress) : null;
+            if (p) onProgress(p);
+          }
           if (j.choices?.[0]?.finish_reason) stop = j.choices[0].finish_reason;
           const d = j.choices?.[0]?.delta || j.choices?.[0]?.message || {};
           note(d);
@@ -601,7 +715,14 @@ export class CodeAI {
         }
       }
       const ms = Date.now() - t0;
+      // modèle chargé à la demande par le routeur : ses vraies valeurs sont connues maintenant
+      if (llama && !ctxMax) {
+        this.llama.refresh(this.llamaConf(s));
+        use.ctxMax = (await this.llama.known(this.llamaConf(s)))?.ctx || null;
+      }
       const usage = usageOf(use, { text, ms, end: Date.now() });
+      // finie toute seule pile à la limite, ou serveur qui décale son contexte (--context-shift) : pas « arrêtée »
+      if (usage.ctxFull && ((stop && stop !== 'length') || usage.ctxUsed > usage.ctxMax)) { delete usage.ctxFull; usage.ctxUsed = Math.min(usage.ctxUsed, usage.ctxMax); }
       // temps avant le premier morceau (réflexion ou texte) : ce que met le fournisseur à « démarrer »
       usage.ttfbMs = use.first ? Math.max(0, use.first - t0) : ms;
       this.noteUsage({ kind: 'chat', provider: s.provider, model: s.model, ...usage });
@@ -617,11 +738,13 @@ export class CodeAI {
       }
       const toolCalls = calls.filter((c) => c?.name).map((c, i) => {
         let args = c.args;
-        if (!args) { try { args = JSON.parse(c.raw || '{}'); } catch { args = {}; } }
-        return { id: c.id || `call_${i + 1}`, name: c.name, args: args && typeof args === 'object' ? args : {} };
+        let broken = null; // arguments coupés par la limite de longueur : l'outil sauve ce qu'il peut
+        if (!args) { try { args = JSON.parse(c.raw || '{}'); } catch { args = {}; broken = c.raw; } }
+        return { id: c.id || `call_${i + 1}`, name: c.name, args: args && typeof args === 'object' ? args : {}, ...(broken ? { broken } : {}) };
       });
       // coupée par la limite de tokens (ou par la taille max du texte) : l'appelant peut demander la suite
-      const truncated = !toolCalls.length && (stop === 'length' || stop === 'max_tokens' || text.length > MAX_CHAT_OUT);
+      // … sauf si c'est le contexte qui est plein : demander la suite ne ferait qu'une erreur
+      const truncated = !toolCalls.length && !usage.ctxFull && (stop === 'length' || stop === 'max_tokens' || text.length > MAX_CHAT_OUT);
       return { text, thought, ms, model: s.model, provider: s.provider, usage, thinkInfo, toolCalls, toolsRefused, truncated, stop };
     } finally {
       clearTimeout(timer);
@@ -643,6 +766,14 @@ export class CodeAI {
     return this._models.list;
   }
 
+  // Mode routeur de llama.cpp : { modèle: 'loaded' | 'unloaded' | 'loading' | … } ; {} sinon.
+  async modelStates() {
+    const s = this.chatSettings();
+    if (!this.provider(s)?.llama || !this.configured(s)) return {};
+    const i = await this.llama.known(this.llamaConf(s));
+    return i?.router ? Object.fromEntries(i.models.map((m) => [m.id, m.failed ? 'failed' : m.status])) : {};
+  }
+
   async models(draft = {}) {
     const s = this.draft(draft);
     const p = this.provider(s);
@@ -653,9 +784,9 @@ export class CodeAI {
       const out = await this.call(`${base}/api/tags`, { method: 'GET', s });
       return { models: (out.models || []).map((m) => m.name || m.model).filter(Boolean).sort() };
     }
-    const url = !s.url || cleanUrl(s.url) === cleanUrl(p.url) ? (p.modelsUrl || `${base}/models`) : `${base}/models`;
+    const url = !s.url || cleanUrl(s.url) === cleanUrl(p.url) ? (p.modelsUrl || `${this.apiUrl(s)}/models`) : `${this.apiUrl(s)}/models`;
     const out = await this.call(url, { method: 'GET', s });
-    return { models: (out.data || out.models || []).map((m) => (typeof m === 'string' ? m : m.id || m.name)).filter(Boolean).sort() };
+    return { models: (out.data || out.models || []).filter((m) => !p.llama || m?.status?.value !== 'incomplete').map((m) => (typeof m === 'string' ? m : m.id || m.name)).filter(Boolean).sort() };
   }
 
   // Réglages du formulaire (pas encore enregistrés) par-dessus ceux enregistrés, pour « Tester » et la liste des modèles.

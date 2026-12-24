@@ -7,7 +7,6 @@ import { kindOf } from './editors/common.js';
 import { splitSlides, renderSlide, isHiddenSlide, fitSlide } from './editors/slides.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const THEMES = ['studio', 'studio-clair', 'studio-sombre', 'obsidian', 'paul', 'paul-clair', 'paul-sombre', 'basique', 'oled', 'github', 'galet'];
 
 async function imagesLoaded(root) {
   const imgs = [...root.querySelectorAll('img')].filter((i) => !i.complete);
@@ -26,7 +25,7 @@ export async function renderPage() {
   const path = (q.get('path') || '').replace(/^\/+/, '');
   const diapo = q.get('diapo') ? Number(q.get('diapo')) : null;
   const theme = q.get('theme');
-  if (THEMES.includes(theme)) html.dataset.theme = theme;
+  if (theme) window.abmThemes.apply(theme); // un ancien nom de thème tombe sur son remplaçant
   html.classList.add('render-mode');
   const root = document.getElementById('root');
   try {

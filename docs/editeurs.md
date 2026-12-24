@@ -141,11 +141,12 @@ Dans l'éditeur de code (`.js`, `.py`, `.json`…) :
 - **Suggestions des mots du fichier** : un menu propose les mots déjà écrits et les mots-clés du langage. Entrée pour choisir.
 - **Texte grisé de l'IA** : quand tu t'arrêtes de taper en fin de ligne, l'IA propose la suite en gris. **Tab** l'accepte, **Ctrl+→** (⌘+→ sur Mac) prend un seul mot, **Échap** l'ignore. Sur téléphone, touche le texte grisé ou « Accepter ».
 
-Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI), adresse, clé, modèle, **Charger les modèles** et **Tester**. Le **moteur** se choisit au même endroit, pour chaque appareil : **Les deux** (par défaut), **IA seulement**, **Sans IA** (gratuit et instantané) ou **Désactivée**.
+Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, llama.cpp, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI), adresse, clé, modèle, **Charger les modèles** et **Tester**. Le **moteur** se choisit au même endroit, pour chaque appareil : **Les deux** (par défaut), **IA seulement**, **Sans IA** (gratuit et instantané) ou **Désactivée**.
 
 | Fournisseur | Adresse par défaut | Clé |
 |---|---|---|
 | Ollama | `http://ollama:11434` | non |
+| llama.cpp | `http://llamacpp:8080` | seulement avec `--api-key` |
 | OpenAI | `https://api.openai.com/v1` | oui |
 | ElephantPool | `https://app.elephantpool.ai/api/gateway/v1` | oui |
 | OpenRouter | `https://openrouter.ai/api/v1` | oui |
@@ -153,18 +154,64 @@ Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, OpenAI, El
 | Autre | celle que tu donnes (finit par `/v1`) | si l'API en demande une |
 
 - Avec Ollama, rien ne sort de ton réseau. Un **modèle de code** (`qwen2.5-coder`, `codellama`, `starcoder2`…) voit le code avant **et** après le curseur ; un modèle de discussion marche aussi, un peu moins bien.
-- Avec les autres, le code autour du curseur (6 000 caractères avant, 2 000 après) est envoyé au fournisseur.
+- Avec les autres, le code autour du curseur (jusqu'à 6 000 caractères avant, 2 000 après) est envoyé au fournisseur.
 - La clé reste sur le serveur, dans `.agent-base-memory/code-ai.json` (mode 600), et ne revient jamais au navigateur. Les agents (jetons, MCP) n'y ont pas accès.
+
+### llama.cpp (llama-server)
+
+```yaml
+services:
+  llamacpp:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    volumes: ["./modeles:/models"]
+    command: -m /models/mon-modele.gguf -c 16384 -np 1 --metrics --host 0.0.0.0 --port 8080
+```
+
+- **Adresse** avec ou sans `/v1`. Si l'appli n'est pas sur le même réseau Docker, donne l'adresse de la machine (lancé à la main, llama-server récent écoute sur le port 9931).
+- **Carte d'état** dans Réglages › IA et chatbot : contexte réel par discussion (`-c` partagé entre les slots `-np`), contexte d'entraînement, quantification, taille, slots occupés, ce que le modèle sait faire et vitesses moyennes. Elle se met à jour toutes les 5 secondes, 5 minutes au plus sans y toucher.
+- **Dans le chat** : la jauge utilise le vrai contexte et les tokens comptés par le serveur ; la vitesse sous la réponse est la sienne. Ouvre la jauge pour voir la lecture du prompt et la part reprise du cache. Une réponse arrêtée parce que le contexte est plein le dit.
+- **Prédiction de code** : `/infill` (code avant et après le curseur) avec un modèle qui sait le faire (Qwen Coder…), sinon par la discussion.
+- **Mode routeur** (llama-server lancé sans modèle) : la carte et le menu des modèles montrent lesquels sont chargés ; un modèle se charge à la première demande. **Charger** le prépare d'avance, **Décharger** libère sa mémoire (propriétaire seulement).
+- **Contexte qui se remplit** : l'appli raccourcit d'abord les vieux résultats d'outils et les vieux messages, jamais ta question. La réponse affiche alors « Contexte serré : raccourci ». Si ça arrive souvent, augmente `-c`.
+- **Réflexion** : elle s'arrête à temps pour laisser de la place à la réponse (serveur récent).
+- **Images** : lance le serveur avec le fichier `--mmproj` du modèle, sinon il les refuse.
+- **Vitesse** : l'appli garde le début de la discussion identique d'un message à l'autre, le serveur ne relit que la fin. `--cache-ram` règle la mémoire gardée pour les discussions récentes.
+- `/slots` coupé (`--no-slots`) ou `/metrics` absent (il faut `--metrics`) : la carte le dit, le reste marche.
+- Avec `--sleep-idle-seconds`, laisser la carte ouverte retarde la mise en veille (lire `/slots` compte comme une demande) ; une fois en veille, elle ne réveille pas le modèle.
+
+Détails et choix : [recherche/llama-cpp.md](recherche/llama-cpp.md).
+
+La jauge utilise aussi le vrai contexte d'**Ollama** : celui du modèle chargé (`/api/ps`), sinon le `num_ctx` de son Modelfile.
 
 ## Assistant de code
 
 Dans un fichier de code, bouton **Assistant** (ou ✨, ou **Ctrl+J**) : l'assistant travaille sur **le dossier du fichier ouvert**.
 
-- Il voit le fichier (ou ta sélection), la liste des fichiers du dossier et les petits fichiers voisins. S'il lui en manque un, il le **lit tout seul** (« A lu : … », trois fois au plus par réponse).
-- Demande « explique ce code », « trouve les bugs », « découpe ce fichier en plusieurs fichiers », « ajoute des tests »…
-- Quand il propose du code, chaque fichier a son cadre : le chemin, **nouveau** ou **+x −y** lignes, **Appliquer**, **Voir les changements**, **Copier**. **Tout appliquer** écrit tous les fichiers d'un coup.
+- Il voit le fichier (ou ta sélection), la liste des fichiers du dossier et les petits fichiers voisins.
+- Il a des **outils** : lire un fichier (ou quelques lignes), chercher un texte dans le dossier, modifier un passage, créer un fichier, vérifier la syntaxe (HTML et ses scripts, JavaScript, JSON, CSS, YAML, SVG, sans exécuter le code) et **regarder l'aperçu**. Il reste dans le dossier du fichier ouvert, plus les fichiers que tu ajoutes.
+- **Rien n'est enregistré sans toi** : il travaille sur une copie en mémoire. À la fin, chaque changement a son cadre : le chemin, **nouveau** ou **+x −y** lignes, **Appliquer**, **Voir les changements**, **Copier**. **Tout appliquer** fait tout d'un coup, et le mode **Auto** applique tout seul.
+- Si tu as modifié le fichier pendant qu'il travaillait, ses changements retrouvent leur place. Si les lignes visées ont changé, l'appli refuse au lieu d'écrire au mauvais endroit.
 - Sur le fichier ouvert, la modification passe par l'éditeur : **Ctrl+Z** annule. Avec une sélection, **Remplacer la sélection**.
+- Un passage recopié avec de petites erreurs (espaces, guillemets, numéros de ligne) est retrouvé s'il n'y a qu'un endroit possible. Sinon rien n'est changé, et l'IA doit préciser. Du code raccourci (`...`, « le reste est inchangé ») est refusé.
+- Un bloc marqué **Pas appliqué** n'a pas de bouton : l'IA n'a pas retrouvé le passage. Tu peux le copier, ou lui redemander.
+- Il sait ce que tu as **appliqué** ou laissé de côté dans la discussion.
+- **Gros fichier** (jusqu'à 400 000 caractères) ou petit modèle : il reçoit le début, ta sélection et le plan du fichier, puis lit le reste par morceaux. Sélectionne le passage qui t'intéresse pour aller plus vite.
+- S'il tourne en rond, l'appli l'arrête et il conclut avec ce qu'il a.
+- En **Plan d'abord** et **Question**, il n'a pas les outils pour modifier.
 - Il ne supprime jamais de fichier. **Agrandir** donne un panneau plus large.
+
+### Il voit ce qu'il crée
+
+Quand il travaille sur une page (`.html`, `.svg`, `.md`, ou un `.css` / `.js` qu'une page utilise), ton navigateur affiche sa version de travail dans le panneau, en taille **ordinateur** et **téléphone** (touche un nom pour agrandir). L'IA reçoit un **rapport** : erreurs JavaScript avec leur ligne, fichiers qui ne chargent pas, texte visible, place et taille des éléments, débordements, contrastes trop faibles, zones vides. Elle corrige, puis regarde encore (6 fois au plus par réponse). Si elle oublie de regarder, l'appli vérifie à sa place et lui renvoie les erreurs.
+
+- Il peut **essayer la page** : cliquer sur un bouton, remplir un champ, choisir dans une liste, appuyer sur une touche. Il apprend ce qui a changé, ou pourquoi ça n'a pas marché (bouton désactivé, caché, recouvert). Les liens vers d'autres sites ne sont pas suivis.
+- Ça marche **sans rien installer**. Avec le service [rendu](captures.md) et un modèle qui voit les images, l'IA reçoit en plus de vraies **captures**. Le panneau dit toujours ce qu'elle a eu : captures, ou rapport écrit.
+- Les fichiers voisins (css, js, images) sont inclus dans cet aperçu. L'aperçu normal d'une page dans l'appli, lui, ne les charge pas : pour une page à garder dans l'appli, mets tout dans le `.html`.
+- La page est isolée : pas d'accès à l'appli, à ta session ni à tes notes. Elle ne peut charger que des bibliothèques, polices et images de quelques sites connus (jsDelivr, unpkg, cdnjs, Google Fonts, Unsplash…) et n'envoie rien ailleurs. Une page qui interroge une API affichera donc une erreur ici, sans que ce soit un bug.
+- Si l'onglet dort ou répond trop tard, l'IA continue et te dit qu'elle n'a pas vérifié la page.
+- Un modèle **sans outils** marche aussi : il écrit ses changements dans sa réponse (texte à chercher, texte à mettre), et l'appli lui renvoie les erreurs de la page.
+
+Comment les autres font, et pourquoi on a choisi ça : [recherche](recherche/assistant-code.md).
 
 ## Écran de chat
 

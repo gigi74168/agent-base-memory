@@ -1,5 +1,6 @@
 // Serveur de test : dossier de données neuf, notes d'exemple, compte créé et session enregistrée pour Playwright.
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app.js';
@@ -11,6 +12,16 @@ const PORT = Number(process.env.E2E_PORT || 3399);
 const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'abm-e2e-'));
 await seed(dataDir);
 const config = loadConfig({ UPDATE_CHECK: 'false', ...process.env, DATA_DIR: dataDir, SETUP_TOKEN: 'e2e-setup', PORT: String(PORT), HOST: '127.0.0.1' });
+// Fausses pages web pour l'outil « ouvrir une page » : tous les sites en « .example » mènent ici (v0.18.5).
+const pages = http.createServer((req, res) => {
+  const vide = req.url.includes('vide');
+  setTimeout(() => {
+    res.writeHead(req.url.includes('404') ? 404 : 200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><title>Page de ${req.headers.host}</title><meta property="article:published_time" content="2026-11-03"><nav>Menu du site</nav><article><h1>Page de ${req.headers.host}</h1>${vide ? '' : `<p>${'Le taux est de 1,5 % depuis le 1er août. '.repeat(12)}</p>`}</article>`);
+  }, 350);
+});
+await new Promise((r) => pages.listen(0, '127.0.0.1', r));
+process.env.ABM_WEB_PAGE_FAKE = `http://127.0.0.1:${pages.address().port}`;
 const quiet = { log() {}, info() {}, warn: console.warn, error: console.error };
 const ctx = await createApp(config, { log: quiet });
 await fs.rm('e2e/.auth', { recursive: true, force: true });

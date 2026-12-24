@@ -39,22 +39,20 @@ export function lineDiff(a, b) {
   return { plus, minus };
 }
 
-const v = (name, fallback) => `var(${name}, ${fallback})`;
-
 // ai : texte grisé de l'IA (code et HTML) ; les suggestions locales sont toujours là.
 export async function codeEditor(mount, { path, content, onChange, onSave, wrap = false, readOnly = false, ai = true }) {
   const V = await loadVendor();
   const t = V.tags;
   const highlight = V.HighlightStyle.define([
-    { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.moduleKeyword], color: v('--syn-keyword', 'var(--accent)') },
-    { tag: [t.string, t.special(t.string), t.regexp], color: v('--syn-string', 'var(--ok)') },
-    { tag: [t.number, t.bool, t.null, t.atom], color: v('--syn-number', 'var(--warn)') },
-    { tag: [t.comment, t.lineComment, t.blockComment], color: v('--syn-comment', 'var(--text-3)'), fontStyle: 'italic' },
-    { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: v('--syn-function', 'var(--link)') },
-    { tag: [t.typeName, t.className, t.namespace], color: v('--syn-type', 'var(--accent-2)') },
-    { tag: [t.propertyName, t.attributeName], color: v('--syn-property', 'var(--text-2)') },
-    { tag: [t.tagName, t.heading], color: v('--syn-tag', 'var(--accent)'), fontWeight: '600' },
-    { tag: [t.operator, t.punctuation, t.bracket], color: v('--syn-punct', 'var(--text-2)') },
+    { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.moduleKeyword], color: 'var(--syn-keyword)' },
+    { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--syn-string)' },
+    { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--syn-number)' },
+    { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--syn-comment)', fontStyle: 'italic' },
+    { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: 'var(--syn-function)' },
+    { tag: [t.typeName, t.className, t.namespace], color: 'var(--syn-type)' },
+    { tag: [t.propertyName, t.attributeName], color: 'var(--syn-property)' },
+    { tag: [t.tagName, t.heading], color: 'var(--syn-tag)', fontWeight: '600' },
+    { tag: [t.operator, t.punctuation, t.bracket], color: 'var(--syn-punct)' },
     { tag: t.invalid, color: 'var(--danger)' },
     { tag: t.link, color: 'var(--link)', textDecoration: 'underline' },
     { tag: t.emphasis, fontStyle: 'italic' },
@@ -63,15 +61,15 @@ export async function codeEditor(mount, { path, content, onChange, onSave, wrap 
   const theme = V.EditorView.theme({
     '&': { height: '100%', backgroundColor: 'var(--bg)', color: 'var(--text)', fontSize: '13.5px' },
     '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
-    '.cm-content': { caretColor: 'var(--accent)', padding: '12px 0 120px' },
+    '.cm-content': { caretColor: 'var(--accent-ink)', padding: '12px 0 120px' },
     '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--text-3)', border: 'none' },
     '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 14px' },
     '.cm-activeLine': { backgroundColor: 'var(--hover)' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text)' },
-    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent-ink)', borderLeftWidth: '2px' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--selection) !important' },
     '.cm-selectionMatch': { backgroundColor: 'var(--accent-soft)' },
-    '.cm-matchingBracket': { backgroundColor: 'var(--accent-soft)', outline: '1px solid var(--accent)' },
+    '.cm-matchingBracket': { backgroundColor: 'var(--accent-soft)', outline: '1px solid var(--accent-ink)' },
     '.cm-foldPlaceholder': { backgroundColor: 'var(--bg-3)', border: 'none', color: 'var(--text-2)' },
     '.cm-tooltip': { backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '10px', boxShadow: 'var(--shadow)', overflow: 'hidden' },
     '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--accent-soft)', color: 'var(--text)' },

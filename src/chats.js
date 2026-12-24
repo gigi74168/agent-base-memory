@@ -58,7 +58,7 @@ function cleanMessages(v) {
       if (Array.isArray(m.sources)) out.sources = m.sources.slice(0, 12).map((s) => ({ path: str(s?.path, 400), title: str(s?.title, 200) })).filter((s) => s.path);
       // pages web citées (v0.11) : seulement des adresses http(s)
       if (Array.isArray(m.web)) {
-        const web = m.web.slice(0, 8).map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600), ...(Number.isInteger(w?.n) && w.n > 0 && w.n < 1000 ? { n: w.n } : {}) })).filter((w) => /^https?:\/\//i.test(w.url));
+        const web = m.web.slice(0, 40).map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600), ...(Number.isInteger(w?.n) && w.n > 0 && w.n < 1000 ? { n: w.n } : {}) })).filter((w) => /^https?:\/\//i.test(w.url));
         if (web.length) out.web = web;
       }
       // fichiers créés par l'IA dans la base (v0.11)
@@ -82,7 +82,10 @@ function cleanMessages(v) {
         const queries = m.search.queries.slice(0, 60).map((q) => ({ q: str(q?.q, 200), n: Math.max(0, Math.min(Number(q?.n) || 0, 999)) })).filter((q) => q.q);
         const sources = (Array.isArray(m.search.sources) ? m.search.sources : []).slice(0, 120)
           .map((w) => ({ title: str(w?.title, 200), url: str(w?.url, 600), ...(w?.q ? { q: str(w.q, 200) } : {}) })).filter((w) => /^https?:\/\//i.test(w.url));
-        if (queries.length) out.search = { queries, sources };
+        // pages ouvertes et lues par l'IA (v0.18.5) ; at : après combien de recherches
+        const pages = (Array.isArray(m.search.pages) ? m.search.pages : []).slice(0, 40)
+          .map((p) => ({ url: str(p?.url, 600), title: str(p?.title, 200), at: Math.max(0, Math.min(Math.trunc(Number(p?.at)) || 0, queries.length)), ...(p?.error ? { error: str(p.error, 200) } : {}) })).filter((p) => /^https?:\/\//i.test(p.url));
+        if (queries.length || pages.length) out.search = { queries, sources, ...(pages.length ? { pages } : {}) };
       }
       // fichiers joints à un message (v0.12) : du texte seulement
       if (m.role === 'user' && Array.isArray(m.attach)) {
@@ -95,6 +98,12 @@ function cleanMessages(v) {
         const n = (v, max) => Math.max(0, Math.min(Number(v) || 0, max));
         out.usage = { tokens: Math.round(n(m.usage.tokens, 1e7)), ms: Math.round(n(m.usage.ms, 36e5)), genMs: Math.round(n(m.usage.genMs, 36e5)), tps: Math.round(n(m.usage.tps, 1e5) * 10) / 10 };
         if (m.usage.estimated) out.usage.estimated = true;
+        // v0.18.5 : valeurs données par le serveur (llama.cpp, Ollama)
+        for (const [k, max] of [['prompt', 1e8], ['cached', 1e8], ['promptTps', 1e6], ['ctxUsed', 1e8], ['ctxMax', 1e8], ['ctxTemp', 1e8], ['trimmed', 1e4]]) {
+          const v = Math.round(n(m.usage[k], max) * 10) / 10;
+          if (v) out.usage[k] = v;
+        }
+        if (m.usage.ctxFull === true) out.usage.ctxFull = true;
       }
       if (m.role === 'assistant' && typeof m.model === 'string' && m.model) out.model = str(m.model, 120);
       if (m.role === 'assistant' && typeof m.provider === 'string' && m.provider) out.provider = str(m.provider, 40);

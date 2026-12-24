@@ -42,12 +42,16 @@ Dans l'appli, **Réglages → Agents IA → Captures d'écran** indique si elles
 | `device` | `ordinateur` (1280 px, par défaut), `tablette` ou `telephone`. |
 | `width` | Largeur exacte en pixels (320 à 2560), à la place de `device`. |
 | `full_page` | Toute la hauteur (par défaut) ou seulement le premier écran. |
-| `theme` | Thème à utiliser pour la capture (`obsidian`, `paul`, `basique`, `oled`, `github`, `galet`). |
+| `theme` | Thème à utiliser pour la capture (`studio-clair`, `studio-sombre`, `obsidian`, `oled`, `galet`). Sans lui : le thème par défaut. Un nom d'avant la v0.18.5 (`paul`, `basique`, `github`…) donne le thème le plus proche. |
 
 ```bash
 curl -H "Authorization: Bearer abm_..." \
   "https://memoire.ton-domaine.fr/api/v1/screenshot?path=cours/oral.slides.md&slide=2" -o diapo2.png
 ```
+
+## Avec l'assistant de code
+
+L'[assistant de code](editeurs.md#assistant-de-code) regarde l'aperçu de ses pages même sans ce service. S'il est activé et que le modèle accepte les images, il reçoit en plus des captures de sa version de travail, avant qu'elle soit enregistrée. La page est servie par une adresse à jeton secret, valable une minute et quelques lectures, sans session, dans un cadre isolé.
 
 ## Sécurité
 

@@ -1,18 +1,26 @@
 // API REST v1 : /api/v1/... (jeton d'agent en Bearer ou session du navigateur).
 import express from 'express';
 import { badRequest, HttpError } from './errors.js';
+import { serverUsage } from './llamacpp.js';
 import { openapi } from './openapi.js';
 import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose, favicon } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint, WEB_TOOL, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
+import { search as searchWeb, diagnose, favicon } from './websearch.js';
+import { checkSearxng } from './searxng.js';
+import { WebSession, webLines, webRoom } from './web-tools.js';
+import { ContextFit, SteadyTools, ADDED } from './context-fit.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, EFFORT, effortOf, makeHint, COMPACT_SYSTEM, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { AutoSummary, AUTO_BATCH, stripAuto, withAuto, autoHash } from './autosum.js';
 import { baseKey } from './bases.js';
 import { PROVIDERS } from './codeai.js';
+import { CodeAgent } from './code-tools.js';
+import { DraftPreviews, DRAFT_FRAME, DRAFT_HEADERS, draftShell } from './draft-preview.js';
+
+const NO_ANSWER = { fr: 'Je n\'ai pas réussi à conclure avec ces recherches. Repose ta question plus précisément, ou passe l\'effort sur « Poussé ».', en: 'I could not reach an answer with these searches. Ask a more precise question, or raise the effort.' };
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -243,18 +251,24 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.put('/code-ai', owner, small, ah(async (req, res) => res.json(await codeAI.update(req.body || {}))));
     r.post('/code-ai/models', owner, small, ah(async (req, res) => res.json(await codeAI.models(req.body || {}))));
     r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
+    // v0.18.5 : ce que le serveur llama.cpp dit de lui-même (carte des Réglages, propriétaire seulement)
+    r.post('/code-ai/server', owner, small, ah(async (req, res) => res.json(await codeAI.serverInfo(req.body || {}))));
+    // mode routeur : charger un modèle d'avance, ou libérer la mémoire ({ target, load })
+    r.post('/code-ai/server/model', owner, small, ah(async (req, res) => res.json(await codeAI.serverModel(req.body || {}))));
     // essaie le SearXNG (adresse du formulaire ou celle enregistrée)
     r.post('/code-ai/web-test', owner, small, ah(async (req, res) => {
       const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
       const t0 = Date.now();
+      // un SearXNG : ses moteurs, ceux en panne, et quoi changer s'il refuse (searxng.js)
+      if (url) return res.json({ ok: true, ...await checkSearxng(url, { lang: langOf(req) }), ms: Date.now() - t0 });
       // moteur intégré : on dit aussi quel moteur répond depuis ce serveur
       const [found, engines] = await Promise.all([
-        searchWeb(url, 'Wikipedia', { lang: langOf(req), key: codeAI.settings.webKey || '' }).catch((e) => { if (url) throw e; return []; }),
-        url ? null : diagnose({ lang: langOf(req), key: codeAI.settings.webKey || '' }),
+        searchWeb('', 'Wikipedia', { lang: langOf(req), key: codeAI.settings.webKey || '' }).catch(() => []),
+        diagnose({ lang: langOf(req), key: codeAI.settings.webKey || '' }),
       ]);
-      if (!url && !found.length) throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
-      res.json({ ok: true, count: found.length, first: found[0]?.title || '', ms: Date.now() - t0, engines: engines || undefined });
+      if (!found.length) throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
+      res.json({ ok: true, count: found.length, first: found[0]?.title || '', ms: Date.now() - t0, engines });
     }));
     r.post('/code-ai/complete', session, needAi, express.json({ limit: '1mb' }), ah(async (req, res) => {
       // si l'éditeur annule (tu continues de taper), on annule aussi la demande au fournisseur
@@ -269,7 +283,14 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     // v0.17.8 : les modèles du fournisseur, pour le menu « modèle » de la barre de saisie
     r.get('/ai/models', session, needAi, ah(async (req, res) => {
       const st = codeAI.status();
-      res.json({ models: st.chatReady ? await codeAI.chatModels() : [], current: st.chatModel || st.model || '', provider: st.provider });
+      const states = st.chatReady && req.principal.role === 'owner' ? await codeAI.modelStates() : {};
+      res.json({ models: st.chatReady ? await codeAI.chatModels() : [], current: st.chatModel || st.model || '', provider: st.provider, ...(Object.keys(states).length ? { states } : {}) });
+    }));
+    // v0.18.5 : la taille du contexte donnée par le fournisseur, pour la jauge (rien d'autre)
+    r.get('/ai/context', session, needAi, ah(async (req, res) => {
+      if (!codeAI.status().chatReady) return res.json({ max: null, train: null, state: null });
+      const want = String(req.query.model || '').trim();
+      res.json(await codeAI.contextInfo(want && (await codeAI.chatModels()).includes(want) ? want : ''));
     }));
     r.get('/ai', session, (req, res) => {
       const st = codeAI.status();
@@ -282,6 +303,24 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (!ic) return res.status(404).set('Cache-Control', 'private, max-age=86400').end();
       res.set({ 'Content-Type': ic.type, 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' }).send(ic.data);
     }));
+    // v0.18.5 : aperçu que l'assistant de code regarde (voir draft-preview.js). Le navigateur renvoie son rapport ici.
+    const previews = new DraftPreviews({ renderer });
+    r.get('/ai/preview-frame', session, (_req, res) => res.set(DRAFT_HEADERS).send(DRAFT_FRAME));
+    r.post('/ai/preview/:id', session, needAi, express.json({ limit: '200kb' }), (req, res) => {
+      if (!previews.answer(req.params.id, { user: req.principal.user, session: req.cookieSession, body: req.body })) throw new HttpError(404, 'no_preview', 'Cet aperçu n\'est plus attendu.');
+      res.json({ ok: true });
+    });
+    // pour le service de rendu seulement : pas de session, un jeton d'une minute et de quelques lectures
+    r.get('/ai/draft/:token', (req, res) => {
+      const d = previews.takeDraft(req.params.token);
+      if (!d) return res.status(404).end();
+      const shell = draftShell(req.params.token, d.html);
+      res.set(shell.headers).send(shell.html);
+    });
+    r.get('/ai/draft/:token/page', (req, res) => {
+      if (!previews.takeDraft(req.params.token)) return res.status(404).end();
+      res.set(DRAFT_HEADERS).send(DRAFT_FRAME);
+    });
     // Réponse en flux : une ligne JSON par morceau ({ type: 'meta' | 'delta' | 'done' | 'error' }).
     r.post('/ai/chat', session, needAi, express.json({ limit: '2mb' }), ah(async (req, res) => {
       const b = req.body || {};
@@ -293,7 +332,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const eff = EFFORT[effort];
       // v0.17.8 : l'assistant de code a lui aussi accès au web (doc, messages d'erreur…), sauf si on le coupe
       const codeWeb = mode === 'code' && b.context?.web !== false && Boolean(codeAI.status().webReady);
-      const conv = await buildConversation(req.store, { messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb });
+      // le vrai contexte du modèle, s'il le donne : un gros fichier est alors montré en partie
+      const ctx = mode === 'code' ? await codeAI.contextInfo(model).then((i) => i.max, () => null) : null;
+      const conv = await buildConversation(req.store, { tokens: ctx, messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb, preview: b.context?.preview === true });
       const about = mode === 'notes' && auth?.profilePrompt ? auth.profilePrompt(req.principal?.user) : '';
       const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', mode === 'notes' ? INTERACTIVE_HINT : '', about].filter(Boolean).join('\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
@@ -304,89 +345,60 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
       send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: model || codeAI.status().chatModel || codeAI.status().model, effort });
       try {
-        // Outil « recherche web » : l'IA choisit ses mots-clés (un par sujet), l'appli cherche,
-        // et l'IA peut relancer elle-même une recherche pendant sa réponse (« @search … »).
-        let web = [];
-        const seenUrls = new Set();
+        // Outils web (chercher, ouvrir une page) : tout est dans web-tools.js
         const webOk = mode === 'notes' ? Boolean(codeAI.status().webReady) : codeWeb;
-        const lang = langOf(req);
-        const addToLastUser = (list, extra) => {
-          for (let i = list.length - 1; i > 0; i--) {
-            if (list[i].role !== 'user') continue;
-            list[i] = { ...list[i], content: list[i].content + extra };
-            return;
-          }
-        };
-        // nombre de recherches encore permises pour cette réponse (50 en « Poussé »)
-        let left = eff.maxQueries;
-        const asked = new Set(); // recherches déjà faites pour cette réponse
-        const runSearch = async (queries) => {
-          send({ type: 'web', query: queries.join(' · '), queries });
-          let found = [];
-          let failed = '';
-          try { found = await searchMany(codeAI.settings.webUrl, queries, { signal: ctrl.signal, lang, key: codeAI.settings.webKey || '', from: web.length + 1, seen: seenUrls, maxQueries: queries.length, max: Math.min(24, Math.max(8, queries.length * 3)) }); } catch (e) {
-            if (e.code === 'aborted') throw e;
-            failed = e.message; // la réponse continue sans le web
-          }
-          web = [...web, ...found];
-          send({ type: 'web', queries, results: web.map(({ title, url, snippet, n, q }) => ({ title, url, snippet, n, q })), found: found.length, error: failed || undefined });
-          return { found, failed };
-        };
-        if (webOk) {
-          // l'IA a un outil de recherche : on le lui dit dans le message système
-          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${searchTool(eff.lines, eff.maxQueries)}` };
+        // le texte du web s'adapte au contexte réel du modèle (inconnu : les plafonds de l'effort)
+        const room = webOk ? webRoom((await Promise.race([codeAI.contextInfo(model), new Promise((ok) => { setTimeout(ok, 1500).unref(); })]).catch(() => null))?.max, conv.messages, codeAI.settings.chatMaxTokens) : Infinity;
+        const web = webOk ? new WebSession({ eff, settings: codeAI.settings, lang: langOf(req), signal: ctrl.signal, send, messages: b.messages, room }) : null;
+        if (web) {
+          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${web.prompt({ date: mode === 'code' })}` };
+          // bouton Web ou effort « Poussé » : une première vague de recherches, ajoutée après la question
+          const found = b.web || eff.alwaysWeb ? await web.first((m, o) => codeAI.chat(m, { model, ...o })) : '';
+          const i = conv.messages.findLastIndex((m) => m.role === 'user');
+          if (found && i > 0) conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + found, [ADDED]: found };
         }
-        if ((b.web || eff.alwaysWeb) && webOk) {
-          const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
-          // 1) l'IA choisit quoi chercher (réponse courte, 15 s au plus) ; sinon on découpe la question
-          let queries = [];
-          const pc = new AbortController();
-          const stopPlan = () => pc.abort();
-          ctrl.signal.addEventListener('abort', stopPlan, { once: true });
-          const timer = setTimeout(stopPlan, 15000);
-          try { queries = parsePlan((await codeAI.chat(planMessages(webQuery(q), eff.planMax), { model, signal: pc.signal, maxTokens: 40 * eff.planMax + 60, think: false })).text, eff.planMax); } catch (e) {
-            if (ctrl.signal.aborted) throw e;
-          } finally { clearTimeout(timer); ctrl.signal.removeEventListener('abort', stopPlan); }
-          const split = planQueries(q);
-          // plusieurs noms propres (« Emmanuel Macron et Loïc Hervé ») : une recherche chacun, même si le modèle les a collés
-          const names = split.length > 1 && split.every((x) => /^[A-ZÀ-Ý0-9]/u.test(x));
-          if (!queries.length || (names && split.length > queries.length)) queries = split;
-          if (!queries.length) queries = [webQuery(q)];
-          // 2) une recherche par sujet, en même temps
-          queries = queries.slice(0, eff.planMax);
-          left -= queries.length;
-          for (const x of queries) asked.add(x.toLowerCase());
-          const { found, failed } = await runSearch(queries);
-          addToLastUser(conv.messages, webContext(found, queries.join(' · '), { failed }));
-        }
-        // L'IA peut demander à lire des fichiers (« @read chemin ») ou à chercher sur le web (« @search … »).
+        // assistant de code : copie de travail en mémoire et ses outils (code-tools.js)
+        const code = mode === 'code' ? new CodeAgent({ store: req.store, context: b.context || {}, conv, codeAI, model, previews, user: req.principal.user, session: req.cookieSession, send, signal: ctrl.signal, ctx }) : null;
+        // L'IA peut demander à lire des fichiers (« @read chemin ») ; ses demandes web passent par web.
         const msgs = [...conv.messages];
         let out;
         let text = '';
         const readPaths = [];
-        let searches = 0;
-        let repeats = 0;
         let reads = 0;
+        let nudged = 0;
         const total = { out: 0, genMs: 0, ms: 0, estimated: false };
         // outils natifs (v0.17.5) : le modèle appelle web_search / read_file lui-même ; s'il ne sait
         // pas (le fournisseur refuse les outils), on garde les lignes « @search » / « @read »
         const toolsFor = () => {
           const list = [];
-          if (webOk && searches < eff.searches && left > 0) list.push(WEB_TOOL);
-          if (reads < eff.reads) list.push(READ_TOOL);
+          if (web) list.push(...web.tools());
+          if (code) list.push(...code.tools());
+          else if (reads < eff.reads) list.push(READ_TOOL);
           if (mode === 'notes') list.push(ASK_TOOL, ARTIFACT_TOOL);
           return list.length ? list : null;
         };
+        // la conversation tient dans le vrai contexte du modèle, et son début ne bouge pas (context-fit.js)
+        const fit = new ContextFit({ codeAI, model, signal: ctrl.signal });
+        const steady = new SteadyTools();
         for (let round = 0; ; round++) {
           text = '';
-          const last = round >= eff.reads + eff.searches;
-          out = await codeAI.chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          const last = round >= eff.reads + (web?.rounds || 0) + (code?.rounds || 0);
+          const tools = last ? null : steady.next(toolsFor());
+          await fit.before(msgs, tools);
+          const call = () => (code || codeAI).chat(msgs, { model, signal: ctrl.signal, tools, retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onProgress: (p) => send({ type: 'prompt', ...p }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          try { out = await call(); } catch (e) {
+            // « trop long » malgré l'estimation : on raccourcit avec les chiffres du serveur, une fois
+            if (text || !(await fit.refused(e, msgs, tools))) throw e;
+            out = await call();
+          }
+          fit.measured(msgs, tools, out.usage);
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           // v0.17.6 : réponse coupée par la limite de tokens → on demande la suite (2 fois au plus),
           // qui arrive à la suite du texte déjà affiché
-          for (let more = 0; out.truncated && more < 2 && !ctrl.signal.aborted; more++) {
+          for (let more = 0; more < 2 && !ctrl.signal.aborted && (out.truncated || (out.usage?.ctxFull && text && !out.toolCalls?.length && await fit.room(msgs, tools))); more++) {
             const next = await codeAI.chat([...msgs, { role: 'assistant', content: text }, { role: 'user', content: 'Your answer was cut off by the length limit. Continue exactly where you stopped, without repeating anything and without any preamble.' }],
-              { model, signal: ctrl.signal, think: false, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+              { model, signal: ctrl.signal, think: false, onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } }).catch((e) => { if (e.code === 'ai_context') return null; throw e; });
+            if (!next) { out = { ...out, truncated: false, usage: { ...out.usage, ctxFull: true } }; break; } // plus de place pour la suite
             if (next.usage) { total.out += next.usage.out; total.genMs += next.usage.genMs; total.ms += next.usage.ms; total.estimated ||= next.usage.estimated; }
             out = { ...next, thinkInfo: out.thinkInfo, toolCalls: [] };
           }
@@ -399,22 +411,14 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           if (out.toolCalls?.length && !last) {
             // ce que le modèle a écrit avant d'appeler ses outils n'est pas la réponse
             send({ type: 'search', queries: [], tool: true, said: text.trim().slice(0, 2000) || undefined });
-            const calls = out.toolCalls.slice(0, 4);
-            msgs.push(codeAI.toolTurn(text, calls));
+            const calls = out.toolCalls.slice(0, code ? 12 : 4);
+            msgs.push(codeAI.toolTurn(text, calls, out.thought));
+            steady.called(calls.map((c) => c.name));
             for (const call of calls) {
               let content = '';
-              if (call.name === 'web_search' && webOk) {
-                const want = [...new Set(toolList(call.args, 'queries', 'query', 'q'))].slice(0, Math.max(1, Math.min(eff.lines, left)));
-                const fresh = want.filter((q) => !asked.has(q.toLowerCase()));
-                if (searches >= eff.searches || left <= 0) content = 'Search limit reached for this answer: answer now with what you have.';
-                else if (!want.length) content = 'Give at least one query.';
-                else if (!fresh.length) { content = 'You already did this search: its results are above. Answer now, or search something else.'; if (++repeats >= 2) searches = eff.searches; } else {
-                  searches++; repeats = 0;
-                  for (const q of fresh) asked.add(q.toLowerCase());
-                  left -= fresh.length;
-                  const { found, failed } = await runSearch(fresh);
-                  content = `${webContext(found, fresh.join(' · '), { failed }).trim()}\n\n${left > 0 && searches < eff.searches ? `You may search again (${left} searches left) if facts are still missing; otherwise answer.` : 'No searches left: answer now.'}`;
-                }
+              if (code?.has(call.name)) content = await code.run(call);
+              else if (web?.handles(call.name)) {
+                content = await web.call(call);
               } else if (call.name === 'read_file') {
                 const want = toolList(call.args, 'paths', 'path').slice(0, 6);
                 if (reads >= eff.reads || !want.length) content = want.length ? 'Read limit reached: answer now.' : 'Give at least one path.';
@@ -428,43 +432,45 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
               } else content = `Unknown tool: ${call.name}.`;
               msgs.push(codeAI.toolResult(call, content));
             }
+            code?.afterTools(msgs);
+            continue;
+          }
+          // modèle sans outils : lignes « @search … » et « @open … »
+          const ask = last ? null : web?.lines(text);
+          if (ask) {
+            send({ type: 'search', queries: ask.queries, said: ask.said || undefined });
+            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: await ask.reply() });
+            continue;
+          }
+          // plafond atteint et il redemande encore : ces lignes ne sont pas une réponse, on le lui dit une fois
+          if (web && webLines(text) && nudged < 2) {
+            send({ type: 'reset' });
+            if (nudged++) { text = NO_ANSWER[langOf(req)] || NO_ANSWER.en; send({ type: 'delta', text }); break; }
+            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: 'Plus de recherche ni de page pour cette réponse. Réponds maintenant à ma question avec ce que tu as trouvé, sans ligne @search ni @open, et dis ce qui manque.' });
             continue;
           }
           if (last) break;
-          const ask = webOk && searches < eff.searches && left > 0 ? searchRequest(text, Math.min(eff.lines, left)) : null;
-          if (ask) {
-            searches++;
-            send({ type: 'search', queries: ask });
-            // mode agentique : une recherche déjà faite n'est pas refaite ; un modèle qui tourne
-            // en rond (2 fois de suite la même chose) n'a plus droit à l'outil pour cette réponse
-            const fresh = ask.filter((q) => !asked.has(q.toLowerCase()));
-            if (!fresh.length) {
-              if (++repeats >= 2) searches = eff.searches;
-              msgs.push({ role: 'assistant', content: text }, { role: 'user', content: 'Tu as déjà fait cette recherche : ses résultats sont plus haut. Réponds maintenant à ma question précédente, sans @search.' });
-              continue;
-            }
-            repeats = 0;
-            for (const q of fresh) asked.add(q.toLowerCase());
-            left -= fresh.length;
-            const { found, failed } = await runSearch(fresh);
-            // mode agentique : tant qu'il reste des recherches, l'IA peut en relancer
-            const next = left > 0 && searches < eff.searches
-              ? `\nSi des faits manquent encore, tu peux relancer des recherches avec d'autres mots-clés (@search, ${left} au plus) ; sinon réponds maintenant à ma question précédente.`
-              : '\nRéponds maintenant à ma question précédente.';
-            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, fresh.join(' · '), { failed })}${next}` });
+          const want = reads < eff.reads ? readRequest(text) : null;
+          if (!want) {
+            // l'IA a fini : ce qu'elle a changé est vérifié ; s'il y a une erreur, elle corrige
+            const fix = code ? await code.review(text) : null;
+            if (!fix) break;
+            send({ type: 'search', queries: [], tool: true });
+            msgs.push({ role: 'assistant', content: text }, ...fix);
+            code.afterTools(msgs);
             continue;
           }
-          const want = reads < eff.reads ? readRequest(text) : null;
-          if (!want) break;
           reads++;
-          const rep = await readReply(req.store, want, { lines: mode === 'code' });
+          const rep = code ? await code.readLines(want) : await readReply(req.store, want);
           readPaths.push(...rep.read);
           send({ type: 'read', paths: want, read: rep.read });
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
+        if (code) text = await code.finish(text);
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
-        const usage = { tokens: total.out, ms: total.ms, genMs: total.genMs, tps: total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
-        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: usedWeb(text, web), think: out.thinkInfo });
+        // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
+        const usage = { ...serverUsage(out.usage && { ...out.usage, ctxTemp: fit.passing(msgs, out.usage), trimmed: fit.trimmed + (code?.trimmed || 0) }), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: web ? web.used(text) : [], think: out.thinkInfo });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }
@@ -520,7 +526,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (list.length < 2) throw badRequest('Pas assez de messages à résumer.', 'too_short');
       const convo = list.map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${m.content.slice(0, 8000)}`).join('\n\n').slice(-120000);
       const out = await codeAI.chat([
-        { role: 'system', content: 'You compress chat histories. Write a compact summary of the conversation below so it can continue later without the full text: the user\'s goals, facts and figures given, decisions, files or notes mentioned, preferences, and open questions. Use short Markdown bullet points, in the language of the conversation, 250 words at most. No preamble.' },
+        { role: 'system', content: COMPACT_SYSTEM },
         { role: 'user', content: convo },
       ], { think: false, maxTokens: 1200 });
       const summary = String(out.text || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();

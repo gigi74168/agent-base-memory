@@ -49,9 +49,9 @@ const useTheme = (page, theme, look = null) => page.addInitScript(([t, l]) => {
 }, [theme, look]);
 
 // ---------- réflexion de l'IA + recherche web par l'appel d'outils, dans chaque thème ----------
-for (const theme of ['studio-sombre', 'studio-clair', 'paul-clair', 'paul-sombre', 'basique', 'obsidian', 'oled', 'github', 'galet']) {
+for (const theme of ['studio-sombre', 'studio-clair', 'obsidian', 'oled', 'galet']) {
   test(`réflexion visible et en Markdown, deux recherches web par l'outil (${theme})`, async ({ page, request }, ti) => {
-    test.skip(ti.project.name !== 'ordinateur' && !['studio-sombre', 'paul-clair'].includes(theme), 'tous les thèmes sur ordinateur, deux sur téléphone');
+    test.skip(ti.project.name !== 'ordinateur' && !['studio-sombre', 'studio-clair'].includes(theme), 'tous les thèmes sur ordinateur, deux sur téléphone');
     calls = [];
     await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: fakeUrl, model: 'm', chatEnabled: true, chatModel: 'qwen3', webUrl: fakeUrl, webOff: false } });
     await useTheme(page, theme);
@@ -274,7 +274,7 @@ test('mon profil : avatar bien placé, infos modifiables sur place, lues par le 
 
 // ---------- À propos : avis 0-10, raccourcis qui s'enfoncent ; Stats : avis et graphique ----------
 test('à propos : avis de 0 à 10, raccourcis clavier animés ; stats : avis et activité', async ({ page, request }, ti) => {
-  await useTheme(page, 'paul-clair');
+  await useTheme(page, 'galet');
   // v0.17.8 : l'avis 0-10 se donne sous les réponses du chat (👍 / 👎), plus dans À propos
   await request.post('/api/v1/feedback', { headers: H, data: { score: 3, comment: `trop bien ${ti.project.name}` } });
   await page.goto('/settings/apropos');

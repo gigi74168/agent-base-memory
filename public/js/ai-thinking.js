@@ -13,11 +13,12 @@ const fmt = (ms) => (ms / 1000).toLocaleString(document.documentElement.lang || 
 export const LOADERS = ['wave', 'spin', 'stars', 'infinity', 'bounce', 'bars', 'pulse', 'orbit'];
 export const loaderNames = () => ({ auto: T('Selon le thème'), wave: T('Vague de points'), spin: T('Points qui tournent'), stars: T('Étoiles'), infinity: T('Infini'),
   bounce: T('Points qui sautent'), bars: T('Égaliseur'), pulse: T('Pulsation'), orbit: T('Orbite') });
-// « auto » : les étoiles dans les thèmes Studio, la vague de points ailleurs
+// « Selon le thème » : chaque thème a la sienne (theme-boot.js)
+export const themeLoader = () => window.abmThemes.get(document.documentElement.dataset.theme).loader;
 export function loaderKind() {
   const v = localStorage.getItem('abm-think-icon') || 'auto';
   if (LOADERS.includes(v)) return v;
-  return String(document.documentElement.dataset.theme || 'studio').startsWith('studio') ? 'stars' : 'wave';
+  return themeLoader();
 }
 const thinkOpenPref = () => document.documentElement.dataset.thinkOpen === 'oui';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -326,6 +327,12 @@ export function stepsFor(mode, { context, target, web = false } = {}) {
       if (o?.error) return T('Recherche web indisponible');
       const n = o?.found ?? o?.results?.length ?? 0;
       return n === 0 ? T('Rien trouvé sur le web') : n === 1 ? T('Trouve 1 page web') : T('Trouve {n} pages web', { n });
+    },
+    open(o) {
+      const site = (() => { try { return new URL(o.url).hostname.replace(/^www\./, ''); } catch { return ''; } })();
+      if (o.state === 'now') return T('Ouvre {site}', { site });
+      if (o.state === 'err') return T('Page illisible : {site}', { site });
+      return T('A lu « {title} »', { title: o.title || site });
     },
     write() { return mode === 'code' ? T('Écrit le code') : T('Écrit la réponse'); },
   };

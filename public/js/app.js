@@ -19,7 +19,7 @@ import { otpField } from './otp.js';
 import { dropzone, fileChip } from './dropzone.js';
 import { sankeyCard, tokensCard, aiStatsCard, latencyCard } from './stats-ui.js';
 import { keepViewport } from './viewport.js';
-import { loader, loaderNames } from './ai-thinking.js';
+import { loader, loaderNames, themeLoader } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
 import { profileSection, aiProfileSection } from './profile-ui.js';
 import { installSounds, soundPrefs, setSoundPrefs, playSound, PACKS, SOUNDS } from './sound.js';
@@ -35,36 +35,18 @@ const displayName = (p) => p.split('/').pop().replace(/\.slides\.md$/i, '').repl
 export { toast };
 
 // ---------- thèmes ----------
-export const THEMES = [
-  { id: 'studio', name: 'Studio (auto)', c: ['linear-gradient(135deg, #fafafa 50%, #171717 50%)', 'linear-gradient(135deg, #ffffff 50%, #1a1a1a 50%)', '#6d5dfc', '#71717a'] },
-  { id: 'studio-clair', name: 'Studio clair', c: ['#fafafa', '#ffffff', '#18181b', '#18181b'] },
-  { id: 'studio-sombre', name: 'Studio sombre', c: ['#171717', '#121212', '#fafafa', '#fafafa'] },
-  { id: 'obsidian', name: 'Obsidian', c: ['#0d0b11', '#121016', '#a78bfa', '#e8e4f0'] },
-  { id: 'paul', name: 'Paul (auto)', c: ['linear-gradient(135deg, #f2ede3 50%, #17140f 50%)', 'linear-gradient(135deg, #fdfaf6 50%, #26211a 50%)', '#c0522a', '#a39d93'] },
-  { id: 'paul-clair', name: 'Paul clair', c: ['#f2ede3', '#fdfaf6', '#c0522a', '#1a1a1a'] },
-  { id: 'paul-sombre', name: 'Paul sombre', c: ['#17140f', '#26211a', '#e8734a', '#f2ede3'] },
-  { id: 'basique', name: 'Basique', c: ['#f4f5f7', '#ffffff', '#3b6ef5', '#1d1f24'] },
-  { id: 'oled', name: 'OLED', c: ['#000000', '#000000', '#e5e5e5', '#d4d4d4'] },
-  { id: 'github', name: 'GitHub', c: ['#010409', '#0d1117', '#2f81f7', '#e6edf3'] },
-  { id: 'galet', name: 'Galet', c: ['#161816', '#1b1d1b', '#a3c498', '#e7e9e3'] },
-];
+// La liste, le thème par défaut et les anciens noms sont dans theme-boot.js, les couleurs dans css/themes.css.
+export const THEMES = window.abmThemes.liste;
 // v0.17.5 : le changement de thème se fait en fondu (View Transitions) quand le navigateur sait
 function setThemeSmooth(id) {
   if (document.startViewTransition && !calm() && document.documentElement.dataset.theme !== id) document.startViewTransition(() => setTheme(id));
   else setTheme(id);
 }
 function setTheme(id) {
-  document.documentElement.dataset.theme = id;
+  id = window.abmThemes.apply(id);
   try { localStorage.setItem('abm-theme', id); } catch { /* rien */ }
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-  $('meta[name="theme-color"]')?.setAttribute('content', bg || '#121212');
-  if (state.graph) refreshGraphColors();
+  refreshGraphColors();
 }
-// « Studio (auto) » suit le clair/sombre de l'appareil : on remet à jour quand il change.
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
-  const cur = document.documentElement.dataset.theme;
-  if (cur === 'studio' || cur === 'paul') setTheme(cur);
-});
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------- état ----------
@@ -136,7 +118,6 @@ async function route() {
 async function boot() {
   // page de rendu pour les captures d'écran des agents : seulement le contenu
   if (location.pathname === '/render') return (await import('./render.js')).renderPage();
-  setTheme(document.documentElement.dataset.theme || 'studio');
   installTooltips();
   installSparks();
   installSounds();
@@ -407,7 +388,7 @@ function cycleTheme() {
   const i = THEMES.findIndex((t) => t.id === cur);
   const next = THEMES[(i + 1) % THEMES.length];
   setThemeSmooth(next.id);
-  toast(T('Thème {name}', { name: next.name }));
+  toast(T('Thème {name}', { name: T(next.name) }));
 }
 // glisser depuis le bord gauche (mobile) pour ouvrir les fichiers
 function installSwipe(app) {
@@ -718,7 +699,7 @@ function renderNoteShell() {
   const archived = /^Archives\//.test(c.path);
   const archBtn = archived
     ? h('button', { class: 'btn ghost small note-unarchive', type: 'button', 'data-unarchive': '', onclick: () => archiveNote(c.path, false) }, ico('archive', 'ic-s'), T('Désarchiver'))
-    : archiveButton({ label: T('Archiver'), pending: T('Archivée'), undo: T('Annuler'), tone: '#d97706', commit: () => archiveNote(c.path, true) });
+    : archiveButton({ label: T('Archiver'), pending: T('Archivée'), undo: T('Annuler'), tone: 'var(--warn)', commit: () => archiveNote(c.path, true) });
   archBtn.classList.add('note-archive');
   setView(topbar(crumbs, saveState, vis, pinBtn, archBtn, modeBtn, linksBtn, more), h('div', { class: 'view', id: 'note-view' }));
   renderNoteBody();
@@ -1836,7 +1817,7 @@ function palette() {
     { label: T('Vue graphe'), icon: 'compass', run: () => go('/graph') },
     { label: T('Recherche plein texte'), icon: 'search', run: () => go('/search') },
     { label: T('Réglages'), icon: 'gears', run: () => go('/settings') },
-    ...THEMES.map((t) => ({ label: T('Thème : {name}', { name: t.name }), icon: 'palette', run: () => { setTheme(t.id); toast(T('Thème {name}', { name: t.name })); } })),
+    ...THEMES.map((t) => ({ label: T('Thème : {name}', { name: T(t.name) }), icon: 'palette', run: () => { setTheme(t.id); toast(T('Thème {name}', { name: T(t.name) })); } })),
   ];
   modal(null, (close) => {
     const input = h('input', { class: 'input', placeholder: T('Ouvrir une note ou lancer une commande…'), 'aria-label': T('Rechercher'), autocomplete: 'off' });
@@ -1993,10 +1974,9 @@ async function renderRightPanel() {
 const FOLDER_HUES = [262, 28, 160, 205, 330, 95, 50, 0, 185, 290];
 function folderColor(folder) {
   const top = (folder || '').split('/')[0];
-  if (!top) return cssVar('--accent') || '#a78bfa';
+  if (!top) return cssVar('--accent-ink');
   let hsh = 0; for (const ch of top) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
-  const light = cssVar('--bg').startsWith('#f') || cssVar('--bg') === '#ffffff';
-  return `hsl(${FOLDER_HUES[hsh % FOLDER_HUES.length]} 70% ${light ? 45 : 66}%)`;
+  return `hsl(${FOLDER_HUES[hsh % FOLDER_HUES.length]} ${cssVar('--tint-dot')})`;
 }
 // mélange de deux couleurs #rrggbb (t = 0 : la 1re, 1 : la 2e) ; sinon la 2e
 function mixHex(a, b, t) {
@@ -2006,11 +1986,11 @@ function mixHex(a, b, t) {
   return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(', ')})`;
 }
 function nodeColor(n) {
-  if (n.type === 'missing') return cssVar('--text-3');
-  if (n.type === 'tag') return cssVar('--warn') || '#e5a50a';
+  if (n.type === 'missing') return cssVar('--graph-missing');
+  if (n.type === 'tag') return cssVar('--graph-tag');
   // v0.14 : couleur au choix (dossier, premier tag, nombre de liens)
   if (graphOpts.color === 'tag') return n.tags?.length ? folderColor(n.tags[0]) : cssVar('--text-3');
-  if (graphOpts.color === 'links') return mixHex(cssVar('--text-3'), cssVar('--accent'), Math.min(1, Math.sqrt(n.degree || 0) / 4));
+  if (graphOpts.color === 'links') return mixHex(cssVar('--text-3'), cssVar('--accent-ink'), Math.min(1, Math.sqrt(n.degree || 0) / 4));
   return folderColor(n.folder);
 }
 // Forces du graphe : les notes sans lien sont tirées vers le centre (comme une gravité) au lieu
@@ -2050,7 +2030,7 @@ function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } 
     .nodeId('id')
     .nodeRelSize(small ? 3 : 4)
     .nodeVal((n) => 1 + Math.sqrt(n.degree || 0) * (small ? 0.8 : 1.6))
-    .linkColor(() => cssVar('--border'))
+    .linkColor(() => cssVar('--graph-link'))
     .linkWidth((l) => (hover && (l.source.id === hover.id || l.target.id === hover.id) ? 2 : 1))
     .linkDirectionalParticles((l) => (hover && (l.source.id === hover.id || l.target.id === hover.id) ? 2 : 0))
     .linkDirectionalParticleWidth(2)
@@ -2065,7 +2045,7 @@ function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } 
       const dim = hover && hover !== n && !(neighbors.get(hover.id)?.has(n.id));
       ctx.globalAlpha = dim ? 0.18 : 1;
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI);
-      ctx.fillStyle = n.center ? cssVar('--accent') : nodeColor(n);
+      ctx.fillStyle = n.center ? cssVar('--accent-ink') : nodeColor(n);
       ctx.fill();
       if (n.type === 'missing') { ctx.strokeStyle = cssVar('--bg'); ctx.lineWidth = 1.5 / scale; ctx.stroke(); }
       const showLabel = labels === 'always' || n === hover || n.center || (!small && scale > 1.6) || (hover && neighbors.get(hover.id)?.has(n.id));
@@ -2099,7 +2079,8 @@ function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } 
   g._destructor = () => { ro.disconnect(); g.pauseAnimation?.(); orig?.(); el.replaceChildren(); };
   return g;
 }
-function refreshGraphColors() { /* les couleurs sont lues à chaque image : rien à faire */ }
+// les couleurs sont lues à chaque image, mais une carte au repos ne se redessine pas toute seule
+function refreshGraphColors() { for (const g of [state.graph, state.miniGraph]) g?.__redraw?.(); }
 
 async function buildMiniGraph(el, path) {
   if (state.current?.path !== path || !el.isConnected) return;
@@ -2261,7 +2242,7 @@ async function showTrash() {
             } catch (err) { e.currentTarget.disabled = false; toast(T(err.message), { err: true }); }
           } }, ico('archive', 'ic-s'), h('span', { text: T('Restaurer') })),
           // v0.17.5 : effacer pour de bon = la boîte d'archive, avec 5 s pour se raviser
-          archiveButton({ label: T('Effacer'), pending: T('Effacé'), undo: T('Annuler'), tone: '#dc2626',
+          archiveButton({ label: T('Effacer'), pending: T('Effacé'), undo: T('Annuler'), tone: 'var(--danger)',
             onArchive: () => row.classList.add('pending-del'), onUndo: () => row.classList.remove('pending-del'),
             commit: async () => {
               try { await trashApi.remove(it.id); row.classList.add('leaving'); setTimeout(draw, 260); toast(T('Supprimé pour de bon')); } catch (err) { row.classList.remove('pending-del'); toast(T(err.message), { err: true }); }
@@ -2328,7 +2309,7 @@ function statsSection() {
       const before = sum(agentDays, 0, half) + sum(webDays, 0, half);
       const after = sum(agentDays, half) + sum(webDays, half);
       activity.replaceChildren(areaChart({ title: T('Activité sur {n} jours', { n: days }), total: fmtN(st.total), delta: before ? Math.round(((after - before) / before) * 100) : null, labels,
-        series: [{ label: T('Agents'), color: '#8b5cf6', values: agentDays }, { label: T('Toi (appli)'), color: '#3b82f6', values: webDays }] }));
+        series: [{ label: T('Agents'), color: 'var(--cat-1)', values: agentDays }, { label: T('Toi (appli)'), color: 'var(--cat-3)', values: webDays }] }));
     }
     // le diagramme ne se redessine que si les flux ont changé (pas d'animation toutes les 15 s)
     const sig = JSON.stringify(st.flows || []);
@@ -2368,7 +2349,7 @@ function thinkIconPicker() {
   const cur = () => localStorage.getItem('abm-think-icon') || 'auto';
   const box = h('div', { class: 'think-icons', role: 'radiogroup', 'aria-label': T('Icône de réflexion de l\'IA') });
   const draw = () => box.replaceChildren(...Object.entries(loaderNames()).map(([k, label]) => {
-    const kind = k === 'auto' ? ((document.documentElement.dataset.theme || '').startsWith('studio') ? 'stars' : 'wave') : k;
+    const kind = k === 'auto' ? themeLoader() : k;
     const on = cur() === k;
     return h('button', { type: 'button', role: 'radio', class: `think-icon-opt${on ? ' on' : ''}`, 'aria-checked': String(on), 'data-think-icon': k, onclick: () => {
       if (k === 'auto') localStorage.removeItem('abm-think-icon'); else localStorage.setItem('abm-think-icon', k);
@@ -2384,9 +2365,11 @@ function themeGrid() {
     const card = h('button', { class: `theme-card${document.documentElement.dataset.theme === t.id ? ' on' : ''}`, type: 'button', 'data-theme-id': t.id, 'aria-pressed': String(document.documentElement.dataset.theme === t.id), onclick: () => {
       setThemeSmooth(t.id); themes.querySelectorAll('.theme-card').forEach((x) => { x.classList.toggle('on', x === card); x.setAttribute('aria-pressed', String(x === card)); });
     } },
-    h('div', { class: 'preview' }, h('i', { style: { background: t.c[0] } }), h('div', { class: 'pv-main', style: { background: t.c[1] } },
-      h('b', { style: { background: t.c[3], width: '70%', opacity: '.85' } }), h('b', { style: { background: t.c[3], width: '45%', opacity: '.4' } }), h('b', { style: { background: t.c[2], width: '30%' } }))),
-    h('div', { class: 'name', text: t.name }));
+    // une mini page peinte avec les vraies variables du thème (data-theme marche sur n'importe quel élément)
+    h('div', { class: 'preview', 'data-theme': t.id, 'aria-hidden': 'true' }, h('div', { class: 'pv-side' }, h('i'), h('i', { class: 'on' }), h('i')), h('div', { class: 'pv-main' },
+      h('span', { class: 'pv-title', text: 'Aa' }), h('span', { class: 'pv-line', style: { width: '90%' } }), h('span', { class: 'pv-line', style: { width: '60%' } }),
+      h('span', { class: 'pv-row' }, h('span', { class: 'pv-btn' }), h('span', { class: 'pv-btn alt' }), h('span', { class: 'pv-dot' })))),
+    h('div', { class: 'name' }, T(t.name), h('small', { text: T(t.desc) })));
     return card;
   }));
   return themes;
@@ -2403,7 +2386,7 @@ const SETTINGS_GROUPS = [
 const SETTINGS = [
   { id: 'apparence', group: 'moi', icon: 'palette', title: () => T('Apparence'), desc: () => T('Thème, couleurs, texte, animations et langue'), keys: () => 'thème couleur accent sombre clair langue icône police taille densité arrondi animations info-bulles étincelles' },
   { id: 'profil', group: 'moi', icon: 'user', title: () => T('Mon profil'), desc: () => T('Ton avatar, ton nom et ce que l\'IA doit savoir de toi'), keys: () => 'avatar photo tête nom bio pronoms métier ville site ia' },
-  { id: 'son', group: 'moi', icon: 'volume', title: () => T('Son'), desc: () => T('Bruitages des boutons, volume et ambiance'), keys: () => 'son bruitages bruit clic volume muet sons ambiance rétro machine à écrire' },
+  { id: 'son', group: 'moi', icon: 'volume', title: () => T('Son'), desc: () => T('Bruitages des boutons, volume et ambiance'), keys: () => 'son bruitages bruit clic volume muet sons ambiance doux rétro' },
   { id: 'editeur', group: 'moi', icon: 'pen', title: () => T('Éditeur'), desc: () => T('Comment s\'ouvrent et s\'écrivent tes notes'), keys: () => 'markdown visuel lecture modification aperçu' },
   { id: 'securite', group: 'moi', icon: 'lock', title: () => T('Sécurité'), desc: () => T('Mot de passe et appareils connectés'), keys: () => 'mot de passe appareils déconnecter code' },
   { id: 'plus', group: 'ia', icon: 'sparkles', title: () => T('IA et chatbot'), desc: () => T('Fournisseur, chatbot, ce que l\'IA sait de toi, résumés'), keys: () => 'ollama openai openrouter elephantpool opencode modèle clé recherche web tavily prédiction chatbot résumés automatiques profil pour l\'ia ton tutoiement emojis assistant de code' },
@@ -2525,7 +2508,7 @@ function settingsSection(id) {
   // v0.17.8 : Réglages › Son
   if (id === 'son') {
     const p = soundPrefs();
-    const PACK_LABEL = { doux: [T('Doux'), T('petits clics feutrés')], retro: [T('Rétro'), T('bips 8-bit de jeu vidéo')], machine: [T('Machine à écrire'), T('frappes et clochette')] };
+    const PACK_LABEL = { doux: [T('Doux'), T('petits clics feutrés')], retro: [T('Rétro'), T('bips 8-bit de jeu vidéo')] };
     const SOUND_LABEL = { tick: T('Clic'), open: T('Ouvrir'), close: T('Fermer'), toggle: T('Interrupteur'), send: T('Envoyer'), success: T('Réussi'), error: T('Erreur'), delete: T('Supprimer') };
     const packs = h('div', { class: 'sound-packs', role: 'radiogroup', 'aria-label': T('Ambiance'), 'data-sound-packs': '' });
     const drawPacks = () => packs.replaceChildren(...PACKS.map((k) => h('button', { type: 'button', role: 'radio', class: `sound-pack${soundPrefs().pack === k ? ' on' : ''}`, 'aria-checked': String(soundPrefs().pack === k), 'data-sound-pack': k, 'data-sound': 'none',

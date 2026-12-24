@@ -2,6 +2,40 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.18.5] - 2026-12-24
+
+### Ajouté
+- **llama.cpp** devient un fournisseur d'IA (Réglages › IA et chatbot) : adresse avec ou sans `/v1`, clé facultative. Une carte montre l'état réel du serveur en direct : modèle, contexte, quantification, slots occupés, capacités, vitesses, et un message clair quand quelque chose manque.
+- **Vrai contexte et vraie vitesse** : avec llama.cpp, la jauge du chat et les tok/s sont ceux mesurés par le serveur (lecture du prompt et cache compris). Avec Ollama, la jauge prend le vrai contexte quand il le donne.
+- **llama.cpp en mode routeur** : liste des modèles avec leur état, boutons Charger et Décharger.
+- **L'IA ouvre et lit les pages web**, dans le chat et l'assistant de code : texte propre, tableaux, prix, date, suite d'une longue page ou passage précis. Avec le bouton Web, elle lit tout de suite les meilleures pages.
+- **L'assistant de code voit ce qu'il crée** : il ouvre sa page en taille ordinateur et téléphone, reçoit les erreurs et les défauts d'affichage, clique et remplit des champs pour l'essayer, corrige, puis regarde encore. Tu vois le même aperçu. Rien à installer ; avec le service de rendu et un modèle qui voit les images, il reçoit aussi de vraies captures.
+- **Nouveaux outils pour modifier le code** : lire, chercher, remplacer un passage précis, vérifier la syntaxe. Rien n'est enregistré tant que tu n'appliques pas (sauf en mode Auto).
+- Docs : `docs/recherche/`, ce qu'on a étudié chez les autres (Open WebUI, SearXNG, Cline, Continue, Copilot, Aider, llama.cpp…) et ce qu'on en a retenu.
+
+### Modifié
+- **5 thèmes, appliqués dans toute l'appli** : Studio clair, Studio sombre, Obsidian, OLED et Galet sont refaits, du chat au tableur en passant par la carte, le code et la page de connexion. L'arbre des recherches web s'affiche dans tous.
+- **Recherche web** : filtres par date et par site, doublons fondus, meilleur classement, cache de 10 minutes, questions de suite comprises. Les pages lues s'affichent dans l'arbre.
+- **SearXNG** : fiches, réponses directes et corrections utilisées ; la recherche passe même avec son limiteur allumé (peu de recherches par heure, sauf si tu ajoutes l'appli à `pass_ip`). « Tester la recherche » dit quels moteurs répondent et quoi changer.
+- **Consignes de l'IA réécrites** (chat, recherche, code, résumés) : elle connaît la date, recoupe ses sources et dit ce qu'elle n'a pas trouvé ou pas vérifié.
+- **Contexte serré** : l'appli raccourcit d'abord les vieux résultats et messages au lieu d'échouer, et le signale. Avec llama.cpp, le début de la discussion reste identique : le serveur relit moins de texte.
+- **Assistant de code** : il retrouve un passage même recopié avec de petites erreurs, ne touche qu'aux lignes à changer et n'écrit rien s'il y a un doute. Il sait ce que tu as appliqué ou non, et accepte des fichiers jusqu'à 400 000 caractères.
+- **Prédiction de code avec llama.cpp** : le modèle voit le code avant et après le curseur (`/infill`).
+
+### Retiré
+- **Thèmes** Studio auto, Paul (auto, clair, sombre), Basique et GitHub. Si tu en utilisais un, ton appareil passe tout seul au plus proche. Le thème ne suit plus le clair ou sombre de l'appareil.
+- **Sons « Machine à écrire »** : il reste Doux et Rétro. Un appareil réglé dessus passe sur Doux, même volume.
+
+### Corrigé
+- Une couleur d'accent choisie à la main reste lisible dans tous les thèmes ; champs, interrupteurs et contour de focus plus visibles ; thèmes de contraste de Windows pris en charge.
+- Les citations mènent toujours à la bonne source et sont cliquables aussi dans l'assistant de code ; une réponse ne finit plus sur une ligne `@search` brute.
+- Le code raccourci par l'IA (« le reste est inchangé ») est refusé au lieu d'effacer ton fichier.
+- Boutons géants sous les documents créés par l'IA, « Mes notes » qui débordait sur téléphone, deux appuis longs rapprochés, ombre sur les bords de l'écran, modèles 3D tout noirs en thème clair.
+
+### Sécurité
+- Une page web ouverte par l'IA ne peut jamais être une adresse de ton réseau local, et seules s'ouvrent les adresses des résultats, des pages lues ou de ton message : une page piégée ne peut pas glisser tes notes dans une adresse.
+- L'aperçu de l'IA s'affiche dans un cadre isolé, avec un accès réseau limité.
+
 ## [0.18.1] - 2026-12-23
 
 ### Corrigé

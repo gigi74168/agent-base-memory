@@ -1,10 +1,11 @@
 // v0.17.8 : bruitages. De petits sons fabriqués à la volée (Web Audio, aucun fichier à charger) sur les
 // boutons, les interrupteurs, les menus, l'envoi d'un message, les messages de réussite et d'erreur.
-// Réglages › Son : allumé ou non, volume, et trois ambiances (Doux, Rétro, Machine à écrire).
+// Réglages › Son : allumé ou non, volume, et deux ambiances (Doux, Rétro).
+// v0.18.5 : « Machine à écrire » est retirée ; un appareil réglé dessus passe sur Doux, volume et état gardés.
 // Un bouton choisit son son avec data-sound="tick|open|close|toggle|send|success|error|delete" ;
 // sans repère, un bouton fait « tick ». data-sound="none" le rend muet.
 const KEY = 'abm-sound';
-export const PACKS = ['doux', 'retro', 'machine'];
+export const PACKS = ['doux', 'retro'];
 export const SOUNDS = ['tick', 'open', 'close', 'toggle', 'send', 'success', 'error', 'delete'];
 
 export function soundPrefs() {
@@ -47,22 +48,6 @@ function tone(a, { type = 'sine', f = 600, to = null, d = 0.06, v = 0.3, at = 0,
   o.connect(g); g.connect(master);
   o.start(t); o.stop(t + d + 0.02);
 }
-// un petit bruit (frappe de machine à écrire)
-function noise(a, { d = 0.03, v = 0.25, at = 0, hp = 1800 }) {
-  const t = a.currentTime + at;
-  const n = Math.floor(a.sampleRate * d);
-  const buf = a.createBuffer(1, n, a.sampleRate);
-  const ch = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
-  const src = a.createBufferSource();
-  src.buffer = buf;
-  const f = a.createBiquadFilter();
-  f.type = 'highpass'; f.frequency.value = hp;
-  const g = a.createGain();
-  g.gain.value = v;
-  src.connect(f); f.connect(g); g.connect(master);
-  src.start(t);
-}
 
 const BANK = {
   doux: {
@@ -84,16 +69,6 @@ const BANK = {
     success: (a) => [523, 659, 784, 1047].forEach((f, i) => tone(a, { type: 'square', f, d: 0.07, v: 0.07, at: i * 0.06 })),
     error: (a) => { tone(a, { type: 'square', f: 196, d: 0.12, v: 0.09 }); tone(a, { type: 'square', f: 147, d: 0.18, v: 0.09, at: 0.12 }); },
     delete: (a) => tone(a, { type: 'sawtooth', f: 600, to: 80, d: 0.22, v: 0.06 }),
-  },
-  machine: {
-    tick: (a) => noise(a, { d: 0.025, v: 0.35 }),
-    open: (a) => { noise(a, { d: 0.03, v: 0.3 }); noise(a, { d: 0.03, v: 0.25, at: 0.05 }); },
-    close: (a) => noise(a, { d: 0.04, v: 0.3, hp: 900 }),
-    toggle: (a) => { noise(a, { d: 0.02, v: 0.35, hp: 2500 }); },
-    send: (a) => { noise(a, { d: 0.05, v: 0.3, hp: 700 }); tone(a, { f: 2400, d: 0.25, v: 0.08, at: 0.06 }); },
-    success: (a) => tone(a, { f: 2200, d: 0.35, v: 0.08 }),
-    error: (a) => { noise(a, { d: 0.06, v: 0.4, hp: 400 }); noise(a, { d: 0.06, v: 0.4, hp: 400, at: 0.09 }); },
-    delete: (a) => noise(a, { d: 0.12, v: 0.35, hp: 600 }),
   },
 };
 

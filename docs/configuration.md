@@ -35,17 +35,52 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `UPDATE_CHECK` | `true` | Regarde toutes les 6 h si une nouvelle version existe et l'annonce dans la page (bandeau et Réglages → À propos). Une simple lecture du numéro de version publié, rien n'est envoyé. `false` pour couper. |
 | `UPDATE_URL` | dépôt public | Adresse d'un `package.json` à lire pour la recherche de mise à jour (pour un miroir ou une copie du dépôt). |
 | `RENDER_URL` | vide | Service de rendu pour les captures d'écran des agents (outil MCP `screenshot`), ex. `http://rendu:9222`. Vide = captures coupées. Voir [captures.md](captures.md). |
-| `CODE_AI_PROVIDER` | vide | Règle la prédiction de code par le conteneur au lieu de l'appli : `ollama`, `openai`, `elephantpool`, `openrouter`, `opencode` ou `custom`. Vide = réglage dans l'appli (Réglages › Paramètres supplémentaires). |
-| `CODE_AI_URL` | selon le fournisseur | Adresse de l'API (ex. `http://ollama:11434`, ou une adresse qui finit par `/v1` pour `custom`). |
+| `CODE_AI_PROVIDER` | vide | Règle la prédiction de code par le conteneur au lieu de l'appli : `ollama`, `llamacpp`, `openai`, `elephantpool`, `openrouter`, `opencode` ou `custom`. Vide = réglage dans l'appli (Réglages › Paramètres supplémentaires). |
+| `CODE_AI_URL` | selon le fournisseur | Adresse de l'API (ex. `http://ollama:11434`, `http://llamacpp:8080`, ou une adresse qui finit par `/v1` pour `custom`). |
 | `CODE_AI_MODEL` | vide | Modèle, ex. `qwen2.5-coder:1.5b`. |
 | `CODE_AI_KEY` / `CODE_AI_KEY_FILE` | vide | Clé API (ou fichier qui la contient). Jamais renvoyée au navigateur. |
 | `CODE_AI_MAX_TOKENS` | `128` | Longueur maximale d'une proposition. |
 | `CODE_AI_CHAT` | `true` | Chatbot IA et assistant de code. `false` pour les couper. |
 | `CODE_AI_CHAT_MODEL` | vide | Modèle de discussion (vide = le même que la prédiction). Ex. `llama3.1:8b`. |
 | `CODE_AI_WEB` | `on` | Bouton « Web » du chat. `off` pour le couper. |
-| `CODE_AI_WEB_URL` | vide | Facultatif : ton SearXNG (format JSON activé). Vide = moteur intégré (DuckDuckGo + Wikipédia), rien à installer. |
+| `CODE_AI_WEB_URL` | vide | Facultatif : ton SearXNG (format JSON activé, voir [plus bas](#utiliser-ton-searxng)). Vide = moteur intégré (Tavily, Wikipédia, DuckDuckGo), rien à installer. |
 | `CODE_AI_CHAT_MAX_TOKENS` | `2048` | Longueur maximale d'une réponse du chatbot. |
 | `RENDER_APP_URL` | `http://memory:3000` | Adresse où le service de rendu joint l'appli. À changer seulement si le service de l'appli ne s'appelle pas `memory` dans ton compose. |
+
+### Recherche web de l'IA
+
+Le chat et l'assistant de code ont deux outils : **chercher** (mots-clés, avec un filtre de date ou de site) et **ouvrir une page** pour en lire le texte. Ils marchent aussi avec les modèles qui ne savent pas appeler d'outils. Plafonds par réponse :
+
+| Effort | Recherches | Pages lues | Dont lues d'office avec le bouton Web |
+|---|---|---|---|
+| Rapide | 8 | 3 | 1 |
+| Normal | 20 | 8 | 2 |
+| Poussé | 50 | 20 | 3 |
+
+Avec le bouton Web, le serveur cherche puis lit tout de suite les meilleures pages : même un petit modèle qui n'ouvre rien de lui-même répond avec du vrai texte. Si le fournisseur donne la taille du contexte du modèle, le texte du web est réduit pour y tenir. Avec un contexte de 4 096 tokens, attends-toi à peu de pages.
+
+Une même recherche ou une même page redemandée dans les 10 minutes vient de la mémoire du serveur. Si tu écris une adresse dans ton message avec le bouton Web allumé, l'IA ouvre cette page directement. Les PDF et les pages qui n'affichent rien sans JavaScript ne sont pas lus. Ce que le serveur refuse d'ouvrir : voir [securite.md](securite.md).
+
+#### Utiliser ton SearXNG
+
+Mets son adresse dans **Réglages › IA et chatbot › SearXNG** (par exemple `http://searxng:8080`). Une adresse de ton réseau est acceptée. Deux réglages à faire chez lui :
+
+```yaml
+# settings.yml : sans « json », SearXNG répond 403
+search:
+  formats:
+    - html
+    - json
+```
+
+```toml
+# limiter.toml : seulement si « limiter: true ». Sinon, 4 recherches JSON par heure et par adresse, puis 429.
+[botdetection.ip_lists]
+pass_ip = ["172.18.0.5"]   # l'adresse IP de l'appli, vue par SearXNG
+```
+
+Redémarre SearXNG, puis clique sur **Tester la recherche** : l'appli dit quels moteurs ont répondu, lesquels sont en panne et ce qu'il faut changer.
+
 
 ## Compose (`.env`)
 
