@@ -38,6 +38,15 @@ export function usageText(u) {
   if (u.ms > 0) parts.push(`${fmt1(u.ms / 1000)} s`);
   return parts.join(' · ');
 }
+// ce que le serveur a mesuré (llama.cpp, Ollama) : lecture du prompt, cache, contexte occupé
+export function usageDetail(u) {
+  if (!u || !u.ctxUsed) return '';
+  const n = (v) => new Intl.NumberFormat(LOCALE).format(Math.round(v));
+  return [T('mesuré par le serveur'),
+    u.prompt ? `${T('prompt : {n} tokens', { n: n(u.prompt) })}${u.cached ? ` (${T('dont {n} repris du cache', { n: n(u.cached) })})` : ''}` : '',
+    u.promptTps ? T('lecture : {n} tok/s', { n: fmt1(u.promptTps) }) : '',
+    u.ctxMax ? T('contexte : {used} sur {max}', { used: n(u.ctxUsed), max: n(u.ctxMax) }) : ''].filter(Boolean).join(' · ');
+}
 // ce que l'IA reçoit : sans les erreurs ni les messages déjà résumés (« Compacter »), le résumé à leur place
 const forAi = (list) => list.filter((m) => !m.error && !m.compacted).map((m) => (m.compact
   ? { role: 'user', content: `(Summary of our earlier conversation, written by you — continue from it:)\n${m.content}` }
@@ -168,12 +177,26 @@ function buildPage(ctx) {
   const meter = contextMeter({ onCompact: () => compactChat() });
   meter.classList.add('composer-meter');
   let aiModel = '';
+  // v0.18.5 : le vrai maximum (llama.cpp, Ollama) et les vrais tokens de la dernière réponse
+  let ctxMax = 0;
+  async function readContext() {
+    const m = panel?.model || '';
+    try {
+      const r = await api('GET', `/api/v1/ai/context${m ? `?model=${encodeURIComponent(m)}` : ''}`);
+      if (m === (panel?.model || '')) { ctxMax = r.max || 0; meterUpdate(); }
+    } catch { /* la jauge reste une estimation */ }
+  }
   function meterUpdate() {
     if (!cur) return;
     const hist = (cur.messages || []).filter((m) => !m.compacted).reduce((a, m) => a + String(m.content || '').length + (m.attach || []).reduce((b, f) => b + (f.text?.length || f.size || 0), 0), 0);
-    meter.update({ model: aiModel, parts: [
-      { label: T('Consignes et notes lues'), chars: 6000, color: 'var(--text-3)' },
-      { label: T('Discussion'), chars: hist, color: 'var(--accent)', compactable: true },
+    // la dernière réponse dit combien le contexte contenait vraiment ; le texte ajouté depuis reste estimé
+    const lastMsg = (cur.messages || []).at(-1);
+    const real = lastMsg?.role === 'assistant' ? lastMsg.usage?.ctxUsed || 0 : 0;
+    const talk = Math.min(real, Math.round(hist / 4));
+    const max = ctxMax || (real && lastMsg.usage.ctxMax) || 0;
+    meter.update({ model: panel?.model || aiModel, limit: max || 32000, real: Boolean(max && real), realMax: Boolean(max), note: real ? usageDetail(lastMsg.usage) : '', parts: [
+      { label: T('Consignes et notes lues'), chars: 6000, ...(real ? { tokens: real - talk } : {}), color: 'var(--text-3)' },
+      { label: T('Discussion'), chars: hist, ...(real ? { tokens: talk } : {}), color: 'var(--accent)', compactable: true },
       { label: T('Fichiers et document joints'), chars: attach.reduce((a, f) => a + f.text.length, 0) + (editDoc?.text?.length || 0), color: 'var(--ai, #8b5cf6)' },
       { label: T('Ton message'), chars: input.value.length, color: 'var(--ok, #16a34a)' },
     ] });
@@ -218,6 +241,7 @@ function buildPage(ctx) {
     ],
     mode: { label: T('Effort de l\'IA'), value: effort, options: EFFORTS, onChange: (v) => setEffort(v) },
     model: true,
+    onModel: () => readContext(),
   });
   const composer = panel.card;
   composer.append(fileIn, imageIn);
@@ -518,7 +542,8 @@ function buildPage(ctx) {
       rateBtn('down', 'thumbs-down', T('Mauvaise réponse')),
       last && !busy ? h('button', { class: 'icon-btn small', type: 'button', title: T('Relancer'), 'aria-label': T('Relancer la réponse'), 'data-regen': '', onclick: () => regenerate(i) }, ico('refresh', 'ic-s')) : '',
       h('button', { class: 'icon-btn small', type: 'button', title: T('Copier'), 'aria-label': T('Copier la réponse'), 'data-copy-answer': '', onclick: () => { navigator.clipboard?.writeText(m.content); toast(T('Copié')); } }, ico('copy', 'ic-s')),
-      speed ? h('span', { class: 'answer-speed', 'data-answer-speed': '', title: [m.model, m.usage?.estimated ? T('tokens estimés (le fournisseur ne les donne pas)') : ''].filter(Boolean).join(' · ') }, ico('bolt', 'ic-s'), h('span', { text: speed })) : '');
+      speed ? h('span', { class: 'answer-speed', 'data-answer-speed': '', title: [m.model, usageDetail(m.usage), m.usage?.estimated ? T('tokens estimés (le fournisseur ne les donne pas)') : ''].filter(Boolean).join(' · ') }, ico('bolt', 'ic-s'), h('span', { text: speed })) : '',
+      m.usage?.ctxFull ? h('span', { class: 'answer-speed full', 'data-ctx-full': '', text: T('Arrêtée : contexte plein') }) : '');
     if (m.rating === 'down' && m.comment) bar.append(h('div', { class: 'answer-comment', 'data-answer-comment': '' }, ico('message', 'ic-s'), h('span', { text: m.comment })));
     return bar;
   }
@@ -759,6 +784,7 @@ function buildPage(ctx) {
     const prev = cur.messages.find((m) => m.compact && !m.compacted);
     const r = await api('POST', '/api/v1/ai/compact', { body: { messages: forAi([...(prev ? [prev] : []), ...old]) } });
     for (const m of old) m.compacted = true;
+    for (const m of live) if (m.usage) delete m.usage.ctxUsed; // le contexte mesuré avant n'est plus le bon
     if (prev) prev.compacted = true;
     const at = cur.messages.indexOf(live[live.length - keep] || live.at(-1));
     cur.messages.splice(at < 0 ? cur.messages.length : at, 0, { role: 'assistant', content: r.summary, compact: old.length + (prev ? prev.compact : 0), at: new Date().toISOString() });
@@ -858,7 +884,7 @@ function buildPage(ctx) {
           },
           done: (o) => {
             answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; else delete answer.web;
-            if (o.usage) answer.usage = o.usage;
+            if (o.usage) { answer.usage = o.usage; if (o.usage.ctxMax) ctxMax = o.usage.ctxMax; else if (o.usage.ctxUsed) readContext(); }
             if (o.model) answer.model = o.model;
             if (o.provider) answer.provider = o.provider;
           },
@@ -871,6 +897,8 @@ function buildPage(ctx) {
             // pendant l'écriture, les [1], [2]… deviennent déjà des liens
             if (o.results?.length) answer.web = o.results.map(({ title, url, n }) => ({ title, url, n }));
           },
+          // llama.cpp dit où il en est de la lecture du prompt
+          prompt: (o) => { think.retract('prompt'); if (!wrote && o.total > 2000 && o.done < o.total) think.step(T('Lit le contexte : {pct} %', { pct: Math.round((o.done / o.total) * 100) }), { id: 'prompt' }); },
           think: (t) => think.thought(t),
           // « Écrit la réponse » seulement pour du vrai texte (pas une ligne « @search … » ou « @read … »)
           delta: (t) => { answer.content += t; if (!wrote && /\S/.test(answer.content) && !/^\s*@/.test(answer.content)) { wrote = true; think.step(st.write(), { id: 'write' }); } if (!raf) raf = requestAnimationFrame(paint); },
@@ -949,6 +977,7 @@ function buildPage(ctx) {
     if (!st.chat) return showBlocked('off');
     webBtn.hidden = !st.web;
     aiModel = st.model || '';
+    readContext();
     side.hidden = false; main.hidden = false; blocked.hidden = true;
     try { await reload(); } catch (e) { if (e.code === 'ai_denied') return showBlocked('denied'); toast(T(e.message), { err: true }); }
     await open(id);

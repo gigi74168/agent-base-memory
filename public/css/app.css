@@ -271,6 +271,39 @@ body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
 .code-ai-hint { font-size: 12px; color: var(--text-3); }
 .code-ai-form .remember-row { margin: 0; }
 .code-ai-result:empty { display: none; }
+/* v0.18.5 : état du serveur llama.cpp */
+.llama-card { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 10px; background: var(--bg-2); min-width: 0; }
+.llama-card[hidden] { display: none; }
+.llama-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.llama-head .btn { margin-left: auto; flex: none; }
+.llama-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.llama-head .badge { flex: none; }
+.llama-body { display: grid; gap: 10px; min-width: 0; }
+.llama-rows { margin: 0; display: grid; gap: 7px; font-size: 13px; }
+.llama-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.llama-row dt { color: var(--text-3); }
+.llama-row dd { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.llama-row small, .llama-models > small { color: var(--text-3); font-size: 12px; }
+.llama-slots { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.llama-slot { width: 26px; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; display: block; }
+.llama-slot b { display: block; height: 100%; background: var(--text-3); }
+.llama-slot.busy b { background: var(--accent); }
+.llama-slot.busy { box-shadow: 0 0 0 1px var(--accent); }
+.llama-caps { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.llama-cap { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); }
+.llama-cap.on { color: var(--text); }
+.llama-cap.on .ic { color: var(--ok, #2fa84f); }
+.llama-note { margin: 0; font-size: 12.5px; color: var(--text-2); }
+.llama-models ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.llama-models li > button, .llama-mrow { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; }
+.llama-models li > button { cursor: pointer; }
+.llama-models li > button:hover { background: var(--hover); }
+.llama-models li > button.on { background: var(--accent-soft); font-weight: 600; }
+.llama-mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llama-models .badge { flex: none; }
+.cm-note { display: block; margin-top: 8px; font-size: 11.5px; line-height: 1.45; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cm-note[hidden] { display: none; }
+.answer-speed.full { color: var(--danger); }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .theme-card { border: 2px solid var(--border); border-radius: var(--radius); padding: 0; overflow: hidden; cursor: pointer; background: none; text-align: left; transition: transform var(--dur) var(--ease-spring), border-color var(--dur) var(--ease); }
 .theme-card:hover { transform: translateY(-2px); }

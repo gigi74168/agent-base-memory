@@ -6,6 +6,7 @@
 // Les menus s'ouvrent au-dessus, avec un léger flou ; Échap ou un clic ailleurs les ferme.
 import { T } from './i18n.js';
 import { h, ico } from './ui.js';
+import { modelState } from './llama-ui.js';
 import { api } from './api.js';
 
 const SVG = {
@@ -76,9 +77,9 @@ function item(o) {
 //  tab : éléments de l'onglet du haut (à gauche) ; meter : à droite de l'onglet
 //  plus : () => [{ section } | '-' | { icon, color, label, desc, run }]
 //  mode : { label, value, options: [{ value, icon, label, desc, attrs }], onChange(v) }
-//  model : true pour le menu des modèles (localStorage key : storeKey)
+//  model : true pour le menu des modèles (localStorage key : storeKey) ; onModel(m) quand on en choisit un
 //  mic : true pour la dictée (si le navigateur sait faire)
-export function composerPanel({ input, send, stop, pending = null, tab = [], meter = null, plus = null, mode = null, model = false, storeKey = 'abm-chat-model', mic = true, cls = '' }) {
+export function composerPanel({ input, send, stop, pending = null, tab = [], meter = null, plus = null, mode = null, model = false, onModel = null, storeKey = 'abm-chat-model', mic = true, cls = '' }) {
   input.classList.add('cp-field');
   send.classList.add('cp-round', 'cp-send');
   stop?.classList.add('cp-round', 'cp-stop');
@@ -130,6 +131,7 @@ export function composerPanel({ input, send, stop, pending = null, tab = [], met
       modelValue = m === info?.current ? '' : m;
       try { if (modelValue) localStorage.setItem(storeKey, modelValue); else localStorage.removeItem(storeKey); } catch { /* */ }
       modelBtn.querySelector('.lbl').textContent = modelLabel(m);
+      onModel?.(modelValue);
     };
     async function fillModels(m) {
       if (!info) {
@@ -146,7 +148,7 @@ export function composerPanel({ input, send, stop, pending = null, tab = [], met
         h('button', { type: 'button', class: `logo${fam ? '' : ' on'}`, title: T('Tous'), onclick: setFam('') }, svg(SVG.model)),
         ...fams.map((f) => h('button', { type: 'button', class: `logo${fam === f ? ' on' : ''}`, title: f, 'data-family': f, onclick: setFam(f) }, h('span', { text: f.slice(0, 2) })))) : null;
       const lst = h('div', { class: 'lst' }, h('h6', { text: info.provider ? T('Modèles · {provider}', { provider: info.provider }) : T('Modèles') }),
-        ...(shown.length ? shown.map((x) => item({ label: modelLabel(x), radio: true, on: x === current, attrs: { 'data-model': x, title: x }, run: () => pick(x) }))
+        ...(shown.length ? shown.map((x) => item({ label: modelLabel(x), desc: info.states?.[x] ? modelState(info.states[x]) : '', radio: true, on: x === current, attrs: { 'data-model': x, title: x }, run: () => pick(x) }))
           : [h('p', { class: 'cp-menu-empty', text: T('Aucun modèle trouvé chez ton fournisseur.') })]));
       lst.querySelectorAll('.it').forEach((b) => b.prepend(svg(SVG.model)));
       m.replaceChildren(...[logos, lst].filter(Boolean));

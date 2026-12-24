@@ -79,7 +79,7 @@ Mettre à jour : `docker compose pull && docker compose up -d`. L'appli te prév
 - **Tableur** avec formules en français ou en anglais.
 - **Présentations** en Markdown : réglages par diapo (fond, police, couleurs), diapos libres en HTML/SVG, mode présentateur.
 - **PDF** : lecture, recherche, et modification (dessin, rectangle, rond, flèche, surligneur, zones de texte, pages à tourner, déplacer, ajouter ou supprimer). Le fichier reste un vrai PDF.
-- **Code** coloré avec **prédiction de code** (suggestions des mots du fichier et texte grisé d'une IA : Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode…), **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
+- **Code** coloré avec **prédiction de code** (suggestions des mots du fichier et texte grisé d'une IA : Ollama, llama.cpp, OpenAI, ElephantPool, OpenRouter, OpenCode…), **modèles 3D** (glb, obj, stl…), **Word** ouvert et modifié tel quel, aperçu **Excel, PowerPoint** avec copie modifiable.
 - **Assistant IA** : voir [plus bas](#lassistant-ia).
 
 Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
@@ -103,7 +103,7 @@ Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 
 ## L'assistant IA
 
-Branche ton IA dans Réglages › Assistant IA : **Ollama** sur ta machine, ou un service compatible OpenAI (**OpenAI, ElephantPool, OpenRouter, OpenCode**…). La clé reste sur le serveur, jamais dans le navigateur.
+Branche ton IA dans Réglages › Assistant IA : **Ollama** ou **llama.cpp** (contexte et vitesses réels) sur ta machine, ou un service compatible OpenAI (**OpenAI, ElephantPool, OpenRouter, OpenCode**…). La clé reste sur le serveur, jamais dans le navigateur.
 
 - **Chat sur tes notes** : réponses en direct mot à mot, discussions gardées et rangées en dossiers, choix d'un dossier précis à lire, message modifiable après envoi, 👍 / 👎 et copie sous chaque réponse.
 - **Mode réflexion** : pour les modèles qui savent réfléchir (Qwen 3, DeepSeek R1, Gemma 4…), on voit le raisonnement dans un bloc repliable. Le bouton **Tester** dit si le modèle réfléchit vraiment, et sinon pourquoi (paramètre ignoré par le fournisseur, modèle qui ne réfléchit pas chez lui, avec la liste de ceux qui le font).
@@ -180,7 +180,7 @@ flowchart TB
   end
 
   subgraph EXT["Services externes sortants (optionnels)"]
-    LLM["Fournisseur IA (Ollama local ou API OpenAI-compatible)"]
+    LLM["Fournisseur IA (Ollama ou llama.cpp local, ou API OpenAI-compatible)"]
     SEARCH["Recherche web (Tavily / Wikipédia / DuckDuckGo ou SearXNG)"]
     UPD["Lecture numéro de version (GitHub package.json)"]
   end
