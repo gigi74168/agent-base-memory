@@ -154,7 +154,7 @@ Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, llama.cpp,
 | Autre | celle que tu donnes (finit par `/v1`) | si l'API en demande une |
 
 - Avec Ollama, rien ne sort de ton réseau. Un **modèle de code** (`qwen2.5-coder`, `codellama`, `starcoder2`…) voit le code avant **et** après le curseur ; un modèle de discussion marche aussi, un peu moins bien.
-- Avec les autres, le code autour du curseur (6 000 caractères avant, 2 000 après) est envoyé au fournisseur.
+- Avec les autres, le code autour du curseur (jusqu'à 6 000 caractères avant, 2 000 après) est envoyé au fournisseur.
 - La clé reste sur le serveur, dans `.agent-base-memory/code-ai.json` (mode 600), et ne revient jamais au navigateur. Les agents (jetons, MCP) n'y ont pas accès.
 
 ### llama.cpp (llama-server)
@@ -171,9 +171,15 @@ services:
 - **Carte d'état** dans Réglages › IA et chatbot : contexte réel par discussion (`-c` partagé entre les slots `-np`), contexte d'entraînement, quantification, taille, slots occupés, ce que le modèle sait faire et vitesses moyennes. Elle se met à jour toutes les 5 secondes, 5 minutes au plus sans y toucher.
 - **Dans le chat** : la jauge utilise le vrai contexte et les tokens comptés par le serveur ; la vitesse sous la réponse est la sienne. Ouvre la jauge pour voir la lecture du prompt et la part reprise du cache. Une réponse arrêtée parce que le contexte est plein le dit.
 - **Prédiction de code** : `/infill` (code avant et après le curseur) avec un modèle qui sait le faire (Qwen Coder…), sinon par la discussion.
-- **Mode routeur** (llama-server lancé sans modèle) : la carte et le menu des modèles montrent lesquels sont chargés ; un modèle se charge à la première demande.
+- **Mode routeur** (llama-server lancé sans modèle) : la carte et le menu des modèles montrent lesquels sont chargés ; un modèle se charge à la première demande. **Charger** le prépare d'avance, **Décharger** libère sa mémoire (propriétaire seulement).
+- **Contexte qui se remplit** : l'appli raccourcit d'abord les vieux résultats d'outils et les vieux messages, jamais ta question. La réponse affiche alors « Contexte serré : raccourci ». Si ça arrive souvent, augmente `-c`.
+- **Réflexion** : elle s'arrête à temps pour laisser de la place à la réponse (serveur récent).
+- **Images** : lance le serveur avec le fichier `--mmproj` du modèle, sinon il les refuse.
+- **Vitesse** : l'appli garde le début de la discussion identique d'un message à l'autre, le serveur ne relit que la fin. `--cache-ram` règle la mémoire gardée pour les discussions récentes.
 - `/slots` coupé (`--no-slots`) ou `/metrics` absent (il faut `--metrics`) : la carte le dit, le reste marche.
 - Avec `--sleep-idle-seconds`, laisser la carte ouverte retarde la mise en veille (lire `/slots` compte comme une demande) ; une fois en veille, elle ne réveille pas le modèle.
+
+Détails et choix : [recherche/llama-cpp.md](recherche/llama-cpp.md).
 
 La jauge utilise aussi le vrai contexte d'**Ollama** : celui du modèle chargé (`/api/ps`), sinon le `num_ctx` de son Modelfile.
 

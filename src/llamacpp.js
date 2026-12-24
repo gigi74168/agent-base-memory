@@ -54,12 +54,20 @@ export function contextError(raw) {
   if (typeof raw === 'string') { try { e = JSON.parse(raw); } catch { return null; } }
   if (e?.error && typeof e.error === 'object') e = e.error;
   if (!e || typeof e !== 'object') return null;
-  const known = e.type === 'exceed_context_size_error' || e.code === 'context_length_exceeded' || /^Context size has been exceeded/i.test(e.message || '');
+  const known = e.type === 'exceed_context_size_error' || e.code === 'context_length_exceeded' || /^Context size has been exceeded|maximum context length/i.test(e.message || '');
   if (!known) return null;
   const need = int(e.n_prompt_tokens); const max = int(e.n_ctx);
-  return new HttpError(502, 'ai_context', 'La discussion est trop longue pour le contexte du modèle : compacte-la, retire des fichiers ou commence une nouvelle discussion.',
+  const err = new HttpError(502, 'ai_context', 'La discussion est trop longue pour le contexte du modèle : compacte-la, retire des fichiers ou commence une nouvelle discussion.',
     { expose: true, detail: need && max ? `${need} / ${max} tokens` : text(e.message, 300) });
+  return Object.assign(err, { need, max }); // pour raccourcir et réessayer (context-fit.js)
 }
+
+// Modèle sans images (pas de --mmproj) : « image input is not supported ».
+export const noImages = (raw) => /image input is not supported/i.test(typeof raw === 'string' ? raw : JSON.stringify(raw || ''));
+const imageError = (status, raw) => (noImages(raw) ? new HttpError(502, 'ai_no_images', 'Ce modèle ne sait pas lire les images : choisis-en un autre, ou lance llama-server avec son fichier --mmproj.', { expose: true, upstreamStatus: status, detail: 'image input is not supported' }) : null);
+
+// Les erreurs de llama-server qui ont leur propre message (null sinon).
+export const knownError = (status, raw, json) => contextError(json) || loadingError(status, raw) || imageError(status, raw);
 
 // 503 « Loading model » : le modèle se charge encore.
 export function loadingError(status, raw) {
@@ -72,7 +80,7 @@ export function serverUsage(u) {
   if (!u) return {};
   const out = {};
   if (u.in > 0) out.prompt = u.in;
-  for (const k of ['cached', 'promptTps', 'ctxUsed', 'ctxMax']) if (u[k] > 0) out[k] = u[k];
+  for (const k of ['cached', 'promptTps', 'ctxUsed', 'ctxMax', 'ctxTemp', 'trimmed']) if (u[k] > 0) out[k] = u[k];
   if (u.ctxFull) out.ctxFull = true;
   return out;
 }
@@ -114,9 +122,9 @@ function pickModel(m) {
 // discussion et la présence de l'option « enable_thinking ».
 function canThink(props) {
   const caps = props?.chat_template_caps;
-  if (caps?.supports_preserve_reasoning === true || caps?.supports_reasoning_effort === true) return true;
+  if (caps?.supports_preserve_reasoning === true || caps?.supports_reasoning_effort === true || caps?.reasoning_effort_levels?.length) return true;
   if (typeof props?.chat_template !== 'string' || !props.chat_template) return null;
-  return /enable_thinking|reasoning_content|<think>/.test(props.chat_template);
+  return /enable_thinking|reasoning_effort|thinking_budget|reasoning_content|<think>|<\|channel>thought|<\|think\|>|<seed:think/.test(props.chat_template);
 }
 
 // Exposition Prometheus → { nom: valeur } pour les compteurs llamacpp:*
@@ -305,11 +313,21 @@ export class LlamaServer {
     if (!ctx || (info.state !== 'ready' && info.state !== 'sleeping')) return { ctx: null, max };
     if (info.state === 'sleeping') return { ctx, max: Math.min(max, ctx) };
     const bytes = Buffer.byteLength(JSON.stringify([body.messages, body.tools || '']));
-    if (bytes + max + 1024 < ctx) return { ctx, max };
+    if (!body.messages.some((m) => Array.isArray(m.content)) && bytes + max + 1024 < ctx) return { ctx, max };
     const used = await this.countTokens(conf, body, { signal });
     // prompt déjà trop long : le serveur le dira lui-même, avec ses chiffres
     if (used === null || used >= ctx) return { ctx, max: Math.min(max, ctx) };
     return { ctx, max: Math.max(1, Math.min(max, ctx - used - 1)) };
+  }
+
+  // Mode routeur : charge un modèle en mémoire, ou l'en retire. Le serveur répond tout de suite, la carte suit l'état.
+  async setModel({ url, key = '' }, model, load) {
+    const r = await this.get(`${llamaRoot(url)}/models/${load ? 'load' : 'unload'}`, key, { body: { model }, ms: 15_000 });
+    this.cache.clear();
+    const said = text(r.json?.error?.message, 300);
+    // déjà dans l'état voulu (quelqu'un d'autre l'a fait entre-temps)
+    if ((r.status === 200 && r.json?.success !== false) || (r.status === 400 && /already running|not running/i.test(said))) return true;
+    throw new HttpError(502, 'ai_error', load ? 'Le serveur n\'a pas chargé ce modèle.' : 'Le serveur n\'a pas déchargé ce modèle.', { expose: true, detail: said || `HTTP ${r.status}` });
   }
 
   // Code avant et après le curseur. Rend null si le modèle ne sait pas faire (on passe alors par le chat).
@@ -320,7 +338,12 @@ export class LlamaServer {
     if (this.noInfill.has(id)) return null;
     const gen = this.gen;
     try {
-      const out = await call(`${root}/infill`, { model, input_prefix: prefix, input_suffix: suffix, input_extra: [], n_predict: maxTokens, temperature: 0.2, cache_prompt: true, stream: false });
+      const out = await call(`${root}/infill`, {
+        model, input_prefix: prefix, input_suffix: suffix, input_extra: [], n_predict: maxTokens, cache_prompt: true, stream: false,
+        // réglages de l'extension llama.vscode : le tri « infill » s'arrête quand la suite devient incertaine,
+        // et une réponse lente s'arrête à la fin d'une ligne (le texte grisé n'attend pas)
+        top_k: 40, top_p: 0.99, samplers: ['top_k', 'top_p', 'infill'], t_max_predict_ms: 3000,
+      });
       if (typeof out.content !== 'string') return null;
       return { raw: out.content, use: readTimings(out.timings) || { out: int(out.tokens_predicted) || 0, in: int(out.tokens_evaluated) || 0 } };
     } catch (e) {

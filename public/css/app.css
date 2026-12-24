@@ -305,6 +305,9 @@ body:has(.graph-pick:not(.hidden)) .graph-tools { display: none; }
 .llama-cap.on .ic { color: var(--ok); }
 .llama-note { margin: 0; font-size: 12.5px; color: var(--text-2); }
 .llama-models ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.llama-models li { display: flex; align-items: center; gap: 4px; }
+.llama-models li > button.llama-act { width: auto; flex: none; min-width: 84px; justify-content: center; color: var(--text-2); border: 1px solid var(--border); font-size: 12.5px; order: 2; }
+.llama-models li > button.llama-act:disabled { opacity: .5; cursor: default; }
 .llama-models li > button, .llama-mrow { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; }
 .llama-models li > button { cursor: pointer; }
 .llama-models li > button:hover { background: var(--hover); }

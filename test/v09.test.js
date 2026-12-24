@@ -14,6 +14,8 @@ async function fakeAI(answers) {
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
+    // v0.18.5 : au-delà de 5 000 tokens, l'appli demande à Ollama son vrai contexte ; ce n'est pas un appel au modèle
+    if (/\/api\/(ps|show)$/.test(req.url)) { res.writeHead(404); return res.end('{}'); }
     calls.push({ url: req.url, body: body ? JSON.parse(body) : null });
     const text = answers[Math.min(calls.length - 1, answers.length - 1)];
     if (req.url.endsWith('/chat/completions')) {

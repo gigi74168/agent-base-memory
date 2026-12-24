@@ -9,7 +9,8 @@ import { APP_DIR } from './store.js';
 import { writeJsonAtomic } from './json-file.js';
 import { badRequest, conflict, HttpError } from './errors.js';
 import { estimateTokens } from './stats.js';
-import { LlamaServer, llamaRoot, readTimings, readProgress, contextError, loadingError, contextFull, ollamaContext } from './llamacpp.js';
+import { LlamaServer, llamaRoot, readTimings, readProgress, contextError, knownError, noImages, contextFull, ollamaContext } from './llamacpp.js';
+import { stableStart } from './context-fit.js';
 
 export const PROVIDERS = {
   ollama: { name: 'Ollama', url: 'http://ollama:11434', key: false, kind: 'ollama' },
@@ -207,6 +208,30 @@ export class CodeAI {
     return this.llama.probe(this.llamaConf(s), { light: draft.light === true });
   }
 
+  // Mode routeur : charger ou décharger un des modèles du serveur (carte des Réglages, propriétaire).
+  async serverModel(draft = {}) {
+    const info = await this.serverInfo({ ...draft, light: true });
+    const id = String(draft.target || '');
+    if (!info.router || !info.models.some((m) => m.id === id)) throw badRequest('Ce modèle n\'est pas sur le serveur.', 'bad_model');
+    await this.llama.setModel(this.llamaConf(this.draft(draft)), id, draft.load === true);
+    return { ok: true };
+  }
+
+  // Nombre exact de tokens d'une conversation (llama.cpp) ; null si le fournisseur ne sait pas compter.
+  async countChat(messages, { tools = null, model = '', signal } = {}) {
+    const s = this.chatSettings();
+    if (model) s.model = model;
+    if (!this.provider(s)?.llama) return null;
+    return this.llama.countTokens(this.llamaConf(s), { model: s.model, messages: withImages(stableStart(messages), false), ...(tools?.length ? { tools } : {}) }, { signal }).catch((e) => { if (e.code === 'aborted') throw e; return null; });
+  }
+
+  // Le modèle voit-il les images ? true, false, ou null si le serveur ne le dit pas (llama.cpp : /props › modalities).
+  async seesImages(model = '') {
+    const s = this.chatSettings();
+    if (model) s.model = model;
+    return this.provider(s)?.llama ? (await this.llama.known(this.llamaConf(s)))?.vision ?? null : null;
+  }
+
   // Le vrai contexte du modèle de discussion, pour la jauge : { max, train, state } ou max null si le
   // fournisseur ne le donne pas. Rien d'autre (les personnes invitées le reçoivent aussi).
   async contextInfo(model = '') {
@@ -326,7 +351,7 @@ export class CodeAI {
       let json = null;
       try { json = JSON.parse(text); } catch { /* réponse non JSON */ }
       if (!res.ok) {
-        const known = contextError(json) || loadingError(res.status, text);
+        const known = knownError(res.status, text, json);
         if (known) throw known;
         const msg = json?.error?.message || json?.error || json?.message || text.slice(0, 200);
         const code = res.status === 401 || res.status === 403 ? 'ai_auth' : res.status === 404 ? 'ai_not_found' : res.status === 429 ? 'ai_rate_limited' : 'ai_error';
@@ -411,11 +436,14 @@ export class CodeAI {
   }
 
   // Messages à renvoyer au modèle après ses appels d'outils (format Ollama ou OpenAI).
-  toolTurn(text, calls) {
-    const ollama = this.provider(this.chatSettings()).kind === 'ollama';
+  // thought : sa réflexion, rendue à llama.cpp et Ollama seulement (les gabarits la gardent jusqu'à la réponse
+  // finale : le modèle ne perd pas le fil, et le cache reste bon).
+  toolTurn(text, calls, thought = '') {
+    const p = this.provider(this.chatSettings());
+    const ollama = p.kind === 'ollama';
     return ollama
-      ? { role: 'assistant', content: text || '', tool_calls: calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) }
-      : { role: 'assistant', content: text || null, tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) };
+      ? { role: 'assistant', content: text || '', ...(thought ? { thinking: thought } : {}), tool_calls: calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) }
+      : { role: 'assistant', content: text || null, ...(thought && p.llama ? { reasoning_content: thought } : {}), tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) };
   }
 
   toolResult(call, content) {
@@ -435,7 +463,9 @@ export class CodeAI {
     const s = this.chatSettings();
     // v0.17.8 : modèle choisi dans la barre de saisie (un des modèles du fournisseur)
     if (model && typeof model === 'string') s.model = model.trim().slice(0, 200);
-    messages = withImages(messages, this.provider(s)?.kind === 'ollama');
+    // llama.cpp : ce qui change à chaque question passe après la discussion, pour que son cache serve
+    const shape = (list) => withImages(this.provider(s)?.llama ? stableStart(list) : list, this.provider(s)?.kind === 'ollama');
+    messages = shape(messages);
     // modèles Ollama qui ont refusé « think » : on ne le redemande plus
     this.noThink ||= new Set();
     let askThink = think && this.settings.chatThink !== false;
@@ -478,7 +508,7 @@ export class CodeAI {
       : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
     this.noTools ||= new Set();
     let toolsRefused = false;
-    const plain = () => { if (withoutTools) body.messages = withImages(withoutTools(), ollama); };
+    const plain = () => { if (withoutTools) body.messages = shape(withoutTools()); };
     if (tools?.length) {
       if (this.noTools.has(thinkKey)) { toolsRefused = true; plain(); }
       else body.tools = tools;
@@ -490,6 +520,12 @@ export class CodeAI {
       const fit = await this.llama.fitTokens(this.llamaConf(s), body, max, { signal });
       ctxMax = fit.ctx;
       body.max_tokens = fit.max;
+      // la réflexion s'arrête à temps pour laisser au moins la moitié (ou la longueur réglée) à la réponse ;
+      // « thinking_budget_tokens » est compris par les serveurs récents, ignoré par les anciens
+      if (askThink) {
+        body.thinking_budget_tokens = Math.max(1, fit.max - Math.min(s.chatMaxTokens || 2048, Math.ceil(fit.max / 2)));
+        body.reasoning_budget_message = '\n\nI have thought enough: I answer now.\n';
+      }
     }
     // appels d'outils reçus (en morceaux chez OpenAI : on recolle les arguments par index)
     const calls = [];
@@ -519,7 +555,7 @@ export class CodeAI {
       if (!res.ok && body.tools && (res.status === 400 || res.status === 422)) {
         // modèle sans outils (« does not support tools ») : on relance sans, et on retient
         const raw = await res.text().catch(() => '');
-        if (/tool|function/i.test(raw) && !contextError(raw)) {
+        if (/tool|function/i.test(raw) && !contextError(raw) && !noImages(raw)) {
           this.noTools.add(thinkKey);
           toolsRefused = true;
           delete body.tools;
@@ -535,7 +571,8 @@ export class CodeAI {
       if (!res.ok && Object.keys(thinkExtra).length && (res.status === 400 || res.status === 422)) {
         // modèle ou fournisseur sans mode réflexion : il refuse la demande, on relance sans (et on retient)
         const raw = await res.text().catch(() => '');
-        if (!contextError(raw) && (!ollama || /think/i.test(raw))) {
+        // llama.cpp accepte toujours ces paramètres : un 400 vient d'autre chose, sauf si son message en parle
+        if (!contextError(raw) && !noImages(raw) && (ollama ? /think/i.test(raw) : !llama || /think|reason|template|jinja/i.test(raw))) {
           this.noThink.add(thinkKey);
           let why = raw;
           try { const j = JSON.parse(raw); why = j?.error?.message || j?.error || j?.message || raw; } catch { /* texte */ }
@@ -562,7 +599,7 @@ export class CodeAI {
         const raw = await res.text().catch(() => '');
         let json = null;
         try { json = JSON.parse(raw); } catch { /* texte */ }
-        const known = contextError(json) || loadingError(res.status, raw);
+        const known = knownError(res.status, raw, json);
         if (known) throw known;
         const msg = json?.error?.message || json?.error || json?.message || raw.slice(0, 200);
         const code = res.status === 401 || res.status === 403 ? 'ai_auth' : res.status === 404 ? 'ai_not_found' : res.status === 429 ? 'ai_rate_limited' : 'ai_error';
@@ -684,6 +721,8 @@ export class CodeAI {
         use.ctxMax = (await this.llama.known(this.llamaConf(s)))?.ctx || null;
       }
       const usage = usageOf(use, { text, ms, end: Date.now() });
+      // finie toute seule pile à la limite, ou serveur qui décale son contexte (--context-shift) : pas « arrêtée »
+      if (usage.ctxFull && ((stop && stop !== 'length') || usage.ctxUsed > usage.ctxMax)) { delete usage.ctxFull; usage.ctxUsed = Math.min(usage.ctxUsed, usage.ctxMax); }
       // temps avant le premier morceau (réflexion ou texte) : ce que met le fournisseur à « démarrer »
       usage.ttfbMs = use.first ? Math.max(0, use.first - t0) : ms;
       this.noteUsage({ kind: 'chat', provider: s.provider, model: s.model, ...usage });

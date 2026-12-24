@@ -99,7 +99,7 @@ function cleanMessages(v) {
         out.usage = { tokens: Math.round(n(m.usage.tokens, 1e7)), ms: Math.round(n(m.usage.ms, 36e5)), genMs: Math.round(n(m.usage.genMs, 36e5)), tps: Math.round(n(m.usage.tps, 1e5) * 10) / 10 };
         if (m.usage.estimated) out.usage.estimated = true;
         // v0.18.5 : valeurs données par le serveur (llama.cpp, Ollama)
-        for (const [k, max] of [['prompt', 1e8], ['cached', 1e8], ['promptTps', 1e6], ['ctxUsed', 1e8], ['ctxMax', 1e8]]) {
+        for (const [k, max] of [['prompt', 1e8], ['cached', 1e8], ['promptTps', 1e6], ['ctxUsed', 1e8], ['ctxMax', 1e8], ['ctxTemp', 1e8], ['trimmed', 1e4]]) {
           const v = Math.round(n(m.usage[k], max) * 10) / 10;
           if (v) out.usage[k] = v;
         }

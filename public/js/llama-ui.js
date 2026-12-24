@@ -3,7 +3,7 @@
 // pas affiché, et un point d'accès désactivé est dit clairement. Se rafraîchit tant que la carte est visible.
 import { T, LOCALE } from './i18n.js';
 import { api } from './api.js';
-import { h, ico } from './ui.js';
+import { h, ico, toast } from './ui.js';
 
 const EVERY = 5000;
 const LIVE_MS = 5 * 60_000; // après 5 min sans y toucher, on arrête de demander
@@ -54,6 +54,22 @@ export function llamaCard({ form, onInfo = () => {}, onPick = null }) {
   let timer = null;
   let until = 0;
 
+  // mode routeur : « Charger » d'avance (la 1re réponse n'attend pas), « Décharger » pour libérer la mémoire
+  let acting = '';
+  function actionOf(x) {
+    const off = x.status === 'loaded' || x.status === 'sleeping';
+    if (!off && x.status !== 'unloaded') return '';
+    const b = h('button', { type: 'button', class: 'llama-act', 'data-llama-act': off ? 'unload' : 'load', disabled: Boolean(acting), text: off ? T('Décharger') : T('Charger'),
+      'aria-label': off ? T('Décharger {name} de la mémoire', { name: nameOf(x.id) }) : T('Charger {name} en mémoire', { name: nameOf(x.id) }) });
+    b.addEventListener('click', async () => {
+      if (acting) return;
+      acting = x.id;
+      for (const o of el.querySelectorAll('.llama-act')) o.disabled = true;
+      try { await api('POST', '/api/v1/code-ai/server/model', { body: { ...form(), target: x.id, load: !off } }); } catch (e) { toast([T(e.message), e.detail].filter(Boolean).join(' : '), { err: true }); } finally { acting = ''; load(false); }
+    });
+    return b;
+  }
+
   function draw(i) {
     const [cls, label] = STATES[i.state] || STATES.unreachable;
     el.dataset.state = i.state;
@@ -100,7 +116,8 @@ export function llamaCard({ form, onInfo = () => {}, onPick = null }) {
       h('ul', {}, ...i.models.map((x) => {
         const st = x.failed ? 'failed' : x.status;
         const inside = [h('span', { class: 'llama-mname', text: nameOf(x.id) }), h('span', { class: `badge ${st === 'loaded' || st === 'sleeping' ? 'ok' : st === 'failed' ? 'err' : 'muted'}`, text: `${modelState(st)}${x.progress !== null ? ` ${x.progress} %` : ''}` })];
-        return h('li', {}, onPick ? h('button', { type: 'button', class: x.id === m?.id ? 'on' : '', title: x.id, 'data-llama-model': x.id, 'data-status': st, 'aria-pressed': String(x.id === m?.id), onclick: () => onPick(x.id) }, ...inside) : h('span', { class: 'llama-mrow', 'data-llama-model': x.id, 'data-status': st }, ...inside));
+        const act = actionOf(x);
+        return h('li', {}, onPick ? h('button', { type: 'button', class: x.id === m?.id ? 'on' : '', title: x.id, 'data-llama-model': x.id, 'data-status': st, 'aria-pressed': String(x.id === m?.id), onclick: () => onPick(x.id) }, ...inside) : h('span', { class: 'llama-mrow', 'data-llama-model': x.id, 'data-status': st }, ...inside), act);
       }))) : '';
     body.replaceChildren(rows.length ? h('dl', { class: 'llama-rows' }, ...rows) : '', models, ...notes.map((t) => h('p', { class: 'llama-note', text: t })));
   }

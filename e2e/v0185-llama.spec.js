@@ -75,7 +75,35 @@ test('Réglages : mode routeur, modèles et états', async ({ page }, ti) => {
   await expect(card.locator('[data-llama-ctx]')).toHaveAttribute('data-llama-ctx', '4096');
   await fits(page, '[data-llama-card]');
   await card.scrollIntoViewIfNeeded();
+  // charger d'avance, puis libérer la mémoire
+  const act = card.locator('li', { has: page.locator('[data-llama-model="gemma-vision"]') }).locator('[data-llama-act]');
+  await expect(act).toHaveText('Charger');
   await page.screenshot({ path: ti.outputPath('routeur.png') });
+  await act.click();
+  await expect(act).toHaveText('Décharger', { timeout: 12_000 });
+  expect(f.opt.status['gemma-vision']).toBe('loaded');
+  await act.click();
+  await expect(act).toHaveText('Charger', { timeout: 12_000 });
+  // le modèle choisi n'a pas bougé
+  await expect(page.locator('#cai-model')).toHaveValue('qwen-coder');
+});
+
+test('chat : contexte serré, la réponse arrive et le dit', async ({ page, request }, ti) => {
+  Object.assign(f.opt, { nCtx: 8192, perToken: 3.5, cached: 0, replies: (b) => ({ text: b.messages.some((m) => /zzz/.test(m.content || '')) ? 'Trop.' : 'Résumé prêt.' }) });
+  await on(request);
+  const old = Array.from({ length: 8 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `Message ${i} ${'zzz '.repeat(900)}` }));
+  const chat = await (await request.post('/api/v1/chats', { headers: H, data: { messages: old } })).json();
+  await init(page);
+  try {
+    await page.goto(`/chat/${chat.id}`);
+    await page.locator('.composer textarea').fill('Résume');
+    await page.locator('.composer textarea').press('Enter');
+    await expect(page.locator('[data-ctx-trimmed]')).toBeVisible();
+    await expect(page.locator('[data-ctx-trimmed]')).toHaveText('Contexte serré : raccourci');
+    for (const c of f.calls.filter((x) => x.path === '/v1/chat/completions')) expect(JSON.stringify(c.body.messages).length / 3.5).toBeLessThan(8192);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.screenshot({ path: ti.outputPath('serre.png') });
+  } finally { await request.delete(`/api/v1/chats/${chat.id}`, { headers: H }); }
 });
 
 test('chat : jauge et vitesse du serveur, lecture du prompt, contexte plein ou dépassé', async ({ page, request }, ti) => {
@@ -107,13 +135,14 @@ test('chat : jauge et vitesse du serveur, lecture du prompt, contexte plein ou d
   // la discussion rouverte garde les vraies valeurs
   await page.reload();
   await expect(meter).toHaveAttribute('data-used', '3008');
-  // réponse arrêtée parce que le contexte est plein : dit, et pas de suite demandée
+  // réponse arrêtée parce que le contexte est plein : l'appli fait de la place et demande la suite une
+  // seule fois ; toujours plein (le faux serveur ne bouge pas) : elle le dit et n'insiste pas
   f.opt.delay = 0;
   Object.assign(f.opt, { prompt: 4000, out: 95, stop: 'length' });
   const before = f.calls.filter((c) => c.path === '/v1/chat/completions').length;
   await say('encore');
   await expect(page.locator('[data-ctx-full]')).toBeVisible();
-  expect(f.calls.filter((c) => c.path === '/v1/chat/completions').length).toBe(before + 1);
+  expect(f.calls.filter((c) => c.path === '/v1/chat/completions').length).toBe(before + 2);
   f.opt.prompt = 9000;
   await say('et encore');
   await expect(page.locator('.chat-text').last()).toContainText('trop longue pour le contexte');

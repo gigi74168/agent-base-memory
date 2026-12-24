@@ -45,7 +45,8 @@ export function usageDetail(u) {
   return [T('mesuré par le serveur'),
     u.prompt ? `${T('prompt : {n} tokens', { n: n(u.prompt) })}${u.cached ? ` (${T('dont {n} repris du cache', { n: n(u.cached) })})` : ''}` : '',
     u.promptTps ? T('lecture : {n} tok/s', { n: fmt1(u.promptTps) }) : '',
-    u.ctxMax ? T('contexte : {used} sur {max}', { used: n(u.ctxUsed), max: n(u.ctxMax) }) : ''].filter(Boolean).join(' · ');
+    u.ctxMax ? T('contexte : {used} sur {max}', { used: n(u.ctxUsed), max: n(u.ctxMax) }) : '',
+    u.ctxTemp ? T('dont {n} de pages et fichiers lus, libérés au prochain message', { n: n(u.ctxTemp) }) : ''].filter(Boolean).join(' · ');
 }
 // ce que l'IA reçoit : sans les erreurs ni les messages déjà résumés (« Compacter »), le résumé à leur place
 const forAi = (list) => list.filter((m) => !m.error && !m.compacted).map((m) => (m.compact
@@ -180,7 +181,8 @@ function buildPage(ctx) {
     const hist = (cur.messages || []).filter((m) => !m.compacted).reduce((a, m) => a + String(m.content || '').length + (m.attach || []).reduce((b, f) => b + (f.text?.length || f.size || 0), 0), 0);
     // la dernière réponse dit combien le contexte contenait vraiment ; le texte ajouté depuis reste estimé
     const lastMsg = (cur.messages || []).at(-1);
-    const real = lastMsg?.role === 'assistant' ? lastMsg.usage?.ctxUsed || 0 : 0;
+    // sans ce que les outils ont lu pour cette réponse : le prochain message ne le renvoie pas
+    const real = lastMsg?.role === 'assistant' && lastMsg.usage?.ctxUsed ? Math.max(1, lastMsg.usage.ctxUsed - (lastMsg.usage.ctxTemp || 0)) : 0;
     const talk = Math.min(real, Math.round(hist / 4));
     const max = ctxMax || (real && lastMsg.usage.ctxMax) || 0;
     meter.update({ model: panel?.model || aiModel, limit: max || 32000, real: Boolean(max && real), realMax: Boolean(max), note: real ? usageDetail(lastMsg.usage) : '', parts: [
@@ -532,7 +534,8 @@ function buildPage(ctx) {
       last && !busy ? h('button', { class: 'icon-btn small', type: 'button', title: T('Relancer'), 'aria-label': T('Relancer la réponse'), 'data-regen': '', onclick: () => regenerate(i) }, ico('refresh', 'ic-s')) : '',
       h('button', { class: 'icon-btn small', type: 'button', title: T('Copier'), 'aria-label': T('Copier la réponse'), 'data-copy-answer': '', onclick: () => { navigator.clipboard?.writeText(m.content); toast(T('Copié')); } }, ico('copy', 'ic-s')),
       speed ? h('span', { class: 'answer-speed', 'data-answer-speed': '', title: [m.model, usageDetail(m.usage), m.usage?.estimated ? T('tokens estimés (le fournisseur ne les donne pas)') : ''].filter(Boolean).join(' · ') }, ico('bolt', 'ic-s'), h('span', { text: speed })) : '',
-      m.usage?.ctxFull ? h('span', { class: 'answer-speed full', 'data-ctx-full': '', text: T('Arrêtée : contexte plein') }) : '');
+      m.usage?.ctxFull ? h('span', { class: 'answer-speed full', 'data-ctx-full': '', text: T('Arrêtée : contexte plein') })
+        : m.usage?.trimmed ? h('span', { class: 'answer-speed', 'data-ctx-trimmed': String(m.usage.trimmed), title: T('Le contexte du modèle est petit pour cette demande : l\'appli a retiré ou raccourci d\'anciens messages, des pages lues ou des notes pour pouvoir répondre.'), text: T('Contexte serré : raccourci') }) : '');
     if (m.rating === 'down' && m.comment) bar.append(h('div', { class: 'answer-comment', 'data-answer-comment': '' }, ico('message', 'ic-s'), h('span', { text: m.comment })));
     return bar;
   }

@@ -9,6 +9,7 @@
 import { badRequest } from './errors.js';
 import { cleanRelPath, dirName, fileKind, TEXT_KINDS } from './paths.js';
 import { codePrompts } from './code-prompt.js';
+import { LIVE, ASK } from './context-fit.js';
 import { MAX_SEARCH_ROUNDS, searchTool, SEARCH_TOOL, WEB_TOOL, OPEN_TOOL, todayText } from './web-tools.js';
 
 // outils web : dans web-tools.js (v0.18.5)
@@ -54,11 +55,11 @@ function imagesOf(m) {
 
 function cleanMessages(messages) {
   if (!Array.isArray(messages) || !messages.length) throw badRequest('Écris un message.', 'empty_chat');
-  const list = messages
-    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
-    .slice(-MAX_HISTORY)
+  const all = messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim());
+  // les plus vieux partent par 6 : partir un par un changerait le début du prompt à chaque message (cache perdu)
+  const list = all.slice(all.length > MAX_HISTORY ? Math.ceil((all.length - MAX_HISTORY) / 6) * 6 : 0)
     // le dernier message peut porter des fichiers joints (v0.12) : il a plus de place
-    .map((m, i, all) => ({ role: m.role, content: m.content.slice(0, i === all.length - 1 ? MAX_LAST : MAX_MSG), ...(i === all.length - 1 ? imagesOf(m) : {}) }));
+    .map((m, i, all) => ({ role: m.role, content: m.content.slice(0, i === all.length - 1 ? MAX_LAST : MAX_MSG), ...(i === all.length - 1 ? { ...imagesOf(m), [ASK]: true } : {}) }));
   if (!list.length || list[list.length - 1].role !== 'user') throw badRequest('Écris un message.', 'empty_chat');
   return list;
 }
@@ -290,8 +291,9 @@ export async function buildConversation(store, { messages, mode = 'notes', conte
     const inside = all.map((n) => `- ${n.path} (shown above)`);
     extra = `\n\nIMPORTANT: the user chose the folder(s) ${names} for this conversation. When they say "this folder", "ce dossier", "here" or "my notes", they mean ${names}: never ask which folder. Answer from its files: the notes above come from it${others.length ? `, and these other files are there too (use @read to open the ones you need):\n${[...new Set(others)].slice(0, MAX_LIST).map((p) => `- ${p}`).join('\n')}` : '.'}${inside.length ? `\nFiles shown above:\n${inside.join('\n')}` : `\n(The folder has no note${others.length ? ' shown' : ''}.)`}`;
   }
+  const live = `# Notes\n\n${ctx}${extra}`;
   return {
-    messages: [{ role: 'system', content: `${NOTES_SYSTEM}\n\nToday is ${todayText()}.\n\n# Notes\n\n${ctx}${extra}` }, ...list],
+    messages: [{ role: 'system', content: `${NOTES_SYSTEM}\n\nToday is ${todayText()}.\n\n${live}`, [LIVE]: { text: live, body: ctx } }, ...list],
     sources: all.map((n) => ({ path: n.path, title: n.title })),
     pinned: pinned.map((n) => n.path),
     target: null,
@@ -342,7 +344,7 @@ async function codeConversation(store, list, lastUser, context, { web = false, p
   // v0.18.5 : consignes pour un modèle qui a des outils ; « prompts.plain » les remplace s'il n'en a pas (voir code-prompt.js)
   const prompts = codePrompts({ folder, example: filePath, selection: selRule, web, preview, mode: context.mode });
   return {
-    messages: [{ role: 'system', content: `${prompts.native}\n\n${ctx}` }, ...list],
+    messages: [{ role: 'system', content: `${prompts.native}\n\n${ctx}`, [LIVE]: { text: ctx, body: ctx } }, ...list],
     prompts,
     shown: [filePath, ...shown.map((f) => f.path), ...pinned],
     sources: shown.map((f) => ({ path: f.path, title: f.title })),
