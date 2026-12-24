@@ -7,13 +7,16 @@ import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
 import { liveStream } from './live.js';
 import path from 'node:path';
-import { search as searchWeb, searchMany, webContext, usedWeb, webQuery, planQueries, parsePlan, planMessages, searchRequest, diagnose, favicon } from './websearch.js';
-import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, searchTool, EFFORT, effortOf, makeHint, WEB_TOOL, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
+import { search as searchWeb, diagnose, favicon } from './websearch.js';
+import { WebSession, webLines } from './web-tools.js';
+import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, EFFORT, effortOf, makeHint, COMPACT_SYSTEM, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
 import { AutoSummary, AUTO_BATCH, stripAuto, withAuto, autoHash } from './autosum.js';
 import { baseKey } from './bases.js';
 import { PROVIDERS } from './codeai.js';
+
+const NO_ANSWER = { fr: 'Je n\'ai pas réussi à conclure avec ces recherches. Repose ta question plus précisément, ou passe l\'effort sur « Poussé ».', en: 'I could not reach an answer with these searches. Ask a more precise question, or raise the effort.' };
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -314,82 +317,36 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
       send({ type: 'meta', sources: conv.sources, target: conv.target, folder: conv.folder, model: model || codeAI.status().chatModel || codeAI.status().model, effort });
       try {
-        // Outil « recherche web » : l'IA choisit ses mots-clés (un par sujet), l'appli cherche,
-        // et l'IA peut relancer elle-même une recherche pendant sa réponse (« @search … »).
-        let web = [];
-        const seenUrls = new Set();
+        // Outils web (chercher, ouvrir une page) : tout est dans web-tools.js
         const webOk = mode === 'notes' ? Boolean(codeAI.status().webReady) : codeWeb;
-        const lang = langOf(req);
-        const addToLastUser = (list, extra) => {
-          for (let i = list.length - 1; i > 0; i--) {
-            if (list[i].role !== 'user') continue;
-            list[i] = { ...list[i], content: list[i].content + extra };
-            return;
-          }
-        };
-        // nombre de recherches encore permises pour cette réponse (50 en « Poussé »)
-        let left = eff.maxQueries;
-        const asked = new Set(); // recherches déjà faites pour cette réponse
-        const runSearch = async (queries) => {
-          send({ type: 'web', query: queries.join(' · '), queries });
-          let found = [];
-          let failed = '';
-          try { found = await searchMany(codeAI.settings.webUrl, queries, { signal: ctrl.signal, lang, key: codeAI.settings.webKey || '', from: web.length + 1, seen: seenUrls, maxQueries: queries.length, max: Math.min(24, Math.max(8, queries.length * 3)) }); } catch (e) {
-            if (e.code === 'aborted') throw e;
-            failed = e.message; // la réponse continue sans le web
-          }
-          web = [...web, ...found];
-          send({ type: 'web', queries, results: web.map(({ title, url, snippet, n, q }) => ({ title, url, snippet, n, q })), found: found.length, error: failed || undefined });
-          return { found, failed };
-        };
-        if (webOk) {
-          // l'IA a un outil de recherche : on le lui dit dans le message système
-          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${searchTool(eff.lines, eff.maxQueries)}` };
+        const web = webOk ? new WebSession({ eff, settings: codeAI.settings, lang: langOf(req), signal: ctrl.signal, send, messages: b.messages }) : null;
+        if (web) {
+          conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${web.prompt({ date: mode === 'code' })}` };
+          // bouton Web ou effort « Poussé » : une première vague de recherches, ajoutée après la question
+          const found = b.web || eff.alwaysWeb ? await web.first((m, o) => codeAI.chat(m, { model, ...o })) : '';
+          const i = conv.messages.findLastIndex((m) => m.role === 'user');
+          if (found && i > 0) conv.messages[i] = { ...conv.messages[i], content: conv.messages[i].content + found };
         }
-        if ((b.web || eff.alwaysWeb) && webOk) {
-          const q = [...(Array.isArray(b.messages) ? b.messages : [])].reverse().find((m) => m?.role === 'user')?.content || '';
-          // 1) l'IA choisit quoi chercher (réponse courte, 15 s au plus) ; sinon on découpe la question
-          let queries = [];
-          const pc = new AbortController();
-          const stopPlan = () => pc.abort();
-          ctrl.signal.addEventListener('abort', stopPlan, { once: true });
-          const timer = setTimeout(stopPlan, 15000);
-          try { queries = parsePlan((await codeAI.chat(planMessages(webQuery(q), eff.planMax), { model, signal: pc.signal, maxTokens: 40 * eff.planMax + 60, think: false })).text, eff.planMax); } catch (e) {
-            if (ctrl.signal.aborted) throw e;
-          } finally { clearTimeout(timer); ctrl.signal.removeEventListener('abort', stopPlan); }
-          const split = planQueries(q);
-          // plusieurs noms propres (« Emmanuel Macron et Loïc Hervé ») : une recherche chacun, même si le modèle les a collés
-          const names = split.length > 1 && split.every((x) => /^[A-ZÀ-Ý0-9]/u.test(x));
-          if (!queries.length || (names && split.length > queries.length)) queries = split;
-          if (!queries.length) queries = [webQuery(q)];
-          // 2) une recherche par sujet, en même temps
-          queries = queries.slice(0, eff.planMax);
-          left -= queries.length;
-          for (const x of queries) asked.add(x.toLowerCase());
-          const { found, failed } = await runSearch(queries);
-          addToLastUser(conv.messages, webContext(found, queries.join(' · '), { failed }));
-        }
-        // L'IA peut demander à lire des fichiers (« @read chemin ») ou à chercher sur le web (« @search … »).
+        // L'IA peut demander à lire des fichiers (« @read chemin ») ; ses demandes web passent par web.
         const msgs = [...conv.messages];
         let out;
         let text = '';
         const readPaths = [];
-        let searches = 0;
-        let repeats = 0;
         let reads = 0;
+        let nudged = 0;
         const total = { out: 0, genMs: 0, ms: 0, estimated: false };
         // outils natifs (v0.17.5) : le modèle appelle web_search / read_file lui-même ; s'il ne sait
         // pas (le fournisseur refuse les outils), on garde les lignes « @search » / « @read »
         const toolsFor = () => {
           const list = [];
-          if (webOk && searches < eff.searches && left > 0) list.push(WEB_TOOL);
+          if (web) list.push(...web.tools());
           if (reads < eff.reads) list.push(READ_TOOL);
           if (mode === 'notes') list.push(ASK_TOOL, ARTIFACT_TOOL);
           return list.length ? list : null;
         };
         for (let round = 0; ; round++) {
           text = '';
-          const last = round >= eff.reads + eff.searches;
+          const last = round >= eff.reads + (web?.rounds || 0);
           out = await codeAI.chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onProgress: (p) => send({ type: 'prompt', ...p }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           // v0.17.6 : réponse coupée par la limite de tokens → on demande la suite (2 fois au plus),
@@ -413,18 +370,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             msgs.push(codeAI.toolTurn(text, calls));
             for (const call of calls) {
               let content = '';
-              if (call.name === 'web_search' && webOk) {
-                const want = [...new Set(toolList(call.args, 'queries', 'query', 'q'))].slice(0, Math.max(1, Math.min(eff.lines, left)));
-                const fresh = want.filter((q) => !asked.has(q.toLowerCase()));
-                if (searches >= eff.searches || left <= 0) content = 'Search limit reached for this answer: answer now with what you have.';
-                else if (!want.length) content = 'Give at least one query.';
-                else if (!fresh.length) { content = 'You already did this search: its results are above. Answer now, or search something else.'; if (++repeats >= 2) searches = eff.searches; } else {
-                  searches++; repeats = 0;
-                  for (const q of fresh) asked.add(q.toLowerCase());
-                  left -= fresh.length;
-                  const { found, failed } = await runSearch(fresh);
-                  content = `${webContext(found, fresh.join(' · '), { failed }).trim()}\n\n${left > 0 && searches < eff.searches ? `You may search again (${left} searches left) if facts are still missing; otherwise answer.` : 'No searches left: answer now.'}`;
-                }
+              if (web?.handles(call.name)) {
+                content = await web.call(call);
               } else if (call.name === 'read_file') {
                 const want = toolList(call.args, 'paths', 'path').slice(0, 6);
                 if (reads >= eff.reads || !want.length) content = want.length ? 'Read limit reached: answer now.' : 'Give at least one path.';
@@ -440,30 +387,21 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             }
             continue;
           }
-          if (last) break;
-          const ask = webOk && searches < eff.searches && left > 0 ? searchRequest(text, Math.min(eff.lines, left)) : null;
+          // modèle sans outils : lignes « @search … » et « @open … »
+          const ask = last ? null : web?.lines(text);
           if (ask) {
-            searches++;
-            send({ type: 'search', queries: ask });
-            // mode agentique : une recherche déjà faite n'est pas refaite ; un modèle qui tourne
-            // en rond (2 fois de suite la même chose) n'a plus droit à l'outil pour cette réponse
-            const fresh = ask.filter((q) => !asked.has(q.toLowerCase()));
-            if (!fresh.length) {
-              if (++repeats >= 2) searches = eff.searches;
-              msgs.push({ role: 'assistant', content: text }, { role: 'user', content: 'Tu as déjà fait cette recherche : ses résultats sont plus haut. Réponds maintenant à ma question précédente, sans @search.' });
-              continue;
-            }
-            repeats = 0;
-            for (const q of fresh) asked.add(q.toLowerCase());
-            left -= fresh.length;
-            const { found, failed } = await runSearch(fresh);
-            // mode agentique : tant qu'il reste des recherches, l'IA peut en relancer
-            const next = left > 0 && searches < eff.searches
-              ? `\nSi des faits manquent encore, tu peux relancer des recherches avec d'autres mots-clés (@search, ${left} au plus) ; sinon réponds maintenant à ma question précédente.`
-              : '\nRéponds maintenant à ma question précédente.';
-            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: `Résultats de ta recherche.${webContext(found, fresh.join(' · '), { failed })}${next}` });
+            send({ type: 'search', queries: ask.queries, said: ask.said || undefined });
+            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: await ask.reply() });
             continue;
           }
+          // plafond atteint et il redemande encore : ces lignes ne sont pas une réponse, on le lui dit une fois
+          if (web && webLines(text) && nudged < 2) {
+            send({ type: 'reset' });
+            if (nudged++) { text = NO_ANSWER[langOf(req)] || NO_ANSWER.en; send({ type: 'delta', text }); break; }
+            msgs.push({ role: 'assistant', content: text }, { role: 'user', content: 'Plus de recherche ni de page pour cette réponse. Réponds maintenant à ma question avec ce que tu as trouvé, sans ligne @search ni @open, et dis ce qui manque.' });
+            continue;
+          }
+          if (last) break;
           const want = reads < eff.reads ? readRequest(text) : null;
           if (!want) break;
           reads++;
@@ -475,7 +413,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
         // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
         const usage = { ...serverUsage(out.usage), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
-        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: usedWeb(text, web), think: out.thinkInfo });
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: web ? web.used(text) : [], think: out.thinkInfo });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }
@@ -531,7 +469,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       if (list.length < 2) throw badRequest('Pas assez de messages à résumer.', 'too_short');
       const convo = list.map((m) => `${m.role === 'user' ? 'USER' : 'ASSISTANT'}: ${m.content.slice(0, 8000)}`).join('\n\n').slice(-120000);
       const out = await codeAI.chat([
-        { role: 'system', content: 'You compress chat histories. Write a compact summary of the conversation below so it can continue later without the full text: the user\'s goals, facts and figures given, decisions, files or notes mentioned, preferences, and open questions. Use short Markdown bullet points, in the language of the conversation, 250 words at most. No preamble.' },
+        { role: 'system', content: COMPACT_SYSTEM },
         { role: 'user', content: convo },
       ], { think: false, maxTokens: 1200 });
       const summary = String(out.text || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();

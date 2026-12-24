@@ -14,6 +14,7 @@ import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
 import { streamChat, codeBlocks, lineDiff, diffView, applyLineEdits } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
+import { webLinks } from './ai-web.js';
 import { composerPanel } from './composer.js';
 
 let panel = null;
@@ -171,7 +172,7 @@ export function openAssistant(opts = {}) {
   function fill(body, m) {
     body.hidden = !m.content && m.done === false; // pendant la réflexion, seul le bloc « Réfléchit » se voit
     if (body.hidden) return body.replaceChildren();
-    const { fragment } = renderMarkdown(m.content || '…', { path: code.path, resolve: opts.resolve || (() => null) });
+    const { fragment } = renderMarkdown(webLinks(m.content || '…', m.web), { path: code.path, resolve: opts.resolve || (() => null) });
     body.replaceChildren(fragment);
     revealWords(body, m, m.done === false);
     const blocks = codeBlocks(m.content);
@@ -385,7 +386,10 @@ export function openAssistant(opts = {}) {
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { answer.content = ''; wrote = false; think.step(st.read(o)); answer.reads.push(...(o.read || [])); draw(); },
           search: () => { answer.content = ''; wrote = false; draw(); },
-          web: (o) => { const t = st.web(o); if (t) think.step(t); },
+          web: (o) => { const t = st.web(o); if (t) think.step(t); if (o.results?.length) answer.web = o.results.map(({ title, url, n }) => ({ title, url, n })); },
+          open: (o) => { const t = st.open(o); if (t) think.step(t); if (o.n && !answer.web?.some((w) => w.n === o.n)) answer.web = [...(answer.web || []), { title: o.title, url: o.url, n: o.n }]; },
+          reset: () => { answer.content = ''; wrote = false; draw(); },
+          done: (o) => { if (o.web?.length) answer.web = o.web; else delete answer.web; },
         },
       });
       answer.done = true;

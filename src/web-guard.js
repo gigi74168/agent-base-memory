@@ -1,0 +1,201 @@
+// Ouvrir une page web sans danger pour le réseau de la maison (v0.18.5).
+// Le serveur tourne chez l'utilisateur : une page demandée par l'IA ne doit jamais pouvoir atteindre la box,
+// le NAS, Home Assistant ou les métadonnées d'un hébergeur (SSRF). Les règles :
+//  - http et https seulement, ports 80 et 443, pas d'identifiants dans l'adresse ;
+//  - toutes les IP du nom sont vérifiées ; une seule IP privée ou réservée suffit à refuser ;
+//  - on se connecte aux IP vérifiées (pas de 2e résolution DNS : pas de « rebinding ») ;
+//  - chaque redirection repasse par les mêmes contrôles ;
+//  - taille (après décompression), durée, nombre de redirections et type de contenu bornés ;
+//  - rien sur l'utilisateur : pas de cookie, de clé, de référent ni de langue, un User-Agent générique.
+import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import os from 'node:os';
+import zlib from 'node:zlib';
+import { HttpError } from './errors.js';
+
+export const MAX_BYTES = 2 * 1024 * 1024;
+export const MAX_REDIRECTS = 5;
+export const PAGE_TIMEOUT_MS = 12_000;
+const MAX_URL = 2000;
+const UA = 'Mozilla/5.0 (compatible; web-reader/1.0)';
+const TYPES = /^(?:text\/(?:html|plain|markdown|x-markdown|xml)|application\/(?:xhtml\+xml|json|ld\+json|xml|rss\+xml|atom\+xml))$/;
+
+const err = (code, message) => new HttpError(502, code, message, { expose: true });
+const blocked = () => err('page_blocked', 'Adresse refusée : elle mène à un réseau privé ou réservé.');
+const aborted = () => Object.assign(new Error('aborted'), { code: 'aborted' });
+
+// ---------- adresses IP ----------
+const V4 = new net.BlockList();
+for (const [ip, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+  ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+  ['168.63.129.16', 32], // service interne d'Azure, sur une IP d'apparence publique
+]) V4.addSubnet(ip, bits, 'ipv4');
+// IPv6 : seules les adresses publiques (2000::/3) passent, moins les plages réservées et celles qui
+// cachent une IPv4 (6to4, Teredo). ::1, fc00::/7, fe80::/10, ff00::/8, ::ffff:a.b.c.d et 64:ff9b:: n'y sont pas.
+const V6_PUBLIC = new net.BlockList();
+V6_PUBLIC.addSubnet('2000::', 3, 'ipv6');
+const V6_RESERVED = new net.BlockList();
+for (const [ip, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]]) V6_RESERVED.addSubnet(ip, bits, 'ipv6');
+
+// Les réseaux où la machine est branchée. En IPv6, les appareils de la maison ont une adresse publique :
+// on refuse tout le bloc /56 de la connexion.
+let own = { at: 0, list: null };
+function ownNetworks() {
+  if (own.list && Date.now() - own.at < 60_000) return own.list;
+  const list = new net.BlockList();
+  for (const i of Object.values(os.networkInterfaces()).flat()) {
+    if (!i?.cidr) continue;
+    const bits = Number(i.cidr.split('/')[1]);
+    try {
+      if (i.family === 'IPv6') list.addSubnet(i.address, Math.min(bits, 56), 'ipv6');
+      else list.addSubnet(i.address, Math.max(bits, 8), 'ipv4');
+    } catch { /* interface illisible : les plages ci-dessus suffisent */ }
+  }
+  own = { at: Date.now(), list };
+  return list;
+}
+
+export function isBlockedIp(ip) {
+  const s = String(ip || '').replace(/^\[|\]$/g, '');
+  const v = net.isIP(s);
+  if (v === 4) return V4.check(s, 'ipv4') || ownNetworks().check(s, 'ipv4');
+  if (v !== 6 || s.includes('%')) return true;
+  return !V6_PUBLIC.check(s, 'ipv6') || V6_RESERVED.check(s, 'ipv6') || ownNetworks().check(s, 'ipv6');
+}
+
+// ---------- adresse de la page ----------
+// Renvoie un objet URL, ou lève une erreur. Les écritures détournées (http://2130706433, 0x7f.1…)
+// sont remises en forme par URL avant le contrôle.
+export function checkUrl(input) {
+  let u;
+  try { u = input instanceof URL ? input : new URL(String(input || '').trim()); } catch { throw err('page_bad_url', 'Adresse de page invalide.'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw err('page_bad_url', 'Seules les adresses http et https peuvent être ouvertes.');
+  if (u.username || u.password) throw err('page_bad_url', 'Adresse refusée : elle contient des identifiants.');
+  if (u.port && u.port !== '80' && u.port !== '443') throw err('page_blocked', 'Adresse refusée : port inhabituel.');
+  if (u.href.length > MAX_URL) throw err('page_bad_url', 'Adresse de page trop longue.');
+  const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (net.isIP(host)) { if (isBlockedIp(host)) throw blocked(); } else if (!host.includes('.') || /\.(?:localhost|local|localdomain|internal|intranet|lan|home|corp|arpa|test|invalid|onion)$/i.test(host)) throw blocked();
+  return u;
+}
+
+// Toutes les IP du nom, vérifiées. resolve : pour les tests.
+export async function resolveSafe(hostname, { resolve = (h) => dns.lookup(h, { all: true, verbatim: true }) } = {}) {
+  const host = hostname.replace(/^\[|\]$/g, '');
+  const kind = net.isIP(host);
+  let list;
+  if (kind) list = [{ address: host, family: kind }];
+  else { try { list = await resolve(host); } catch { throw err('page_unreachable', 'Site introuvable.'); } }
+  if (!list?.length) throw err('page_unreachable', 'Site introuvable.');
+  if (list.some((a) => isBlockedIp(a.address))) throw blocked();
+  return list.map((a) => ({ address: a.address, family: net.isIP(a.address) }));
+}
+
+// « lookup » donné à la connexion : il ne rend que les IP déjà vérifiées, sans refaire de DNS.
+export const pinnedLookup = (addrs) => (_host, opts, cb) => {
+  if (typeof opts === 'function') { cb = opts; opts = {}; }
+  if (opts?.all) return cb(null, addrs);
+  return cb(null, addrs[0].address, addrs[0].family);
+};
+
+// Tests seulement : les sites en « .example » (un domaine réservé, qui n'existe pas) sont servis par un
+// faux serveur local. Aucun autre nom n'est concerné.
+const fakeFor = (u) => (process.env.ABM_WEB_PAGE_FAKE && /\.example$/.test(u.hostname) ? new URL(process.env.ABM_WEB_PAGE_FAKE) : null);
+
+// ---------- lecture ----------
+function request(u, addrs, signal) {
+  const fake = fakeFor(u);
+  const mod = u.protocol === 'https:' && !fake ? https : http;
+  return new Promise((ok, ko) => {
+    const req = mod.request({
+      method: 'GET', agent: false, signal,
+      hostname: u.hostname.replace(/^\[|\]$/g, ''), port: fake ? fake.port : u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: `${u.pathname}${u.search}`, lookup: pinnedLookup(addrs), maxHeaderSize: 32 * 1024,
+      headers: { Host: u.host, 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.1', 'Accept-Encoding': 'gzip, deflate, br' },
+    }, ok);
+    req.on('error', ko);
+    req.end();
+  });
+}
+
+// Corps décompressé, coupé à max octets (une petite archive qui gonfle est arrêtée elle aussi).
+function readBody(res, max, signal) {
+  const enc = String(res.headers['content-encoding'] || '').trim().toLowerCase();
+  let src = res;
+  if (enc === 'gzip' || enc === 'x-gzip' || enc === 'deflate') src = res.pipe(zlib.createUnzip());
+  else if (enc === 'br') src = res.pipe(zlib.createBrotliDecompress());
+  else if (enc && enc !== 'identity') { res.destroy(); throw err('page_type', 'Page illisible : compression inconnue.'); }
+  return new Promise((ok, ko) => {
+    const parts = [];
+    let size = 0;
+    let ended = false;
+    const finish = (fn, v) => { if (ended) return; ended = true; signal.removeEventListener('abort', stop); fn(v); res.destroy(); if (src !== res) src.destroy(); };
+    const stop = () => finish(ko, aborted());
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) return stop();
+    src.on('data', (c) => {
+      if (ended) return;
+      parts.push(c.subarray(0, max - size));
+      size += c.length;
+      if (size >= max) finish(ok, { data: Buffer.concat(parts), cut: true });
+    });
+    src.on('end', () => finish(ok, { data: Buffer.concat(parts), cut: false }));
+    src.on('error', (e) => finish(ko, e));
+    res.on('error', (e) => finish(ko, e));
+    res.on('aborted', () => finish(ko, new Error('coupé')));
+  });
+}
+
+function decode(data, type) {
+  let cs = String(type).match(/charset=["']?([\w-]+)/i)?.[1];
+  if (!cs && /html|xml/i.test(type)) cs = data.subarray(0, 4096).toString('latin1').match(/<(?:meta|\?xml)[^>]{0,300}?(?:charset|encoding)\s*=\s*["']?\s*([\w-]+)/i)?.[1];
+  try { return new TextDecoder(cs || 'utf-8').decode(data); } catch { return new TextDecoder().decode(data); }
+}
+
+// Ouvre une page : { url (après redirections), type, text, cut }.
+export async function fetchPage(input, { signal, resolve, maxBytes = MAX_BYTES, timeout = PAGE_TIMEOUT_MS } = {}) {
+  if (signal?.aborted) throw aborted();
+  const ctrl = new AbortController();
+  const stop = () => ctrl.abort();
+  signal?.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(stop, timeout); // pour tout : DNS, redirections et lecture
+  // une attente (le DNS surtout) que l'arrêt interrompt
+  const race = (p) => new Promise((ok, ko) => {
+    const cut = () => ko(aborted());
+    if (ctrl.signal.aborted) cut();
+    ctrl.signal.addEventListener('abort', cut, { once: true });
+    p.then(ok, ko).finally(() => ctrl.signal.removeEventListener('abort', cut));
+  });
+  try {
+    let u = checkUrl(input);
+    for (let hop = 0; ; hop++) {
+      const fake = fakeFor(u);
+      const addrs = fake ? [{ address: fake.hostname, family: 4 }] : await race(resolveSafe(u.hostname, { resolve }));
+      const res = await request(u, addrs, ctrl.signal);
+      const loc = res.headers.location;
+      if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+        res.destroy();
+        if (hop >= MAX_REDIRECTS) throw err('page_redirects', 'Trop de redirections.');
+        let next;
+        try { next = new URL(loc, u); } catch { throw err('page_bad_url', 'Adresse de page invalide.'); }
+        u = checkUrl(next);
+        continue;
+      }
+      if (res.statusCode !== 200) { res.destroy(); throw err('page_status', `La page a répondu ${res.statusCode}.`); }
+      const type = String(res.headers['content-type'] || 'text/html').toLowerCase();
+      const mime = type.split(';')[0].trim();
+      if (!TYPES.test(mime)) { res.destroy(); throw err('page_type', mime === 'application/pdf' ? 'C\'est un PDF : je ne sais lire que les pages web.' : `Ce n'est pas une page de texte (${mime.slice(0, 60)}).`); }
+      const { data, cut } = await readBody(res, maxBytes, ctrl.signal);
+      u.hash = '';
+      return { url: u.href, type: mime, text: decode(data, type), cut };
+    }
+  } catch (e) {
+    if (signal?.aborted) throw aborted();
+    if (ctrl.signal.aborted) throw err('page_timeout', 'La page met trop de temps à répondre.');
+    if (e instanceof HttpError) throw e;
+    throw err('page_unreachable', 'La page ne répond pas.');
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
+}

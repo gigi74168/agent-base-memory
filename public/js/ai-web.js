@@ -1,9 +1,23 @@
 // Recherche web en direct dans le chat : une ligne par recherche (avec son nombre de résultats),
 // les petits logos des sites qui arrivent les uns après les autres, puis « 2 recherches faites »
 // et la liste des sources, qu'on déplie. Composant original, en arbre dans tous les thèmes.
+// v0.18.5 : les pages que l'IA a ouvertes et lues ont leur ligne, à leur place parmi les recherches.
 import { T, LOCALE } from './i18n.js';
 import { h, ico } from './ui.js';
 import { loader } from './ai-thinking.js';
+
+// Les résultats web sont cités [1], [2]… : on en fait des liens vers les pages. Comprend aussi [[1]],
+// [1, 2] et 【1】 ; un vrai lien [1](…) et le code (« a[1] ») restent tels quels.
+const CODE = /(^ {0,3}(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}(?:`{3,}|~{3,})[ \t]*$|$(?![\s\S]))|`[^`\n]+`)/m;
+export function webLinks(text, web) {
+  const byN = new Map((web || []).filter((w) => w.n).map((w) => [w.n, String(w.url).replace(/[()\s<>]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`)]));
+  if (!byN.size) return text;
+  const link = (all, list) => {
+    const ns = list.split(/[,;]/).map(Number);
+    return ns.some((n) => byN.has(n)) ? `[${ns.map((n) => (byN.has(n) ? `[${n}](${byN.get(n)})` : n)).join(', ')}]` : all;
+  };
+  return String(text).split(CODE).map((t, i) => (i % 2 ? t : t.replace(/\[\[(\d{1,3})\]\]|[[【](\d{1,3}(?:\s*[,;]\s*\d{1,3}){0,9})[\]】](?!\()/g, (all, a, b) => link(all, a || b)))).join('');
+}
 
 export const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u || ''); } };
 const okHost = (host) => /^[a-z0-9.-]{3,253}$/i.test(host) && host.includes('.');
@@ -36,6 +50,8 @@ function stack(results, max = 5) {
   }), hosts.length > max ? h('span', { class: 'fav more', text: `+${hosts.length - max}` }) : null);
 }
 const ranLabel = (n) => (n === 1 ? T('1 recherche faite') : T('{n} recherches faites', { n }));
+const readLabel = (n) => (n === 1 ? T('1 page lue') : T('{n} pages lues', { n }));
+const doneLabel = (q, p) => [q || !p ? ranLabel(q) : '', p ? readLabel(p) : ''].filter(Boolean).join(' · ');
 const countLabel = (n) => (n === 1 ? T('1 résultat') : T('{n} résultats', { n }));
 
 // La vue « arbre » (v0.17). Chaque recherche est une branche avec son ampoule, son
@@ -90,10 +106,20 @@ function treeNode(q, n, state, results = []) {
   return li;
 }
 
-// Vue en direct. run.start(requêtes) ; run.results({ queries, results, error }) ; run.done() → ce qu'on garde.
+// Une page ouverte par l'IA : son logo, son titre (un lien) et « lue », ou « illisible » avec la raison.
+function pageRow(x) {
+  const now = x.state === 'now';
+  return h('li', { class: `ai-web-page ai-web-node ${x.state}`, 'data-web-page': x.url }, h('div', { class: 'ai-web-row' }, favicon(x.url),
+    h('a', { class: `ai-web-q ai-web-page-link${now ? ' shimmer' : ''}`, href: x.url, target: '_blank', rel: 'noopener noreferrer', title: x.title || x.url, text: x.title || hostOf(x.url) }),
+    h('small', { class: 'ai-web-n', title: x.error ? T(x.error) : null, text: now ? '' : x.state === 'err' ? T('illisible') : T('lue') })));
+}
+
+// Vue en direct. run.start(requêtes) ; run.results({ queries, results, error }) ;
+// run.open({ url, title, state, error }) : une page s'ouvre, puis est lue ; run.done() → ce qu'on garde.
 export function webRun() {
   const f = frame({ live: true });
   const qs = []; // { q, n, state }
+  const pages = []; // { url, title, state, error, at } ; at : nombre de recherches faites avant
   let results = [];
   const rows = new Map();
   const of = (q) => results.filter((r) => r.q === q);
@@ -129,6 +155,19 @@ export function webRun() {
       }
       fillSources(f, results);
     },
+    // la même page relue plus loin (autre partie, autre passage) garde sa ligne
+    open(o) {
+      if (!/^https?:\/\//i.test(o?.url || '')) return;
+      let x = pages.find((y) => y.url === o.url);
+      if (!x) { x = { url: o.url, at: qs.length }; pages.push(x); }
+      if (!(o.state === 'err' && x.read)) { x.state = o.state; x.error = o.error || ''; }
+      if (o.state === 'ok') x.read = true;
+      if (o.title) x.title = o.title;
+      const li = pageRow(x);
+      const was = rows.get(x);
+      if (was) { li.style.animation = 'none'; was.replaceWith(li); } else f.queries.append(li);
+      rows.set(x, li);
+    },
     done({ stopped = false } = {}) {
       clearInterval(tick);
       f.work?.remove();
@@ -136,22 +175,30 @@ export function webRun() {
       f.el.classList.add('finished', 'collapsed');
       f.head.setAttribute('aria-expanded', 'false');
       f.label.classList.remove('shimmer');
-      f.label.textContent = ranLabel(qs.length);
+      for (const x of pages.filter((y) => y.state === 'now')) { x.state = 'err'; const li = pageRow(x); rows.get(x).replaceWith(li); rows.set(x, li); }
+      f.label.textContent = doneLabel(qs.length, pages.filter((x) => x.state === 'ok').length);
       for (const x of qs.filter((y) => y.state === 'now')) { x.state = stopped ? 'err' : 'ok'; draw(x); }
-      return { queries: qs.map(({ q, n }) => ({ q, n })), sources: results.slice(0, 120).map(({ title, url, q }) => ({ title, url, q })) };
+      return { queries: qs.map(({ q, n }) => ({ q, n })), sources: results.slice(0, 120).map(({ title, url, q }) => ({ title, url, q })),
+        ...(pages.length ? { pages: pages.map(({ url, title, state, error, at }) => ({ url, title, at, ...(state === 'err' ? { error: error || '-' } : {}) })) } : {}) };
     },
   };
 }
 
 // Vue repliée gardée dans la discussion.
 export function webView(saved) {
-  if (!saved?.queries?.length) return '';
+  const pages = saved?.pages || [];
+  if (!saved?.queries?.length && !pages.length) return '';
   const f = frame({ live: false });
-  f.label.textContent = ranLabel(saved.queries.length);
+  f.label.textContent = doneLabel(saved.queries.length, pages.filter((p) => !p.error).length);
   // discussions d'avant la v0.17 : sources sans leur recherche, rangées sous la dernière
-  const last = saved.queries[saved.queries.length - 1].q;
+  const last = saved.queries.at(-1)?.q;
   const src = (saved.sources || []).map((r) => (r.q ? r : { ...r, q: last }));
-  for (const x of saved.queries) f.queries.append(treeNode(x.q, x.n, 'ok', src.filter((r) => r.q === x.q)));
+  const addPages = (test) => f.queries.append(...pages.filter(test).map((p) => pageRow({ ...p, state: p.error ? 'err' : 'ok', error: p.error === '-' ? '' : p.error })));
+  addPages((p) => !p.at);
+  saved.queries.forEach((x, i) => {
+    f.queries.append(treeNode(x.q, x.n, 'ok', src.filter((r) => r.q === x.q)));
+    addPages((p) => p.at === i + 1);
+  });
   fillSources(f, saved.sources || []);
   return f.el;
 }
