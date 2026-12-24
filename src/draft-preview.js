@@ -52,8 +52,34 @@ export function siblingPath(from, ref, root = '') {
   return n.startsWith('..') || n.startsWith('/') ? null : n;
 }
 
+// Essais demandés par l'IA (« click Ajouter », « type #nom = Ana », « press Enter ») → { steps } ou { error }.
+// Ils sont faits par la sonde, dans le cadre isolé de la page : rien d'autre n'est touché.
+export function parseActions(list) {
+  const items = (Array.isArray(list) ? list : typeof list === 'string' && list.trim() ? list.split(/\n|;(?= *(?:click|type|select|press)\b)/i) : []).slice(0, 8);
+  const steps = [];
+  for (const it of items) {
+    const o = it && typeof it === 'object' ? it : null;
+    const s = o ? `${o.action ?? o.type ?? o.do ?? ''} ${o.target ?? o.selector ?? o.element ?? o.key ?? ''}${o.text ?? o.value ?? null ? ` = ${o.text ?? o.value}` : ''}` : String(it ?? '');
+    const m = /^\s*(click|tap|check|type|fill|select|press)(?:\s+on)?\s*:?\s+([\s\S]+?)\s*$/i.exec(s);
+    const bad = { error: `Action not understood: "${s.slice(0, 80)}". Use "click <button text or CSS selector>", "type <label or CSS selector> = <text>", "select <label or CSS selector> = <option>" or "press <key>". The page was not opened.` };
+    if (!m) return bad;
+    const word = m[1].toLowerCase();
+    const act = { tap: 'click', check: 'click', fill: 'type' }[word] || word;
+    let target = m[2]; let text = '';
+    if (act === 'type' || act === 'select') {
+      // le « = » d'un sélecteur ([name=x]) n'a pas d'espace autour
+      const q = /^(.+?)\s+=\s*([\s\S]*)$/.exec(target) || /^([^[\]]+?|.*\])=([\s\S]*)$/.exec(target);
+      if (!q) return bad;
+      target = q[1]; text = q[2].replace(/^(["'])([\s\S]*)\1$/, '$2');
+    }
+    target = target.trim().replace(/^(["'])([\s\S]*)\1$/, '$2').slice(0, 200);
+    steps.push({ act, target, text: text.slice(0, 500), said: `${act} ${target}${act === 'type' || act === 'select' ? ` = ${text}` : ''}`.slice(0, 120) });
+  }
+  return { steps };
+}
+
 // ws : { folder, text(path) → texte de la copie de travail ou null, bytes(path) → Buffer ou null }
-export async function bundlePage(ws, page) {
+export async function bundlePage(ws, page, { steps = [] } = {}) {
   const used = []; const missing = [];
   let total = 0;
   const lose = (ref, why = 'not found') => { if (missing.length < 20 && !missing.some((m) => m.ref === ref)) missing.push({ ref: String(ref).slice(0, 160), why }); return null; };
@@ -169,7 +195,7 @@ export async function bundlePage(ws, page) {
   // la sonde passe avant tout le reste, sur la première ligne : les numéros de ligne restent ceux du fichier
   const map = Object.keys(imports).length || ownMap ? `<script type="importmap">${JSON.stringify({ ...(ownMap || {}), imports: { ...(ownMap?.imports || {}), ...imports } }).replace(/</g, '\\u003c')}</script>` : '';
   const doctype = /^\uFEFF?\s*(?:<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i.exec(out)?.[0] || '';
-  const start = `<script>new Function(decodeURIComponent("${encodeURIComponent(`(${probe})()`)}"))();document.currentScript.remove()</script>`;
+  const start = `<script>new Function(decodeURIComponent("${encodeURIComponent(`(${probe})(${JSON.stringify(steps)})`)}"))();document.currentScript.remove()</script>`;
   return { html: `${doctype}${start}${map}${out.slice(doctype.length)}`, used: used.slice(0, 40), missing, page };
 }
 
@@ -190,6 +216,8 @@ export function cleanReport(r) {
     logs: arr(r.logs, 10).map((e) => ({ kind: one(e.kind, 8), text: one(e.text, 200) })),
     wide: arr(r.wide, 6).map(box), contrast: arr(r.contrast, 6).map((e) => ({ el: one(e.el, 80), text: one(e.text, 60), ratio: Math.round((Number(e.ratio) || 0) * 10) / 10, fg: one(e.fg, 30), bg: one(e.bg, 30) })),
     empty: arr(r.empty, 5).map(box), clipped: arr(r.clipped, 5).map((e) => ({ ...box(e), text: one(e.text, 60) })), covered: arr(r.covered, 5).map((e) => ({ ...box(e), by: one(e.by, 80) })),
+    controls: arr(r.controls, 25).map((e) => ({ ...box(e), role: one(e.role, 20), name: one(e.name, 60), state: one(e.state, 80) })),
+    steps: arr(r.steps, 8).map((e) => ({ said: one(e.said, 120), el: one(e.el, 80), fail: one(e.fail, 200), value: one(e.value, 80), link: one(e.link, 120), added: (Array.isArray(e.added) ? e.added : []).slice(0, 6).map((x) => one(x, 120)), removed: (Array.isArray(e.removed) ? e.removed : []).slice(0, 6).map((x) => one(x, 120)), changes: num(e.changes), errors: num(e.errors) })),
     main: arr(r.main, 30).map((e) => ({ ...box(e), text: one(e.text, 60) })), text: str(r.text, 1800).trim(),
   };
 }
@@ -225,8 +253,13 @@ function deviceText(k, r, page) {
   list('Empty areas', r.empty.map((e) => `${e.el} at ${pos(e)}`));
   list('Text cut off', r.clipped.map((e) => `${e.el} "${e.text}" at ${pos(e)}`));
   list('Buttons or links covered by something else', r.covered.map((e) => `${e.el} at ${pos(e)} covered by ${e.by}`));
+  if (r.steps.length) {
+    const tell = r.steps.map((s, i) => `${i + 1}. ${s.said}: ${s.fail ? `NOT DONE, ${s.fail}` : `done on ${s.el}. ${s.added.length || s.removed.length ? [s.added.length ? `Now shows: ${s.added.map((x) => `"${x}"`).join(', ')}` : '', s.removed.length ? `No longer shows: ${s.removed.map((x) => `"${x}"`).join(', ')}` : ''].filter(Boolean).join('. ') : s.changes ? 'The text is the same, but the page changed (style or attributes)' : s.link ? `The link would open ${s.link} (links are not followed in this preview)` : s.value ? `The field now contains "${s.value}"` : 'NOTHING changed on the page'}${s.errors ? `. ${s.errors} new JavaScript error(s), see above` : ''}`}`);
+    L.push('What happened when the page was tried (the rest of this report describes it AFTER these actions):', ...tell);
+  }
   if (k === 'phone' && !r.viewport) L.push('No <meta name="viewport">: on a real phone the page would be shown tiny.');
   if (k === 'desktop') {
+    list('Buttons, links and fields (role "name")', r.controls.map((e) => `${e.role} ${e.name ? `"${e.name}"` : '(NO NAME: add a text or an aria-label)'} ${e.el} ${pos(e)}${e.state ? ` [${e.state}]` : ''}`));
     list('Main elements (x,y width x height)', r.main.map((e) => `${e.el} ${pos(e)}${e.text ? ` "${e.text}"` : ''}`));
     if (r.text) L.push('Visible text:', r.text);
   } else list('Main elements (x,y width x height)', r.main.slice(0, 12).map((e) => `${e.el} ${pos(e)}`));

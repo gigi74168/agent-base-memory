@@ -1,129 +1,19 @@
 // Assistant de code : fonctions sur le texte, sans état ni disque.
-// - replaceText : remplace un passage exact (avec un peu de tolérance sur les espaces), ou explique
-//   clairement pourquoi c'est impossible, pour que même un petit modèle sache se corriger ;
+// - replaceText (code-match.js) : remplace un passage, ou explique clairement pourquoi c'est impossible ;
 // - proposalBlocks : la différence entre l'original et la copie de travail, en blocs « file= lines= »
 //   que l'interface sait déjà afficher et appliquer ;
 // - checkText : vérifie la syntaxe (JSON, JS, HTML, CSS, YAML, SVG/XML) sans exécuter le code.
 import { spawn } from 'node:child_process';
 import YAML from 'yaml';
-import { lineSum, stripNumbers } from '../public/js/line-edits.js';
+import { lineSum } from '../public/js/line-edits.js';
+import { splitLines, lineAt, hunksOf } from './code-match.js';
 
-export const splitLines = (t) => { const l = String(t ?? '').split('\n'); if (l.length > 1 && l[l.length - 1] === '') l.pop(); return l; };
-const lineAt = (text, pos) => { let n = 1; for (let i = text.indexOf('\n'); i !== -1 && i < pos; i = text.indexOf('\n', i + 1)) n++; return n; };
-const numberedFrom = (lines, start) => lines.map((l, i) => `${String(start + i).padStart(3)} | ${l}`).join('\n');
+export { splitLines, hunksOf };
+export { replaceText, leftOut } from './code-match.js';
+
 export const extOf = (p) => (/\.([a-z0-9]+)$/i.exec(p)?.[1] || '').toLowerCase();
 
-// ---------- remplacer un passage ----------
-// → { text, from, to, count, how } ou { error }. from/to : lignes du passage dans le nouveau texte.
-export function replaceText(text, oldText, newText, { all = false } = {}) {
-  let old = String(oldText ?? '').replace(/\r\n/g, '\n');
-  let neu = String(newText ?? '').replace(/\r\n/g, '\n');
-  if (!old.trim()) return { error: 'old_text is empty. Copy the exact lines to replace into old_text (or use write_file for a new file).' };
-  if (old === neu) return { error: 'old_text and new_text are identical: nothing to change.' };
-  let hits = occurrences(text, old);
-  // l'IA a recopié les numéros de ligne qu'on lui montre
-  if (!hits.length) {
-    const o = stripNumbers(old);
-    if (o !== old) { old = o; neu = stripNumbers(neu); hits = occurrences(text, old); }
-  }
-  if (hits.length > 1 && !all) {
-    return { error: `old_text appears ${hits.length} times (lines ${hits.slice(0, 8).map((p) => lineAt(text, p)).join(', ')}${hits.length > 8 ? '…' : ''}). Add a few lines before or after it so that it matches only one place, or set replace_all to true.` };
-  }
-  if (hits.length) {
-    let out = '';
-    let last = 0;
-    for (const p of hits) { out += text.slice(last, p) + neu; last = p + old.length; }
-    out += text.slice(last);
-    const from = lineAt(text, hits[0]);
-    return { text: out, from, to: from + neu.replace(/\n$/, '').split('\n').length - 1, count: hits.length, how: 'exact' };
-  }
-  // même suite de lignes, à l'indentation ou aux espaces près
-  const lines = text.split('\n');
-  const want = old.replace(/^\n+|\s+$/g, '').split('\n');
-  const squash = (l) => l.trim().replace(/\s+/g, ' ');
-  const key = want.map(squash);
-  const found = [];
-  if (key.some(Boolean)) {
-    const all2 = lines.map(squash);
-    for (let i = 0; i + key.length <= all2.length; i++) {
-      let k = 0;
-      while (k < key.length && all2[i + k] === key[k]) k++;
-      if (k === key.length) found.push(i);
-    }
-  }
-  if (found.length > 1) return { error: `old_text matches ${found.length} places (lines ${found.slice(0, 8).map((i) => i + 1).join(', ')}). Add a few lines before or after it so that it matches only one place.` };
-  if (found.length === 1) {
-    const at = found[0];
-    const add = neu.replace(/^\n+(?=[^\n])|\n+$/g, '').split('\n');
-    const lead = (l) => /^[ \t]*/.exec(l)[0];
-    const k = want.findIndex((l) => l.trim());
-    const have = lead(lines[at + k]);
-    const gave = lead(want[k]);
-    // l'indentation du fichier gagne : on décale les nouvelles lignes d'autant
-    const fixed = have === gave ? add : add.map((l) => (!l.trim() ? '' : l.startsWith(gave) ? have + l.slice(gave.length) : have + l.trimStart()));
-    const put = neu.trim() ? fixed : [];
-    lines.splice(at, want.length, ...put);
-    return { text: lines.join('\n'), from: at + 1, to: at + Math.max(1, put.length), count: 1, how: 'spaces' };
-  }
-  return { error: `old_text was not found in the file. ${nearest(text, old)}` };
-}
-function occurrences(text, old) {
-  const out = [];
-  for (let i = text.indexOf(old); i !== -1 && out.length < 2000; i = text.indexOf(old, i + old.length)) out.push(i);
-  return out;
-}
-// Le passage du fichier qui ressemble le plus à ce que l'IA cherchait, avec ses numéros de ligne.
-function nearest(text, old) {
-  const words = (l) => new Set(l.toLowerCase().split(/[^\p{L}\p{N}_$]+/u).filter((w) => w.length > 1));
-  const want = old.split('\n').filter((l) => l.trim()).slice(0, 30).map((l) => ({ t: l.trim(), w: words(l) }));
-  const lines = splitLines(text);
-  let best = { score: 0, at: 0 };
-  const bags = lines.map(words);
-  const close = (a, i) => {
-    if (lines[i].trim() === a.t) return 1;
-    if (!a.w.size || !bags[i].size) return 0;
-    let n = 0;
-    for (const w of a.w) if (bags[i].has(w)) n++;
-    return (2 * n) / (a.w.size + bags[i].size) * 0.9;
-  };
-  for (let i = 0; i < lines.length && i < 6000; i++) {
-    let s = 0;
-    for (let k = 0; k < want.length && i + k < lines.length; k++) s += close(want[k], i + k);
-    if (s > best.score) best = { score: s, at: i };
-  }
-  if (best.score < Math.max(0.4, want.length * 0.25)) return 'No similar passage exists: read the file again with read_file, then copy the lines exactly.';
-  const a = Math.max(0, best.at - 1);
-  return `The closest passage is around line ${best.at + 1}:\n${numberedFrom(lines.slice(a, Math.min(lines.length, a + Math.min(want.length + 2, 16))), a + 1)}\nCopy the lines exactly (without the line numbers) and try again.`;
-}
-
 // ---------- différence → propositions ----------
-// Morceaux qui changent, en indices de lignes [a0, a1[ → [b0, b1[ (les morceaux très proches sont réunis).
-export function hunksOf(a, b) {
-  let s = 0;
-  while (s < a.length && s < b.length && a[s] === b[s]) s++;
-  let ea = a.length; let eb = b.length;
-  while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
-  if (ea === s && eb === s) return [];
-  const n = ea - s; const m = eb - s;
-  if (n * m > 4_000_000) return [{ a0: s, a1: ea, b0: s, b1: eb }];
-  const w = m + 1;
-  const L = new Uint32Array((n + 1) * w);
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i * w + j] = a[s + i] === b[s + j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
-  const out = [];
-  let i = 0; let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && a[s + i] === b[s + j]) { i++; j++; continue; }
-    const h = { a0: s + i, b0: s + j };
-    while ((i < n || j < m) && !(i < n && j < m && a[s + i] === b[s + j])) {
-      if (j >= m || (i < n && L[(i + 1) * w + j] >= L[i * w + j + 1])) i++; else j++;
-    }
-    h.a1 = s + i; h.b1 = s + j;
-    const prev = out[out.length - 1];
-    if (prev && h.a0 - prev.a1 <= 2) { prev.a1 = h.a1; prev.b1 = h.b1; } else out.push(h);
-  }
-  return out;
-}
-
 const LANG = { js: 'js', mjs: 'js', cjs: 'js', htm: 'html', md: 'markdown', py: 'python', yml: 'yaml' };
 const fenceFor = (body) => '`'.repeat(Math.max(3, ...[...String(body).matchAll(/`{3,}/g)].map((m) => m[0].length + 1)));
 const block = (path, attrs, body) => {

@@ -2052,4 +2052,8 @@ export default {
   "Le serveur n'a pas chargé ce modèle.": "Il server non ha caricato questo modello.",
   "Le serveur n'a pas déchargé ce modèle.": "Il server non ha scaricato questo modello.",
   "Ce modèle n'est pas sur le serveur.": "Questo modello non è sul server.",
+  "Pas appliqué : le code est incomplet.": "Non applicato: il codice è incompleto.",
+  "Pas appliqué : passage introuvable dans le fichier.": "Non applicato: passaggio non trovato nel file.",
+  "Code incomplet dans {name}, il recommence": "Codice incompleto in {name}, riprova",
+  "Essaie {name} : {steps}": "Prova {name}: {steps}",
 };

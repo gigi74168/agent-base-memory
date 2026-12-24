@@ -97,14 +97,14 @@ export function toolStep(o, { fixing = false } = {}) {
   const name = nameOf(o.path);
   switch (o.name) {
     case 'edit_file': return o.ok === false ? T('Passage introuvable dans {name}, il réessaie', { name }) : fixing ? T('Corrige {name}', { name }) : T('Modifie {name}', { name });
-    case 'write_file': return fixing ? T('Corrige {name}', { name }) : o.created ? T('Crée {name}', { name }) : T('Réécrit {name}', { name });
+    case 'write_file': return o.ok === false ? T('Code incomplet dans {name}, il recommence', { name }) : fixing ? T('Corrige {name}', { name }) : o.created ? T('Crée {name}', { name }) : T('Réécrit {name}', { name });
     case 'check_file': return o.problems === 1 ? T('Vérifie {name} : 1 problème', { name }) : o.problems ? T('Vérifie {name} : {n} problèmes', { name, n: o.problems }) : T('Vérifie {name}', { name });
     case 'search_files': return T('Cherche « {q} » dans le dossier', { q: o.query || '' });
     case 'list_files': return T('Regarde les fichiers du dossier');
     default: return '';
   }
 }
-export const lookStep = (o) => T('Regarde l\'aperçu de {name}', { name: nameOf(o.path) });
+export const lookStep = (o) => (o.steps?.length ? T('Essaie {name} : {steps}', { name: nameOf(o.path), steps: o.steps.join(', ').slice(0, 160) }) : T('Regarde l\'aperçu de {name}', { name: nameOf(o.path) }));
 export function lookResult(o) {
   if (o.refused) return T('Images refusées : rapport écrit seulement');
   if (o.failed) return T('Pas de réponse de l\'aperçu');

@@ -293,6 +293,7 @@ for (const kind of ['outils', 'lignes']) {
       const u = new URL(req.url, 'http://x');
       if (/^\/api\/(?:ps|show)$/.test(u.pathname)) { res.writeHead(404); return res.end('{}'); } // contexte du modèle (v0.18.5)
       if (u.pathname === '/search') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ results: [{ title: 'Livret A', url: 'https://site.example/livret', content: 'Extrait.' }] })); }
+      if (u.pathname.startsWith('/api/') && u.pathname !== '/api/chat') { res.writeHead(404); return res.end(); } // l'app demande la taille du contexte
       const chat = JSON.parse(body);
       chats.push(chat);
       if (kind === 'lignes' && chat.tools) { res.writeHead(400); return res.end('{"error":"does not support tools"}'); }

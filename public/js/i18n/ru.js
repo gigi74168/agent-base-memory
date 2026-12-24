@@ -2052,4 +2052,8 @@ export default {
   "Le serveur n'a pas chargé ce modèle.": "Сервер не загрузил эту модель.",
   "Le serveur n'a pas déchargé ce modèle.": "Сервер не выгрузил эту модель.",
   "Ce modèle n'est pas sur le serveur.": "Этой модели нет на сервере.",
+  "Pas appliqué : le code est incomplet.": "Не применено: код неполный.",
+  "Pas appliqué : passage introuvable dans le fichier.": "Не применено: фрагмент не найден в файле.",
+  "Code incomplet dans {name}, il recommence": "Неполный код в {name}, пробует снова",
+  "Essaie {name} : {steps}": "Проверяет {name}: {steps}",
 };

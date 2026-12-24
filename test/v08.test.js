@@ -100,8 +100,8 @@ test('assistant de code : le fichier (ou la sélection) part avec la demande, r�
     sent = ai.calls.at(-1).body;
     assert.match(sent.messages[0].content, /selected part of the open file/);
 
-    // fichier trop long sans sélection
-    r = await s.req('POST', '/api/v1/ai/chat', { body: { mode: 'code', context: { path: 'a.js', content: 'x'.repeat(70000) }, messages: [{ role: 'user', content: 'x' }] } });
+    // fichier trop long (v0.18.5 : la limite passe de 60 000 à 400 000 caractères, montré en partie avant ça)
+    r = await s.req('POST', '/api/v1/ai/chat', { body: { mode: 'code', context: { path: 'a.js', content: 'x'.repeat(400_001) }, messages: [{ role: 'user', content: 'x' }] } });
     assert.equal(r.status, 400);
   } finally { await ai.close(); await s.close(); }
 });

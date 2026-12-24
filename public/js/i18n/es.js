@@ -2052,4 +2052,8 @@ export default {
   "Le serveur n'a pas chargé ce modèle.": "El servidor no cargó este modelo.",
   "Le serveur n'a pas déchargé ce modèle.": "El servidor no descargó este modelo de la memoria.",
   "Ce modèle n'est pas sur le serveur.": "Este modelo no está en el servidor.",
+  "Pas appliqué : le code est incomplet.": "No aplicado: el código está incompleto.",
+  "Pas appliqué : passage introuvable dans le fichier.": "No aplicado: fragmento no encontrado en el archivo.",
+  "Code incomplet dans {name}, il recommence": "Código incompleto en {name}, vuelve a empezar",
+  "Essaie {name} : {steps}": "Prueba {name}: {steps}",
 };

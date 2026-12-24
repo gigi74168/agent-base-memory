@@ -960,6 +960,7 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent-in
 /* libellé qui brille */
 .ai-think-label.shimmer, .ai-ed-status.shimmer { background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 35%, var(--text) 50%, var(--text-2) 65%, var(--text-2) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: aiShimmer 1.8s linear infinite; font-weight: 560; }
 @keyframes aiShimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.ai-refused { align-self: center; }
 .ai-think-steps { list-style: none; margin: 8px 0 2px 14px; padding: 0 0 0 14px; border-left: 1px dashed var(--border); display: grid; gap: 6px; }
 .ai-think.collapsed .ai-think-steps { display: none; }
 .ai-think-steps > li { display: flex; align-items: center; gap: 8px; animation: aiStepIn .3s var(--ease) both; }

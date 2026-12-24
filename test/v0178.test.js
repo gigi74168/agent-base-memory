@@ -94,7 +94,7 @@ test('assistant de code : numéros de ligne, modes, fichiers ajoutés, web propo
     let r = await s.req('POST', '/api/v1/ai/chat', { body: { mode: 'code', context: { path: 'proj/main.js', language: 'js', content, folder: 'proj', files: ['proj/gros.js'], mode: 'plan', selection: 'const b = 2;', selFrom: 2, selTo: 2 }, messages: [{ role: 'user', content: 'change b' }] } });
     assert.equal(r.status, 200, r.text);
     const sys = seen.at(-1).messages[0].content;
-    assert.match(sys, /lines=<first>-<last>/);
+    assert.match(sys, /<<<<<<< SEARCH/); // v0.18.5 : recherche / remplace au lieu des numéros de ligne
     assert.match(sys, /  2 \| const b = 2;/);
     assert.match(sys, /\(lines 2-2\)/);
     assert.match(sys, /Mode PLAN/);

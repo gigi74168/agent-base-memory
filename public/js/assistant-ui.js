@@ -136,7 +136,9 @@ export function openAssistant(opts = {}) {
     return text;
   }
   // blocs qui s'appliquent : un fichier entier (file=) ou quelques lignes (lines= / after=)
-  const fileBlocks = (m) => codeBlocks(m.content).map((b, k) => ({ ...b, k })).filter((b) => b.path || b.range);
+  // (un bloc « SEARCH/REPLACE » brut ou écarté par le serveur ne s'applique pas : il écrirait ses repères dans le fichier)
+  const fits = (b) => (b.path || b.range) && !b.edits && !b.refused;
+  const fileBlocks = (m) => codeBlocks(m.content).map((b, k) => ({ ...b, k })).filter(fits);
   const targetOf = (b) => (b.path ? fullPath(b.path) : code.path);
   const rangeLabel = (r) => (r.after != null ? T('après la ligne {n}', { n: r.after }) : r.from === r.to ? T('ligne {n}', { n: r.from }) : T('lignes {from}–{to}', { from: r.from, to: r.to }));
   // le fichier ouvert : on ne remplace que la partie qui change (Ctrl+Z annule, l'éditeur va aux lignes)
@@ -187,7 +189,9 @@ export function openAssistant(opts = {}) {
       const tools = h('div', { class: 'ai-code-tools' },
         h('button', { class: 'btn ghost small', type: 'button', onclick: () => { navigator.clipboard?.writeText(text); toast(T('Copié')); } }, ico('copy', 'ic-s'), T('Copier')));
       const applied = (m.applied || []).includes(k);
-      if (m.done && (blk.path || blk.range || m.target)) {
+      if (m.done && (blk.refused || blk.edits)) {
+        tools.append(h('span', { class: 'muted ai-refused', 'data-ai-refused': '', text: blk.refused === 'partial' ? T('Pas appliqué : le code est incomplet.') : T('Pas appliqué : passage introuvable dans le fichier.') }));
+      } else if (m.done && (blk.path || blk.range || m.target)) {
         const target = blk.path || blk.range ? targetOf(blk) : code.path;
         const sel = !blk.path && !blk.range && m.target === 'selection';
         const label = applied ? T('Appliqué') : sel ? T('Remplacer la sélection') : blk.range ? T('Appliquer ({where})', { where: rangeLabel(blk.range) }) : blk.path ? T('Appliquer') : T('Appliquer au fichier');
@@ -227,6 +231,7 @@ export function openAssistant(opts = {}) {
       return { ...lineDiff(before, next), created: false };
     }
     const before = await current(target);
+    if (/\r\n/.test(before || '') && !/\r\n/.test(text)) text = text.replace(/\n/g, '\r\n'); // fins de ligne Windows gardées
     if (/\.md$/i.test(target)) await notesApi.put(target, text);
     else await filesApi.put(target, text.endsWith('\n') ? text : `${text}\n`);
     base.set(target, text);
@@ -386,7 +391,7 @@ export function openAssistant(opts = {}) {
     try {
       await streamChat({
         mode: 'code', context: ctx, signal: ctrl.signal, model: cpanel.model || undefined,
-        messages: msgs.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content })),
+        messages: msgs.filter((m) => !m.error && m !== answer).map((m) => ({ role: m.role, content: m.content, ...(m.role === 'assistant' ? { applied: m.applied || [] } : {}) })), // l'IA sait ainsi ce que tu as appliqué
         on: {
           meta: (o) => { answer.target = o.target || null; think.step(st.meta(o)); },
           delta: (t) => { if (!wrote) { wrote = true; think.step(st.write()); } answer.content += t; if (!raf) raf = requestAnimationFrame(paint); },
