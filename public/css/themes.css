@@ -23,12 +23,6 @@
 
 /* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
    web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
-/* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
-   web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
-/* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
-   web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
-/* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
-   web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
 :root {
   --ease: cubic-bezier(.2, .8, .2, 1);
   --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
@@ -63,7 +57,7 @@
   --surface: #ffffff;
   --hover: rgba(24, 24, 27, .05);
   --border: #e0e0e4;
-  --border-strong: #a1a1aa;
+  --border-strong: #868690;
   --ambient: none;
   /* textes */
   --text: #18181b;
@@ -75,6 +69,7 @@
   --accent: #18181b;
   --accent-2: #3f3f46;
   --accent-text: #ffffff;
+  --accent-ink: var(--accent);
   --accent-soft: rgba(24, 24, 27, .07);
   --ring: rgba(37, 99, 235, .28);
   --focus: #1d55d0;
@@ -112,9 +107,10 @@
   /* bulle de chat, interrupteurs, voile, défilement */
   --bubble-bg: var(--accent);
   --bubble-text: var(--accent-text);
-  --switch-on: var(--accent);
-  --switch-off: #c4c4cc;
+  --switch-on: var(--accent-ink);
+  --switch-off: #868690;
   --knob: #ffffff;
+  --knob-on: var(--surface);
   --overlay: rgba(24, 24, 27, .38);
   --scroll-thumb: rgba(24, 24, 27, .26);
   /* profondeur */
@@ -172,7 +168,7 @@
   --surface: #1d1d1d;
   --hover: rgba(255, 255, 255, .06);
   --border: #2f2f2f;
-  --border-strong: #5c5c5c;
+  --border-strong: #707070;
   --ambient: none;
   /* textes */
   --text: #fafafa;
@@ -184,6 +180,7 @@
   --accent: #fafafa;
   --accent-2: #d4d4d4;
   --accent-text: #121212;
+  --accent-ink: var(--accent);
   --accent-soft: rgba(255, 255, 255, .09);
   --ring: rgba(96, 165, 250, .34);
   --focus: #7cb3fb;
@@ -224,6 +221,7 @@
   --switch-on: #4ade80;
   --switch-off: #4a4a4a;
   --knob: #ffffff;
+  --knob-on: var(--surface);
   --overlay: rgba(0, 0, 0, .58);
   --scroll-thumb: rgba(255, 255, 255, .24);
   /* profondeur */
@@ -281,7 +279,7 @@
   --surface: #1a1426;
   --hover: rgba(167, 139, 250, .11);
   --border: #30273f;
-  --border-strong: #665690;
+  --border-strong: #7a68a8;
   --ambient: radial-gradient(90% 420px at 50% -120px, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%);
   /* textes */
   --text: #eee9f8;
@@ -293,6 +291,7 @@
   --accent: #a78bfa;
   --accent-2: #bda7ff;
   --accent-text: #150d26;
+  --accent-ink: var(--accent);
   --accent-soft: rgba(167, 139, 250, .17);
   --ring: rgba(167, 139, 250, .36);
   --focus: #a78bfa;
@@ -330,9 +329,10 @@
   /* bulle de chat, interrupteurs, voile, défilement */
   --bubble-bg: color-mix(in srgb, var(--accent) 34%, #0a0614);
   --bubble-text: #f5f1ff;
-  --switch-on: var(--accent);
+  --switch-on: var(--accent-ink);
   --switch-off: #453a5c;
   --knob: #f8f5ff;
+  --knob-on: var(--surface);
   --overlay: rgba(6, 3, 12, .66);
   --scroll-thumb: rgba(167, 139, 250, .36);
   /* profondeur */
@@ -380,7 +380,8 @@
   --tint-text: 75% 86%;
 }
 
-/* OLED : noir pur partout, tout est dessiné au trait. Pas d'ombre, coins serrés, blanc franc. */
+/* OLED : noir pur partout, tout est dessiné au trait. Pas d'ombre, coins serrés.
+   Le texte s'arrête à #ebebeb : du blanc pur sur du noir pur (21:1) bave et fatigue. Le blanc franc reste pour les boutons. */
 [data-theme="oled"] {
   color-scheme: dark;
   /* fond et surfaces */
@@ -393,8 +394,8 @@
   --border-strong: #7a7a7a;
   --ambient: none;
   /* textes */
-  --text: #ffffff;
-  --text-2: #c2c2c2;
+  --text: #ebebeb;
+  --text-2: #bdbdbd;
   --text-3: #969696;
   --link: #a9d6ff;
   --selection: rgba(255, 255, 255, .3);
@@ -402,6 +403,7 @@
   --accent: #ffffff;
   --accent-2: #cfcfcf;
   --accent-text: #000000;
+  --accent-ink: var(--accent);
   --accent-soft: rgba(255, 255, 255, .14);
   --ring: rgba(255, 255, 255, .34);
   --focus: #ffffff;
@@ -438,10 +440,11 @@
   --dock-bg: #000000;
   /* bulle de chat, interrupteurs, voile, défilement */
   --bubble-bg: #1f1f1f;
-  --bubble-text: #ffffff;
-  --switch-on: var(--accent);
+  --bubble-text: #ebebeb;
+  --switch-on: var(--accent-ink);
   --switch-off: #3d3d3d;
   --knob: #8f8f8f;
+  --knob-on: var(--surface);
   --overlay: rgba(0, 0, 0, .76);
   --scroll-thumb: rgba(255, 255, 255, .4);
   /* profondeur */
@@ -471,7 +474,7 @@
   --syn-comment: #8f8f8f;
   --syn-function: #8fd0ff;
   --syn-type: #c9b6ff;
-  --syn-property: #ffffff;
+  --syn-property: #ebebeb;
   --syn-tag: #ffa07a;
   --syn-punct: #b0b0b0;
   /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
@@ -499,7 +502,7 @@
   --surface: #2a2722;
   --hover: rgba(237, 226, 204, .07);
   --border: #3d3830;
-  --border-strong: #7a7264;
+  --border-strong: #857d6e;
   --ambient: none;
   /* textes */
   --text: #f1ebdf;
@@ -511,6 +514,7 @@
   --accent: #a9c79b;
   --accent-2: #bed6b2;
   --accent-text: #192115;
+  --accent-ink: var(--accent);
   --accent-soft: rgba(169, 199, 155, .16);
   --ring: rgba(169, 199, 155, .34);
   --focus: #a9c79b;
@@ -548,9 +552,10 @@
   /* bulle de chat, interrupteurs, voile, défilement */
   --bubble-bg: color-mix(in srgb, var(--accent) 32%, #17150f);
   --bubble-text: #f7f5ea;
-  --switch-on: var(--accent);
+  --switch-on: var(--accent-ink);
   --switch-off: #544d42;
   --knob: #fbf7ee;
+  --knob-on: var(--surface);
   --overlay: rgba(16, 13, 10, .6);
   --scroll-thumb: rgba(237, 226, 204, .26);
   /* profondeur */

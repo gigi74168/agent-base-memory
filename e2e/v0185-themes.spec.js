@@ -9,6 +9,7 @@ import { test, expect } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { fakeLlama } from '../test/fake-llama.js';
 import { seedEditors } from './demo-content.mjs';
 
 test.use({ actionTimeout: 8000 });
@@ -65,7 +66,8 @@ async function seed(request) {
   const chat = await (await request.post('/api/v1/chats', { headers: H, data: { title: 'Voyage à Rome', messages: [
     { role: 'user', content: 'Prépare mon week-end à Rome' },
     { role: 'assistant', content: ANSWER, thought: { ms: 3200, text: 'Je regarde **les notes** puis je compare les `prix`.', steps: ['Cherche dans ta base', 'Écrit la réponse'] },
-      search: { queries: [{ q: 'train Paris Rome', n: 2 }, { q: 'hôtel Rome mai', n: 1 }], sources: [{ title: 'Trains de nuit', url: 'https://trains.example/rome', q: 'train Paris Rome' }, { title: 'Où dormir', url: 'https://hotels.example/rome', q: 'hôtel Rome mai' }] } },
+      search: { queries: [{ q: 'train Paris Rome', n: 2 }, { q: 'hôtel Rome mai', n: 1 }], sources: [{ title: 'Trains de nuit', url: 'https://trains.example/rome', q: 'train Paris Rome' }, { title: 'Où dormir', url: 'https://hotels.example/rome', q: 'hôtel Rome mai' }],
+        pages: [{ url: 'https://trains.example/rome', title: 'Trains de nuit', state: 'ok' }, { url: 'https://hotels.example/complet', title: 'Hôtels complets', state: 'err', error: 'Erreur 404' }] } },
   ] } })).json();
   const share = await (await request.post('/api/v1/shares', { headers: H, data: { path: 'projets', type: 'folder', mode: 'read', pin: '4821' } })).json();
   ids = { chat: chat.id, share: share.id };
@@ -99,7 +101,7 @@ const audit = (page, light) => page.evaluate((isLight) => {
   probe.remove();
   // les documents gardent leur papier blanc ; une photo ou une page web a ses propres couleurs ; un aperçu montre un autre thème ;
   // le remplissage d'un bouton à maintenir est découpé tant qu'on n'appuie pas
-  const DOCS = '.pdf-page, .dx-page, iframe, img, svg, canvas, video, .qr, .html-slide, .preview[data-theme], .avatar, .fav, .accent-swatch, .avatar-swatch, .stats-bars, .tok-cells, .dz-badge, .hc-fill';
+  const DOCS = '.pdf-page, .dx-page, .ai-look-screen, iframe, img, svg, canvas, video, .qr, .html-slide, .preview[data-theme], .avatar, .fav, .accent-swatch, .avatar-swatch, .stats-bars, .tok-cells, .dz-badge, .hc-fill';
   // à l'envers exprès, mais leur texte est vérifié comme les autres : messages, info-bulles, boutons pleins en plein fondu
   const FLIPPED = '.toast, .fx-tip, .btn.primary';
   const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${[...el.classList].slice(0, 3).map((c) => `.${c}`).join('')}`;
@@ -202,6 +204,138 @@ for (const [theme, light] of Object.entries(THEMES)) {
     expect(bad).toEqual([]);
   });
 }
+
+// Les composants arrivés en même temps que les thèmes : carte llama.cpp, pages lues, aperçu et assistant de code.
+// Puis les traits et les formes : bords de champ, interrupteurs, anneau de focus, à 3:1 au moins.
+const theme5 = (page, theme, extra = {}) => page.addInitScript(([t, x]) => {
+  localStorage.setItem('abm-theme', t); localStorage.setItem('abm-tour-done', 'true');
+  for (const [k, v] of Object.entries(x)) localStorage.setItem(k, v);
+}, [theme, extra]);
+const shot = async (page, ti, name) => { if (process.env.SHOTS) { const d = `${process.env.SHOTS}/${ti.project.name}`; fs.mkdirSync(d, { recursive: true }); await page.screenshot({ path: `${d}/${name}.png` }); } };
+test('les 5 thèmes : llama.cpp, pages lues, aperçu, traits et focus', async ({ page, request }, ti) => {
+  test.setTimeout(240_000);
+  const { chat } = await seed(request);
+  const llama = fakeLlama({ prompt: 3000, cached: 1000, busy: 1, router: true });
+  const url = await llama.listen();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const bad = [];
+  try {
+    for (const [theme, light] of Object.entries(THEMES)) {
+      const look = async (name) => {
+        await page.waitForTimeout(400);
+        await shot(page, ti, `${name}-${theme}`);
+        const a = await audit(page, light);
+        bad.push(...a.surfaces.map((x) => `${theme} ${name} : surface ${x}`), ...a.texts.map((x) => `${theme} ${name} : texte ${x}`));
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} déborde`).toBeLessThanOrEqual(1);
+      };
+      await theme5(page, theme);
+      await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'llamacpp', url, model: 'qwen-coder' } });
+      await page.goto('/settings/plus');
+      await expect(page.locator('[data-llama-model]').first()).toBeVisible();
+      await page.locator('[data-llama-card]').scrollIntoViewIfNeeded(); await look('llama');
+      // les pages lues, dépliées
+      await page.goto(`/chat/${chat}`);
+      await page.locator('.ai-web-head').first().click();
+      await expect(page.locator('[data-web-page]')).toHaveCount(2);
+      await page.locator('[data-web-page]').last().scrollIntoViewIfNeeded(); await look('pages-lues');
+      // l'aperçu que l'IA regarde, dans le vrai panneau de l'assistant de code
+      await page.goto(`/file/${enc('projets/sauvegarde.py')}`);
+      await page.locator('.ai-open-btn').first().click();
+      await page.evaluate(async () => {
+        const { previewDock } = await import('/js/ai-preview.js');
+        const d = previewDock(); const old = document.querySelector('.ai-panel [data-ai-look]');
+        old.replaceWith(d.el);
+        d.run({ id: 'essai', path: 'site/index.html', html: '<!doctype html><h1>Bonjour</h1>' });
+        d.result({ errors: 2, images: 2 });
+      });
+      await expect(page.locator('[data-ai-look]')).toBeVisible(); await look('apercu-ia');
+      // les traits
+      await page.goto('/settings/apparence'); await expect(page.locator('.ap-toggle').first()).toBeVisible();
+      bad.push(...(await lines(page)).map((x) => `${theme} apparence : ${x}`));
+      await page.goto('/settings/plus'); await expect(page.locator('.settings .input:visible').first()).toBeVisible();
+      bad.push(...(await lines(page)).map((x) => `${theme} ia : ${x}`));
+      await page.goto('/search?q=stage'); bad.push(...(await lines(page)).map((x) => `${theme} recherche : ${x}`));
+      for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); bad.push(...(await focusRing(page)).map((x) => `${theme} focus : ${x}`)); }
+    }
+  } finally { await llama.close(); await request.put('/api/v1/code-ai', { headers: H, data: { provider: 'ollama', url: 'http://127.0.0.1:9', model: 'm' } }); }
+  expect([...new Set(bad)]).toEqual([]);
+});
+
+// contraste mesuré par le navigateur entre une couleur et le fond opaque derrière un élément
+const measure = `(() => {
+  const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  const rgba = (c) => { g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
+  const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * v + 0.0722 * b; };
+  const under = (el) => { for (let e = el; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3] === 255) return c; } return rgba(getComputedStyle(document.body).backgroundColor); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  return { rgba, under, ratio };
+})()`;
+const lines = (page) => page.evaluate((m) => {
+  const { rgba, under, ratio } = eval(m); const out = []; // eslint-disable-line no-eval
+  const check = (el, what, a, b) => { const r = ratio(a, b); if (r < 3) out.push(`${what} ${el.className} ${r.toFixed(2)}`); };
+  for (const el of document.querySelectorAll('.input')) if (el.checkVisibility()) check(el, 'bord de champ', rgba(getComputedStyle(el).borderTopColor), under(el.parentElement));
+  for (const el of document.querySelectorAll('.sw')) {
+    const track = rgba(getComputedStyle(el).backgroundColor); const knob = rgba(getComputedStyle(el, '::after').backgroundColor); const back = under(el.parentElement);
+    check(el, 'bille', knob, track); check(el, 'interrupteur', ratio(track, back) >= 3 ? track : knob, back);
+  }
+  return out;
+}, measure);
+const focusRing = (page) => page.evaluate((m) => {
+  const { rgba, under, ratio } = eval(m); // eslint-disable-line no-eval
+  const el = document.activeElement; if (!el || el === document.body) return [];
+  const s = getComputedStyle(el); const back = under(el.parentElement);
+  const r = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 ? ratio(rgba(s.outlineColor), back) : el.matches('.input') ? ratio(rgba(s.borderTopColor), back) : 0;
+  return r >= 3 ? [] : [`${el.tagName} ${el.className} ${r.toFixed(2)}`];
+}, measure);
+
+test('accent choisi à la main : lien, icône et interrupteur lisibles, recalculés quand le thème change', async ({ page }, ti) => {
+  await theme5(page, 'studio-clair', { 'abm-look': '{"accent":"#eab308"}' });
+  await page.goto('/settings/apparence');
+  await expect(page.locator('.ap-toggle').first()).toBeVisible();
+  const link = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--link').trim());
+  const seen = new Set();
+  for (const theme of ['studio-clair', 'studio-sombre']) {
+    await page.locator(`.theme-card[data-theme-id="${theme}"]`).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.waitForTimeout(700);
+    seen.add(await link());
+    expect(await lines(page)).toEqual([]);
+    expect((await audit(page, THEMES[theme])).texts).toEqual([]);
+    await shot(page, ti, `accent-jaune-${theme}`);
+  }
+  expect(seen.size).toBe(2);
+});
+
+test('couleurs forcées de Windows : focus, choix et interrupteurs restent visibles', async ({ page, request }, ti) => {
+  const { chat } = await seed(request);
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await theme5(page, 'studio-sombre');
+  await page.goto('/settings/apparence'); await expect(page.locator('.ap-toggle').first()).toBeVisible();
+  expect(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)).toBe(true);
+  const css = (sel, prop, pseudo) => page.locator(sel).first().evaluate((el, [p, q]) => getComputedStyle(el, q)[p], [prop, pseudo]);
+  for (const on of ['true', 'false']) {
+    const t = `.ap-toggle[aria-checked="${on}"] .sw`;
+    expect(await css(t, 'backgroundColor', '::after'), on).not.toBe(await css(t, 'backgroundColor'));
+    expect(await css(t, 'borderTopStyle')).toBe('solid');
+  }
+  expect(await css('.theme-card.on', 'outlineStyle')).toBe('solid');
+  await shot(page, ti, 'forcees-apparence');
+  // un champ n'a plus son halo : il doit avoir un vrai contour
+  await page.goto('/search?q=stage'); await page.locator('.search-box .input').focus();
+  expect(await css('.search-box .input', 'outlineStyle')).toBe('solid');
+  await shot(page, ti, 'forcees-recherche');
+  await page.goto(`/chat/${chat}`); await expect(page.locator('.chat-msg.assistant').first()).toBeVisible(); await shot(page, ti, 'forcees-chat');
+  await page.goto('/note/Bienvenue.md'); await expect(page.locator('article.md')).toBeVisible(); await shot(page, ti, 'forcees-note');
+});
+
+test('« plus de contraste » demandé par l\'appareil : même effet que le réglage Renforcé', async ({ page }) => {
+  await page.emulateMedia({ contrast: 'more' });
+  await page.goto('/note/Bienvenue.md');
+  const v = (n) => page.evaluate((k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim(), n);
+  expect(await v('--text-2')).toBe(await v('--text'));
+  await page.emulateMedia({ contrast: 'no-preference' });
+  expect(await v('--text-2')).not.toBe(await v('--text'));
+});
 
 test('premier lancement : les 5 thèmes', async ({ browser }, ti) => {
   test.setTimeout(120_000);

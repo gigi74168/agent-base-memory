@@ -1974,7 +1974,7 @@ async function renderRightPanel() {
 const FOLDER_HUES = [262, 28, 160, 205, 330, 95, 50, 0, 185, 290];
 function folderColor(folder) {
   const top = (folder || '').split('/')[0];
-  if (!top) return cssVar('--accent');
+  if (!top) return cssVar('--accent-ink');
   let hsh = 0; for (const ch of top) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
   return `hsl(${FOLDER_HUES[hsh % FOLDER_HUES.length]} ${cssVar('--tint-dot')})`;
 }
@@ -1990,7 +1990,7 @@ function nodeColor(n) {
   if (n.type === 'tag') return cssVar('--graph-tag');
   // v0.14 : couleur au choix (dossier, premier tag, nombre de liens)
   if (graphOpts.color === 'tag') return n.tags?.length ? folderColor(n.tags[0]) : cssVar('--text-3');
-  if (graphOpts.color === 'links') return mixHex(cssVar('--text-3'), cssVar('--accent'), Math.min(1, Math.sqrt(n.degree || 0) / 4));
+  if (graphOpts.color === 'links') return mixHex(cssVar('--text-3'), cssVar('--accent-ink'), Math.min(1, Math.sqrt(n.degree || 0) / 4));
   return folderColor(n.folder);
 }
 // Forces du graphe : les notes sans lien sont tirées vers le centre (comme une gravité) au lieu
@@ -2045,7 +2045,7 @@ function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } 
       const dim = hover && hover !== n && !(neighbors.get(hover.id)?.has(n.id));
       ctx.globalAlpha = dim ? 0.18 : 1;
       ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 2 * Math.PI);
-      ctx.fillStyle = n.center ? cssVar('--accent') : nodeColor(n);
+      ctx.fillStyle = n.center ? cssVar('--accent-ink') : nodeColor(n);
       ctx.fill();
       if (n.type === 'missing') { ctx.strokeStyle = cssVar('--bg'); ctx.lineWidth = 1.5 / scale; ctx.stroke(); }
       const showLabel = labels === 'always' || n === hover || n.center || (!small && scale > 1.6) || (hover && neighbors.get(hover.id)?.has(n.id));

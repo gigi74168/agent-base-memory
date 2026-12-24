@@ -707,7 +707,7 @@ export function contextMeter({ onCompact = null } = {}) {
     const used = data.parts.reduce((a, p) => a + size(p), 0);
     const r = Math.min(1, used / data.limit);
     const hot = r >= WARN;
-    const color = r > 0.92 ? 'var(--danger)' : hot ? 'var(--warn)' : 'var(--accent)';
+    const color = r > 0.92 ? 'var(--danger)' : hot ? 'var(--warn)' : 'var(--accent-ink)';
     root.classList.toggle('hot', hot);
     ring.style.setProperty('--cm-c', color);
     ring.querySelector('.val').setAttribute('stroke-dashoffset', String(C * (1 - r)));

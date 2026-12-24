@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { RateLimiter, FORBIDDEN_NAMES } from './auth.js';
 import { langOf, tr } from './i18n.js';
-import { DEFAULT_THEME } from './themes.js';
+import { BARRE, DEFAULT_THEME } from './themes.js';
 
 const CODE_TTL = 5 * 60 * 1000;
 const REQUEST_TTL = 15 * 60 * 1000;
@@ -42,12 +42,14 @@ function page({ title, body, formAction, lang = 'fr' }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="${BARRE}">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>${esc(title)} · Agent Base Memory</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/themes.css">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/contrast.css">
 <script src="/js/theme-boot.js"></script>
 </head>
 <body>

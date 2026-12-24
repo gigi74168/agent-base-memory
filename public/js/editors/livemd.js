@@ -441,9 +441,9 @@ export async function liveMarkdownEditor(mount, { content, path, resolve, notes 
   const theme = EditorView.theme({
     '&': { height: '100%', fontSize: '16px', background: 'transparent', color: 'var(--text)' },
     '.cm-scroller': { fontFamily: 'var(--font)', lineHeight: 'var(--leading, 1.65)', overflow: 'auto' },
-    '.cm-content': { maxWidth: 'var(--doc-width, 780px)', margin: '0 auto', padding: '28px 28px 160px', caretColor: 'var(--accent)' },
+    '.cm-content': { maxWidth: 'var(--doc-width, 780px)', margin: '0 auto', padding: '28px 28px 160px', caretColor: 'var(--accent-ink)' },
     '&.cm-focused': { outline: 'none' },
-    '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
+    '.cm-cursor': { borderLeftColor: 'var(--accent-ink)', borderLeftWidth: '2px' },
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { background: 'var(--selection) !important' },
     '.cm-placeholder': { color: 'var(--text-3)' },
   });

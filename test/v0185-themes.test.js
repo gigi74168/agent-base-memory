@@ -63,7 +63,7 @@ test('les 5 thèmes gardés, et le même jeu complet de variables pour chacun', 
   }
   // sans JavaScript, la page prend le bloc du thème par défaut ; la barre du navigateur prend le fond du thème
   assert.match(css, new RegExp(`:where\\(:root\\), \\[data-theme="${DEFAULT_THEME}"\\]`));
-  for (const t of globalThis.abmThemes.liste) assert.equal(t.barre, blocks[t.id]['--bg'], t.id);
+  for (const t of globalThis.abmThemes.liste) { assert.equal(t.barre, blocks[t.id]['--bg'], t.id); assert.equal(t.relief, blocks[t.id]['--bg-3'], t.id); }
   const bar = blocks[DEFAULT_THEME]['--bg'];
   for (const f of ['public/index.html', 'public/share.html']) assert.ok(read(f).includes(`name="theme-color" content="${bar}"`), f);
   assert.equal(JSON.parse(read('public/manifest.webmanifest')).theme_color, bar);
@@ -117,6 +117,11 @@ test('contraste : tous les textes à 4,5:1 au moins, dans chaque thème', () => 
       ['--nav-on-text', '--nav-on-bg', '--bg-2'], ['--bubble-text', '--bubble-bg'], ['--text', '--bar-bg', '--bg'], ['--text-2', '--dock-bg'], ['--text-3', '--dock-bg'],
       ...['--danger', '--ok', '--warn', '--info'].map((b) => ['--on-tone', b]),
     ];
+    // pastilles d'état : le texte de l'état, tiré vers --text, sur son propre fond teinté (.badge.ok, .badge.err…)
+    for (const tone of ['--ok', '--danger']) for (const under of ['--bg', '--bg-2', '--surface']) {
+      const r = ratio(color(vars, `color-mix(in srgb, var(${tone}) 75%, var(--text))`), over([...c(tone).slice(0, 3), 0.16], c(under)));
+      if (r < 4.5) low.push(`${id} : pastille ${tone} sur ${under} = ${r.toFixed(2)}`);
+    }
     for (const [t, b, under] of pairs) {
       const bg = over(over(c(b), under ? over(c(under), page) : page), page);
       const r = ratio(over(c(t), bg), bg);
@@ -127,16 +132,68 @@ test('contraste : tous les textes à 4,5:1 au moins, dans chaque thème', () => 
   for (const f of ['word', 'excel', 'ppt', 'pdf', 'code', 'md', 'board']) assert.ok(ratio(color(constants, constants['--on-file']), color(constants, constants[`--file-${f}`])) >= 4.5, f);
 });
 
+test('contraste : bords de champ, focus, accent, interrupteurs et icônes à 3:1 au moins (WCAG 1.4.11)', () => {
+  const low = [];
+  for (const [id, vars] of Object.entries(blocks)) {
+    const c = (n) => color(vars, vars[n]);
+    const need = (what, a, b) => { const r = ratio(a, b); if (r < 3) low.push(`${id} : ${what} = ${r.toFixed(2)}`); };
+    for (const b of ['--bg', '--bg-2', '--surface', '--rail-bg', '--field-bg']) {
+      // --text-2 et --text-3 portent aussi les icônes
+      for (const t of ['--border-strong', '--focus', '--accent-ink', '--text-2', '--text-3']) need(`${t} sur ${b}`, c(t), c(b));
+      need(`interrupteur allumé sur ${b}`, c('--switch-on'), c(b));
+      // éteint, il se voit par sa piste ou par sa bille
+      need(`interrupteur éteint sur ${b}`, ratio(c('--switch-off'), c(b)) >= 3 ? c('--switch-off') : c('--knob'), c(b));
+    }
+    need('bille éteinte', c('--knob'), c('--switch-off'));
+    need('bille allumée', c('--knob-on'), c('--switch-on'));
+  }
+  assert.deepEqual(low, []);
+});
+
+test('une couleur d\'accent choisie à la main reste lisible dans tous les thèmes', () => {
+  const picks = ['#6d5dfc', '#3b6ef5', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ef4444', '#ec4899', '#a855f7', // les pastilles
+    '#ffffff', '#000000', '#ffff00', '#00ff00', '#0000ff', '#808080', '#7a7a7a', '#f4f4f5', '#121212', '#a00000'];
+  const low = [];
+  for (const [id, vars] of Object.entries(blocks)) {
+    const b = boot({ saved: { 'abm-theme': id } });
+    for (const accent of picks) {
+      b.look({ accent });
+      const v = { ...vars, ...b.props };
+      assert.equal(v['--accent'], accent, 'le bouton garde la couleur choisie');
+      const c = (n) => (/^#...$/.test(v[n]) ? color(v, v[n].replace(/[0-9a-f]/gi, '$&$&')) : color(v, v[n].replace('#fff)', '#ffffff)').replace('#000)', '#000000)')));
+      const need = (t, bg, min, what) => { const r = ratio(t, bg); if (r < min) low.push(`${id} ${accent} : ${what} = ${r.toFixed(2)}`); };
+      need(c('--accent-text'), c('--accent'), 4.5, 'texte du bouton');
+      need(c('--accent-text'), c('--accent-2'), 4.5, 'texte du bouton survolé');
+      for (const bg of ['--bg', '--bg-2', '--bg-3', '--surface']) {
+        need(c('--link'), c(bg), 4.5, `lien sur ${bg}`);
+        need(c('--accent-ink'), over(c('--accent-soft'), c(bg)), 4.5, `icône sur accent doux (${bg})`);
+        need(c('--focus'), c(bg), 3, `focus sur ${bg}`);
+        need(c('--switch-on'), c(bg), 3, `interrupteur sur ${bg}`);
+      }
+      need(c('--knob-on'), c('--switch-on'), 3, 'bille');
+    }
+    // changer de thème recalcule l'accent ; revenir à « celle du thème » enlève tout
+    b.look({ accent: '#eab308' });
+    const before = b.props['--link'];
+    b.themes.apply(id === 'studio-clair' ? 'oled' : 'studio-clair');
+    assert.notEqual(b.props['--link'], before);
+    b.look({});
+    assert.deepEqual(Object.keys(b.props), []);
+  }
+  assert.deepEqual(low, []);
+});
+
 // joue theme-boot.js dans une fausse page
 function boot({ saved = {}, light = false, blocked = false } = {}) {
+  const props = {};
   const store = { ...saved }; const writes = [];
-  const html = { dataset: {}, style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, removeAttribute() {} };
+  const html = { dataset: {}, style: { setProperty(k, v) { props[k] = v; }, removeProperty(k) { delete props[k]; } }, setAttribute() {}, removeAttribute() {} };
   const metas = { 'meta[name="theme-color"]': {}, 'meta[name="color-scheme"]': {} };
   for (const m of Object.values(metas)) m.setAttribute = (k, v) => { m[k] = v; };
   const window = { matchMedia: (q) => ({ matches: q.includes('light') ? light : !light }) };
   const localStorage = { getItem: (k) => { if (blocked) throw new Error('bloqué'); return store[k] ?? null; }, setItem: (k, v) => { if (blocked) throw new Error('bloqué'); writes.push([k, v]); store[k] = String(v); } };
   vm.runInNewContext(read('public/js/theme-boot.js'), { window, localStorage, document: { documentElement: html, querySelector: (s) => metas[s] } });
-  return { theme: html.dataset.theme, store, writes, bar: metas['meta[name="theme-color"]'].content, scheme: metas['meta[name="color-scheme"]'].content, themes: window.abmThemes };
+  return { theme: html.dataset.theme, store, writes, bar: metas['meta[name="theme-color"]'].content, scheme: metas['meta[name="color-scheme"]'].content, props, look: window.abmApplyLook, themes: window.abmThemes };
 }
 
 test('un appareil réglé sur un thème retiré passe une seule fois à son remplaçant', () => {
@@ -177,6 +234,7 @@ test('le thème est posé avant l\'affichage sur toutes les pages, connexion MCP
     const html = await r.text();
     assert.match(html, new RegExp(`data-theme="${DEFAULT_THEME}"`));
     assert.match(html, /<script src="\/js\/theme-boot\.js"><\/script>/);
+    assert.ok(html.includes(`name="theme-color" content="${blocks[DEFAULT_THEME]['--bg']}"`));
   } finally { await s.close(); }
 });
 

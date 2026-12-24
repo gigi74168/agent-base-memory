@@ -8,7 +8,6 @@
 .share-title { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
 .share-title b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .share-title small { color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.badge.muted { background: var(--hover); color: var(--text-2); }
 .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); flex: none; transition: background var(--dur) var(--ease); }
 .live-dot.on { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 20%, transparent); }
 
@@ -34,7 +33,7 @@
 .share-pre { white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); font-size: 13.5px; background: var(--bg-2); padding: 16px; border-radius: var(--radius); }
 .share-edit { display: flex; flex-direction: column; min-height: 100%; }
 .share-editor { padding: 0 0 140px; min-height: 60vh; max-width: none; font-size: 15px; }
-.save-state.live { color: var(--accent); }
+.save-state.live { color: var(--accent-ink); }
 
 @media (max-width: 760px) {
   .share-layout.folder .share-side { width: 100%; border-right: 0; }
