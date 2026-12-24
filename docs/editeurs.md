@@ -141,11 +141,12 @@ Dans l'éditeur de code (`.js`, `.py`, `.json`…) :
 - **Suggestions des mots du fichier** : un menu propose les mots déjà écrits et les mots-clés du langage. Entrée pour choisir.
 - **Texte grisé de l'IA** : quand tu t'arrêtes de taper en fin de ligne, l'IA propose la suite en gris. **Tab** l'accepte, **Ctrl+→** (⌘+→ sur Mac) prend un seul mot, **Échap** l'ignore. Sur téléphone, touche le texte grisé ou « Accepter ».
 
-Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI), adresse, clé, modèle, **Charger les modèles** et **Tester**. Le **moteur** se choisit au même endroit, pour chaque appareil : **Les deux** (par défaut), **IA seulement**, **Sans IA** (gratuit et instantané) ou **Désactivée**.
+Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, llama.cpp, OpenAI, ElephantPool, OpenRouter, OpenCode ou une autre API compatible OpenAI), adresse, clé, modèle, **Charger les modèles** et **Tester**. Le **moteur** se choisit au même endroit, pour chaque appareil : **Les deux** (par défaut), **IA seulement**, **Sans IA** (gratuit et instantané) ou **Désactivée**.
 
 | Fournisseur | Adresse par défaut | Clé |
 |---|---|---|
 | Ollama | `http://ollama:11434` | non |
+| llama.cpp | `http://llamacpp:8080` | seulement avec `--api-key` |
 | OpenAI | `https://api.openai.com/v1` | oui |
 | ElephantPool | `https://app.elephantpool.ai/api/gateway/v1` | oui |
 | OpenRouter | `https://openrouter.ai/api/v1` | oui |
@@ -155,6 +156,26 @@ Réglages › **Paramètres supplémentaires** : fournisseur (Ollama, OpenAI, El
 - Avec Ollama, rien ne sort de ton réseau. Un **modèle de code** (`qwen2.5-coder`, `codellama`, `starcoder2`…) voit le code avant **et** après le curseur ; un modèle de discussion marche aussi, un peu moins bien.
 - Avec les autres, le code autour du curseur (6 000 caractères avant, 2 000 après) est envoyé au fournisseur.
 - La clé reste sur le serveur, dans `.agent-base-memory/code-ai.json` (mode 600), et ne revient jamais au navigateur. Les agents (jetons, MCP) n'y ont pas accès.
+
+### llama.cpp (llama-server)
+
+```yaml
+services:
+  llamacpp:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    volumes: ["./modeles:/models"]
+    command: -m /models/mon-modele.gguf -c 16384 -np 1 --metrics --host 0.0.0.0 --port 8080
+```
+
+- **Adresse** avec ou sans `/v1`. Si l'appli n'est pas sur le même réseau Docker, donne l'adresse de la machine (lancé à la main, llama-server récent écoute sur le port 9931).
+- **Carte d'état** dans Réglages › IA et chatbot : contexte réel par discussion (`-c` partagé entre les slots `-np`), contexte d'entraînement, quantification, taille, slots occupés, ce que le modèle sait faire et vitesses moyennes. Elle se met à jour toutes les 5 secondes, 5 minutes au plus sans y toucher.
+- **Dans le chat** : la jauge utilise le vrai contexte et les tokens comptés par le serveur ; la vitesse sous la réponse est la sienne. Ouvre la jauge pour voir la lecture du prompt et la part reprise du cache. Une réponse arrêtée parce que le contexte est plein le dit.
+- **Prédiction de code** : `/infill` (code avant et après le curseur) avec un modèle qui sait le faire (Qwen Coder…), sinon par la discussion.
+- **Mode routeur** (llama-server lancé sans modèle) : la carte et le menu des modèles montrent lesquels sont chargés ; un modèle se charge à la première demande.
+- `/slots` coupé (`--no-slots`) ou `/metrics` absent (il faut `--metrics`) : la carte le dit, le reste marche.
+- Avec `--sleep-idle-seconds`, laisser la carte ouverte retarde la mise en veille (lire `/slots` compte comme une demande) ; une fois en veille, elle ne réveille pas le modèle.
+
+La jauge utilise aussi le vrai contexte d'**Ollama** : celui du modèle chargé (`/api/ps`), sinon le `num_ctx` de son Modelfile.
 
 ## Assistant de code
 

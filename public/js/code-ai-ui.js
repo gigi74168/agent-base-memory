@@ -4,9 +4,11 @@ import { T } from './i18n.js';
 import { api } from './api.js';
 import { h, ico, toast, passwordField } from './ui.js';
 import { resetAiStatus } from './editors/predict.js';
+import { llamaCard } from './llama-ui.js';
 
 const PROVIDER_HELP = {
   ollama: () => T('Ton serveur Ollama, chez toi. Rien ne sort de ton réseau. Les modèles de code (qwen2.5-coder, codellama, starcoder2…) voient le code avant et après le curseur.'),
+  llamacpp: () => T('Ton serveur llama.cpp (llama-server), chez toi. Rien ne sort de ton réseau. Adresse avec ou sans /v1 ; clé seulement si tu l\'as lancé avec --api-key. L\'appli lit son vrai contexte et sa vraie vitesse.'),
   openai: () => T('Clé sur platform.openai.com. Payant à l\'usage : ton code est envoyé à OpenAI.'),
   elephantpool: () => T('Clé sur elephantpool.ai. Ton code est envoyé à ElephantPool.'),
   openrouter: () => T('Clé sur openrouter.ai, des centaines de modèles (certains gratuits). Ton code est envoyé à OpenRouter.'),
@@ -32,6 +34,18 @@ export function codeAiPanel() {
   const onSwitch = h('input', { type: 'checkbox', id: 'cai-on', });
 
   const form = () => ({ provider, url: urlIn.value.trim(), model: modelIn.value.trim(), ...(keyIn.value.trim() ? { key: keyIn.value.trim() } : {}) });
+  // v0.18.5 : état en direct du serveur llama.cpp
+  const llama = llamaCard({ form: () => (st.source === 'env' ? {} : form()),
+    onInfo: (i) => { if (st.source !== 'env' && !modelIn.value && !i.router && i.model?.id) modelIn.value = i.model.id; },
+    onPick: (id) => { modelIn.value = id; llama.refresh(); } });
+  for (const x of [urlIn, keyIn, modelIn]) x.addEventListener('change', () => { if (provider === 'llamacpp') llama.refresh(); });
+  let llamaOn = false;
+  function syncLlama() {
+    const on = provider === 'llamacpp';
+    llama.el.hidden = !on;
+    if (on && !llamaOn) llama.refresh(); else if (!on) llama.stop();
+    llamaOn = on;
+  }
   const info = (p) => st.providers.find((x) => x.id === p) || st.providers[0];
 
   function syncProvider() {
@@ -42,6 +56,7 @@ export function codeAiPanel() {
     const sameAsSaved = provider === st.provider;
     keyIn.placeholder = sameAsSaved && st.hasKey ? T('Clé enregistrée (laisse vide pour la garder)') : (p.needsKey ? T('Colle ta clé ici') : T('Facultatif'));
     clearKeyBtn.hidden = !(sameAsSaved && st.hasKey);
+    syncLlama();
   }
 
   function draw() {
@@ -50,7 +65,10 @@ export function codeAiPanel() {
       box.replaceChildren(
         h('p', { class: 'render-line' }, h('span', { class: `badge ${st.ready ? 'ok' : 'err'}`, text: st.ready ? T('prête') : T('incomplète') }), ' ',
           h('span', { text: T('Réglée par les variables CODE_AI_… du conteneur : {provider}, modèle {model}.', { provider: p?.name || st.provider, model: st.model || '?' }) })),
+        llama.el,
         h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, testBtn()), result);
+      provider = st.provider;
+      syncLlama();
       return;
     }
     provider = provider && st.providers.some((x) => x.id === provider) && box.dataset.drawn ? provider : st.provider;
@@ -84,6 +102,7 @@ export function codeAiPanel() {
       h('div', { class: 'field' }, h('label', { for: 'cai-url', text: T('Adresse') }), urlIn, h('small', { class: 'code-ai-hint', text: T('Laisse vide pour l\'adresse par défaut.') })),
       keyField, clearKeyBtn,
       h('div', { class: 'field' }, h('label', { for: 'cai-model', text: T('Modèle') }), modelIn, modelList, loadModels),
+      llama.el,
       h('label', { class: 'remember-row', for: 'cai-on' }, onSwitch, h('span', { text: T('Activer le texte grisé de l\'IA') })),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, save, testBtn()),
       result);
@@ -94,6 +113,7 @@ export function codeAiPanel() {
         st = await api('PUT', '/api/v1/code-ai', { body: { ...form(), enabled: onSwitch.checked } });
         keyIn.value = '';
         resetAiStatus();
+        llamaOn = false; // relit le serveur avec les réglages enregistrés
         draw();
         toast(st.enabled && !st.ready ? T('Enregistré, mais il manque le modèle ou la clé') : T('Réglage enregistré'));
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }

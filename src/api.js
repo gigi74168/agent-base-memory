@@ -1,6 +1,7 @@
 // API REST v1 : /api/v1/... (jeton d'agent en Bearer ou session du navigateur).
 import express from 'express';
 import { badRequest, HttpError } from './errors.js';
+import { serverUsage } from './llamacpp.js';
 import { openapi } from './openapi.js';
 import { templateList, buildTemplate, LANGS } from './templates.js';
 import { tunnelAvailable } from './tunnel.js';
@@ -243,6 +244,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.put('/code-ai', owner, small, ah(async (req, res) => res.json(await codeAI.update(req.body || {}))));
     r.post('/code-ai/models', owner, small, ah(async (req, res) => res.json(await codeAI.models(req.body || {}))));
     r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
+    // v0.18.5 : ce que le serveur llama.cpp dit de lui-même (carte des Réglages, propriétaire seulement)
+    r.post('/code-ai/server', owner, small, ah(async (req, res) => res.json(await codeAI.serverInfo(req.body || {}))));
     // essaie le SearXNG (adresse du formulaire ou celle enregistrée)
     r.post('/code-ai/web-test', owner, small, ah(async (req, res) => {
       const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
@@ -269,7 +272,14 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     // v0.17.8 : les modèles du fournisseur, pour le menu « modèle » de la barre de saisie
     r.get('/ai/models', session, needAi, ah(async (req, res) => {
       const st = codeAI.status();
-      res.json({ models: st.chatReady ? await codeAI.chatModels() : [], current: st.chatModel || st.model || '', provider: st.provider });
+      const states = st.chatReady && req.principal.role === 'owner' ? await codeAI.modelStates() : {};
+      res.json({ models: st.chatReady ? await codeAI.chatModels() : [], current: st.chatModel || st.model || '', provider: st.provider, ...(Object.keys(states).length ? { states } : {}) });
+    }));
+    // v0.18.5 : la taille du contexte donnée par le fournisseur, pour la jauge (rien d'autre)
+    r.get('/ai/context', session, needAi, ah(async (req, res) => {
+      if (!codeAI.status().chatReady) return res.json({ max: null, train: null, state: null });
+      const want = String(req.query.model || '').trim();
+      res.json(await codeAI.contextInfo(want && (await codeAI.chatModels()).includes(want) ? want : ''));
     }));
     r.get('/ai', session, (req, res) => {
       const st = codeAI.status();
@@ -380,7 +390,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         for (let round = 0; ; round++) {
           text = '';
           const last = round >= eff.reads + eff.searches;
-          out = await codeAI.chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
+          out = await codeAI.chat(msgs, { model, signal: ctrl.signal, tools: last ? null : toolsFor(), retryThink: round === 0 && req.body?.retryThink === true, onThink: (t) => send({ type: 'think', text: t }), onProgress: (p) => send({ type: 'prompt', ...p }), onDelta: (t) => { text += t; send({ type: 'delta', text: t }); } });
           if (out.usage) { total.out += out.usage.out; total.genMs += out.usage.genMs; total.ms += out.usage.ms; total.estimated ||= out.usage.estimated; }
           // v0.17.6 : réponse coupée par la limite de tokens → on demande la suite (2 fois au plus),
           // qui arrive à la suite du texte déjà affiché
@@ -463,7 +473,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           msgs.push({ role: 'assistant', content: text }, { role: 'user', content: rep.message });
         }
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
-        const usage = { tokens: total.out, ms: total.ms, genMs: total.genMs, tps: total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
+        // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
+        const usage = { ...serverUsage(out.usage), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
         send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: usedWeb(text, web), think: out.thinkInfo });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });

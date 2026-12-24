@@ -681,6 +681,7 @@ export function contextMeter({ onCompact = null } = {}) {
   let compacting = false;
   const WARN = 0.8;
   const tok = (chars) => Math.round(chars / 4);
+  const size = (p) => (p.tokens == null ? tok(p.chars) : p.tokens); // tokens donnés par le serveur, sinon estimés
   const lang = () => document.documentElement.lang || 'fr';
   const fmtK = (n) => (n >= 1000 ? `${(n / 1000).toLocaleString(lang(), { maximumFractionDigits: 1 })}k` : String(n));
   const pc = (n) => `${Math.round(n * 100)} %`;
@@ -693,16 +694,17 @@ export function contextMeter({ onCompact = null } = {}) {
   const bar = h('div', { class: 'cm-bar' });
   const rows = h('ul', { class: 'cm-rows' });
   const left = h('span', { class: 'cm-left' });
+  const measured = h('small', { class: 'cm-note', 'data-cm-note': '', hidden: true }); // ce que le serveur a mesuré
   const compact = h('button', { type: 'button', class: 'cm-compact', 'data-cm-compact': '' }, ico('sparkles', 'ic-s'), h('span', { text: T('Compacter') }), h('small'));
   compact.addEventListener('click', async () => {
     if (compacting || !onCompact) return;
     compacting = true; root.classList.add('compacting'); draw();
     try { await onCompact(); } catch (e) { toast(T(e.message || 'Erreur'), { err: true }); } finally { compacting = false; root.classList.remove('compacting'); draw(); }
   });
-  pop.append(h('div', { class: 'cm-head' }, big, h('div', { class: 'cm-hd' }, bigPct, sub), chip), h('div', { class: 'cm-panel' }, bar, rows), h('div', { class: 'cm-foot' }, left, compact));
+  pop.append(h('div', { class: 'cm-head' }, big, h('div', { class: 'cm-hd' }, bigPct, sub), chip), h('div', { class: 'cm-panel' }, bar, rows, measured), h('div', { class: 'cm-foot' }, left, compact));
   const focus = (i) => { pop.classList.toggle('focus', i !== null); [...rows.children].forEach((r, j) => r.classList.toggle('hl', j === i)); [...bar.children].forEach((b, j) => b.classList.toggle('hl', j === i)); };
   const draw = () => {
-    const used = data.parts.reduce((a, p) => a + tok(p.chars), 0);
+    const used = data.parts.reduce((a, p) => a + size(p), 0);
     const r = Math.min(1, used / data.limit);
     const hot = r >= WARN;
     const color = r > 0.92 ? 'var(--danger)' : hot ? 'var(--warn)' : 'var(--accent)';
@@ -712,14 +714,17 @@ export function contextMeter({ onCompact = null } = {}) {
     pct.textContent = pc(r);
     root.dataset.used = String(used);
     root.dataset.pct = String(Math.round(r * 100));
+    root.dataset.limit = String(data.limit);
+    root.dataset.real = data.real ? 'oui' : data.realMax ? 'max' : 'non';
     if (pop.hidden) return;
     pop.style.setProperty('--cm-c', color);
     big.querySelector('.fg').setAttribute('stroke-dashoffset', String(100 - r * 100));
     bigPct.textContent = pc(r);
     sub.textContent = T('Contexte · {used} sur {max} tokens', { used: fmtK(used), max: fmtK(data.limit) });
-    chip.textContent = data.model || T('Modèle inconnu');
+    sub.title = data.real ? T('Valeurs données par ton serveur d\'IA') : data.realMax ? T('Maximum donné par ton serveur d\'IA, tokens utilisés estimés') : T('Estimation : ton fournisseur ne donne pas la taille du contexte');
+    chip.textContent = String(data.model || '').split('/').pop() || T('Modèle inconnu');
     chip.title = data.model || '';
-    const shown = data.parts.map((p, i) => ({ ...p, i, t: tok(p.chars) }));
+    const shown = data.parts.map((p, i) => ({ ...p, i, t: size(p) }));
     const last = shown.reduce((k, p) => (p.t ? p.i : k), -1);
     bar.replaceChildren(...shown.map((p) => h('i', { class: `${hot && p.i === last ? 'over' : ''}${compacting && p.compactable ? ' hatch' : ''}`, 'data-i': String(p.i), style: { flexGrow: String(p.t), minWidth: p.t ? '4px' : '0', background: hot && p.i === last ? 'var(--warn)' : p.color } })),
       h('i', { class: 'rest', style: { flexGrow: String(Math.max(0, data.limit - used)) } }));
@@ -728,9 +733,11 @@ export function contextMeter({ onCompact = null } = {}) {
       h('span', { class: 'cm-mini' }, h('i', { style: { width: `${Math.min(100, (p.t / data.limit) * 100)}%`, background: p.color } })),
       h('b', { class: 'cm-val' }, fmtK(p.t), h('small', { text: ` · ${pc(used ? p.t / used : 0)}` })))));
     [...rows.children, ...bar.children].forEach((el) => { if (el.dataset.i == null) return; el.onpointerenter = () => focus(Number(el.dataset.i)); el.onpointerleave = () => focus(null); });
+    measured.hidden = !data.note;
+    measured.textContent = data.note || '';
     const free = Math.max(0, data.limit - used);
     left.textContent = used >= data.limit ? T('Plein : les plus vieux messages seront oubliés.') : hot ? T('Bientôt plein · il reste ≈ {left} tokens', { left: fmtK(free) }) : T('Il reste ≈ {left} tokens', { left: fmtK(free) });
-    const conv = data.parts.filter((p) => p.compactable).reduce((a, p) => a + tok(p.chars), 0);
+    const conv = data.parts.filter((p) => p.compactable).reduce((a, p) => a + size(p), 0);
     compact.hidden = !onCompact;
     compact.disabled = compacting || conv < 200;
     compact.classList.toggle('on', hot || compacting);
