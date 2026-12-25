@@ -9,6 +9,7 @@ import { liveStream } from './live.js';
 import path from 'node:path';
 import { search as searchWeb, diagnose, favicon } from './websearch.js';
 import { checkSearxng } from './searxng.js';
+import { assertServiceUrl } from './web-guard.js';
 import { WebSession, webLines, webRoom } from './web-tools.js';
 import { ContextFit, SteadyTools, ADDED } from './context-fit.js';
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, EFFORT, effortOf, makeHint, COMPACT_SYSTEM, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
@@ -260,8 +261,10 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const engine = (req.body?.engine ?? codeAI.settings.webEngine) === 'keenable' ? 'keenable' : '';
       const url = engine ? '' : String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
       const draftKey = typeof req.body?.keenableKey === 'string' ? req.body.keenableKey.trim().slice(0, 300) : ''; // pas encore enregistrée
-      const opts = { lang: langOf(req), engine, key: codeAI.settings.webKey || '', keenableKey: draftKey || codeAI.settings.keenableKey || '' };
+      const draftTavily = typeof req.body?.webKey === 'string' ? req.body.webKey.trim().slice(0, 300) : ''; // v0.20 : clé Tavily du formulaire
+      const opts = { lang: langOf(req), engine, key: draftTavily || codeAI.settings.webKey || '', keenableKey: draftKey || codeAI.settings.keenableKey || '' };
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
+      if (url) await assertServiceUrl(url);
       const t0 = Date.now();
       // un SearXNG : ses moteurs, ceux en panne, et quoi changer s'il refuse (searxng.js)
       if (url) return res.json({ ok: true, ...await checkSearxng(url, { lang: langOf(req) }), ms: Date.now() - t0 });

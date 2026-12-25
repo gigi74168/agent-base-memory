@@ -77,3 +77,52 @@ test('v0.20 MCP : modifier et supprimer un ticket, tableau trop grand refusé', 
     await c.close();
   } finally { await s.close(); }
 });
+
+test('v0.20 : les clés API sont chiffrées sur le disque, anciennes clés en clair migrées', async () => {
+  const { tmpDir, quiet } = await import('./helpers.js');
+  const { CodeAI } = await import('../src/codeai.js');
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const root = await tmpDir();
+  await fs.mkdir(path.join(root, '.agent-base-memory'), { recursive: true });
+  const file = path.join(root, '.agent-base-memory', 'code-ai.json');
+  await fs.writeFile(file, JSON.stringify({ provider: 'openai', key: 'sk-secret-123', webKey: 'tvly-abc' }));
+  const ai = await new CodeAI(root, { env: {}, log: quiet }).init();
+  assert.equal(ai.settings.key, 'sk-secret-123');
+  const disk = await fs.readFile(file, 'utf8');
+  assert.ok(!disk.includes('sk-secret-123') && !disk.includes('tvly-abc'), 'plus de clé en clair');
+  assert.match(disk, /enc:v1:/);
+  const again = await new CodeAI(root, { env: {}, log: quiet }).init();
+  assert.equal(again.settings.webKey, 'tvly-abc');
+});
+
+test('v0.20 : adresse de service vers les métadonnées refusée, réseau de la maison permis', async () => {
+  const { assertServiceUrl } = await import('../src/web-guard.js');
+  await assert.rejects(assertServiceUrl('http://169.254.169.254/latest'), /métadonnées|réservée/);
+  await assert.rejects(assertServiceUrl('http://metadata.google.internal/'), /métadonnées/);
+  await assert.rejects(assertServiceUrl('http://user:pw@example.com/'), /identifiants/);
+  await assert.rejects(assertServiceUrl('http://evil.test/', { resolve: async () => [{ address: '169.254.169.254' }] }), /réservée/);
+  await assertServiceUrl('http://192.168.1.20:11434');
+  await assertServiceUrl('http://localhost:8080', { resolve: async () => [{ address: '127.0.0.1' }] });
+});
+
+test('v0.20 : DuckDuckGo html bloqué → la version « lite » est bien interrogée', async () => {
+  const { searchBuiltin } = await import('../src/websearch.js');
+  const seen = [];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    seen.push(u);
+    const resp = (status, text) => ({ status, text: async () => text });
+    if (u.includes('tavily')) return resp(429, '{}');
+    if (u.includes('/lite')) return resp(200, '<a class="result-link" href="https://exemple.fr/page">Exemple</a><td class="result-snippet">Un extrait</td>');
+    if (u.includes('ddg')) return resp(202, '<html>anomaly</html>');
+    return resp(200, '{"query":{"pages":[]}}');
+  };
+  const old = { ...process.env };
+  Object.assign(process.env, { ABM_WEB_TAVILY_URL: 'http://t/tavily', ABM_WEB_DDG_URL: 'http://t/ddg', ABM_WEB_DDG_LITE_URL: 'http://t/lite', ABM_WEB_WIKI_URL: 'http://t/wiki', ABM_WEB_DDG_GAP_MS: '0', ABM_WEB_DDG_COOLDOWN_MS: '60000' });
+  try {
+    const r = await searchBuiltin('exemple pour lite', { fetchImpl, lang: 'fr' });
+    assert.ok(seen.some((u) => u.includes('/lite')), 'lite interrogé');
+    assert.ok(r.some((x) => x.url === 'https://exemple.fr/page'));
+  } finally { process.env = old; }
+});

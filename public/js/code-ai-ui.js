@@ -166,7 +166,7 @@ export function chatAiPanel({ onOpen } = {}) {
     b.disabled = true;
     webResult.replaceChildren(h('span', { text: T('Test en cours…') }));
     try {
-      const r = await api('POST', '/api/v1/code-ai/web-test', { body: { engine: engineSel.value, url: engineSel.value === 'searxng' ? webIn.value.trim() : '', ...(keeIn.value.trim() ? { keenableKey: keeIn.value.trim() } : {}) } });
+      const r = await api('POST', '/api/v1/code-ai/web-test', { body: { engine: engineSel.value, url: engineSel.value === 'searxng' ? webIn.value.trim() : '', ...(keeIn.value.trim() ? { keenableKey: keeIn.value.trim() } : {}), ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
       webResult.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
         h('span', { text: T('{n} résultats en {ms} ms', { n: r.count, ms: r.ms }) + (r.first ? ` : « ${r.first} »` : '') }));
       // moteur intégré : lequel répond depuis ton serveur

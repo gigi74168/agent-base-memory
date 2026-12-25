@@ -353,16 +353,17 @@ function whyDown(name, status, limited) {
 // DuckDuckGo : une demande à la fois, avec une petite pause ; s'il répond « trop de demandes »
 // (page anti-robots, 202/403/429), on le laisse tranquille un moment au lieu d'insister.
 let ddgChain = Promise.resolve();
-let ddgPauseUntil = 0;
+// v0.20 : une pause par version (html, lite) : un refus de la page html ne bloque plus le secours « lite ».
+const ddgPauseUntil = { html: 0, lite: 0 };
 const ddgGap = () => Number(process.env.ABM_WEB_DDG_GAP_MS ?? 800);
 const ddgCooldown = () => Number(process.env.ABM_WEB_DDG_COOLDOWN_MS ?? 120000);
-export const ddgPaused = () => Date.now() < ddgPauseUntil;
-function ddgQueue(fn) {
+export const ddgPaused = (which = 'html') => Date.now() < ddgPauseUntil[which];
+function ddgQueue(fn, which = 'html') {
   const run = ddgChain.then(async () => {
-    if (ddgPaused()) return { status: 429, text: '', paused: true };
+    if (ddgPaused(which)) return { status: 429, text: '', paused: true };
     const r = await fn();
     if ([202, 403, 429].includes(r.status) || (r.status === 200 && /anomaly|challenge-form|captcha/i.test(r.text.slice(0, 20000)) && !/result__a|result-link/.test(r.text))) {
-      ddgPauseUntil = Date.now() + ddgCooldown();
+      ddgPauseUntil[which] = Date.now() + ddgCooldown();
     }
     await new Promise((ok) => setTimeout(ok, ddgGap()));
     return r;
@@ -425,10 +426,10 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
       body: new URLSearchParams({ q: dq, kl, ...df }).toString(),
     }, signal));
     if (ddg.status === 200) web = parseDuckDuckGo(ddg.text);
-    if (!web.length && !ddg.paused) {
-      // DuckDuckGo renvoie parfois une page anti-robots (202) : on essaie sa version « lite »
+    if (!web.length) {
+      // DuckDuckGo renvoie parfois une page anti-robots (202) : on essaie sa version « lite » (sa propre pause)
       lite = await ddgQueue(() => getText(fetchImpl, `${ddgLiteUrl()}?${new URLSearchParams({ q: dq, kl, ...df })}`,
-        { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': l } }, signal));
+        { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': l } }, signal), 'lite');
       if (lite.status === 200) web = parseDuckDuckGoLite(lite.text);
     }
   }

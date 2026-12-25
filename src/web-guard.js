@@ -215,3 +215,39 @@ export async function fetchPage(input, { signal, resolve, maxBytes = MAX_BYTES, 
     throw err('page_unreachable', 'La page ne répond pas.');
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
 }
+
+// ---------- adresse d'un service réglé par le propriétaire (v0.20) ----------
+// L'IA (Ollama, llama.cpp…) et SearXNG tournent souvent sur le réseau de la maison : ces adresses-là restent
+// permises. On refuse seulement ce qui ne sert jamais à ça et vise les secrets d'un hébergeur : les métadonnées
+// cloud (169.254.0.0/16, fe80::/10, fd00:ec2::254, 168.63.129.16, metadata.google.internal…), 0.0.0.0, la diffusion
+// et les identifiants dans l'adresse.
+const META_V4 = new net.BlockList();
+for (const [ip, bits] of [['169.254.0.0', 16], ['0.0.0.0', 8], ['224.0.0.0', 4], ['240.0.0.0', 4], ['168.63.129.16', 32], ['100.100.100.200', 32]]) META_V4.addSubnet(ip, bits, 'ipv4');
+const META_V6 = new net.BlockList();
+for (const [ip, bits] of [['fe80::', 10], ['ff00::', 8], ['fd00:ec2::254', 128], ['::', 128]]) META_V6.addSubnet(ip, bits, 'ipv6');
+const META_HOSTS = /^(?:metadata(?:\.google\.internal)?|metadata\.azure\.com|instance-data(?:\.ec2\.internal)?)$/i;
+
+export function isMetadataIp(ip) {
+  let s = String(ip || '').replace(/^\[|\]$/g, '');
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(s);
+  if (m) s = m[1];
+  const v = net.isIP(s);
+  if (v === 4) return META_V4.check(s, 'ipv4');
+  if (v === 6) return META_V6.check(s, 'ipv6');
+  return true;
+}
+
+export async function assertServiceUrl(input, { resolve = (h) => dns.lookup(h, { all: true, verbatim: true }) } = {}) {
+  const bad = (m) => new HttpError(400, 'bad_url', m);
+  let u;
+  try { u = new URL(String(input || '').trim()); } catch { throw bad('Adresse invalide : elle doit commencer par http:// ou https://.'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('Adresse invalide : elle doit commencer par http:// ou https://.');
+  if (u.username || u.password) throw bad('Adresse refusée : pas d\'identifiants dans l\'adresse (mets la clé dans son champ).');
+  const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (META_HOSTS.test(host)) throw bad('Adresse refusée : elle vise les métadonnées de l\'hébergeur.');
+  let list;
+  if (net.isIP(host)) list = [{ address: host }];
+  else { try { list = await resolve(host); } catch { return u; } } // pas encore joignable : le test de connexion le dira
+  if (list.some((a) => isMetadataIp(a.address))) throw bad('Adresse refusée : elle vise une adresse réservée (métadonnées de l\'hébergeur, lien local ou diffusion).');
+  return u;
+}

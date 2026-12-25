@@ -11,6 +11,8 @@ import { badRequest, conflict, HttpError } from './errors.js';
 import { estimateTokens } from './stats.js';
 import { LlamaServer, llamaRoot, readTimings, readProgress, contextError, knownError, noImages, contextFull, ollamaContext } from './llamacpp.js';
 import { stableStart } from './context-fit.js';
+import { assertServiceUrl } from './web-guard.js';
+import { SecretBox, SECRET_FIELDS, isSealed } from './secrets.js';
 
 export const PROVIDERS = {
   ollama: { name: 'Ollama', url: 'http://ollama:11434', key: false, kind: 'ollama' },
@@ -145,6 +147,7 @@ export function withImages(messages, ollama) {
 export class CodeAI {
   constructor(root, { env = process.env, log = console, fetchImpl = globalThis.fetch } = {}) {
     this.file = path.join(root, APP_DIR, 'code-ai.json');
+    this.secretEnv = env;
     this.log = log;
     this.fetch = fetchImpl;
     this.llama = new LlamaServer(fetchImpl);
@@ -176,8 +179,22 @@ export class CodeAI {
       if (!this.envSettings.key && this.envSettings.keyFile) this.envSettings.key = (await fs.readFile(this.envSettings.keyFile, 'utf8').catch(() => '')).trim();
       return this;
     }
+    this.box = await new SecretBox(path.dirname(this.file), { env: this.secretEnv }).init();
     const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
-    if (raw) { try { this.data = { ...this.data, ...JSON.parse(raw) }; } catch { this.log.warn?.('code-ai.json illisible : prédiction IA désactivée'); } }
+    let plain = false;
+    if (raw) {
+      try {
+        const disk = JSON.parse(raw);
+        for (const k of SECRET_FIELDS) {
+          if (!disk[k]) continue;
+          if (!isSealed(disk[k])) { plain = true; continue; }
+          const v = this.box.open(disk[k]);
+          if (v == null) { this.log.warn?.(`code-ai.json : la clé « ${k} » ne peut pas être déchiffrée (ABM_SECRET_KEY changée ?) : remets-la dans les Réglages.`); disk[k] = ''; } else disk[k] = v;
+        }
+        this.data = { ...this.data, ...disk };
+      } catch { this.log.warn?.('code-ai.json illisible : prédiction IA désactivée'); }
+    }
+    if (plain) await this.save().catch(() => {}); // anciennes clés en clair : chiffrées tout de suite
     return this;
   }
 
@@ -207,6 +224,7 @@ export class CodeAI {
     const s = this.draft(draft);
     if (!this.provider(s)?.llama) throw badRequest('Ce fournisseur ne donne pas son état.', 'no_server_info');
     if (!validUrl(this.baseUrl(s))) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+    await assertServiceUrl(this.baseUrl(s));
     return this.llama.probe(this.llamaConf(s), { light: draft.light === true });
   }
 
@@ -299,6 +317,7 @@ export class CodeAI {
     if ('url' in body) {
       const u = cleanUrl(str(body.url, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+      if (u) await assertServiceUrl(u); // v0.20 : pas de métadonnées d'hébergeur ni d'adresse réservée
       if (u !== cleanUrl(next.url) && !(typeof body.key === 'string' && body.key.trim())) next.key = '';
       next.url = u;
     }
@@ -323,7 +342,7 @@ export class CodeAI {
     if ('webUrl' in body) {
       const u = cleanUrl(str(body.webUrl, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
-      if (u !== cleanUrl(next.webUrl) && !(typeof body.webKey === 'string' && body.webKey.trim())) next.webKey = '';
+      if (u) await assertServiceUrl(u);
       next.webUrl = u;
     }
     if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
@@ -336,7 +355,10 @@ export class CodeAI {
   }
 
   async save() {
-    await writeJsonAtomic(this.file, this.data, { mode: 0o600, space: 2 });
+    if (!this.box) this.box = await new SecretBox(path.dirname(this.file), { env: this.secretEnv }).init();
+    const disk = { ...this.data };
+    for (const k of SECRET_FIELDS) if (disk[k]) disk[k] = this.box.seal(disk[k]);
+    await writeJsonAtomic(this.file, disk, { mode: 0o600, space: 2 });
   }
 
   headers(s) {
@@ -791,6 +813,7 @@ export class CodeAI {
     if (!p) throw badRequest('Fournisseur inconnu.', 'bad_provider');
     const base = this.baseUrl(s);
     if (!validUrl(base)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+    await assertServiceUrl(base);
     if (p.kind === 'ollama') {
       const out = await this.call(`${base}/api/tags`, { method: 'GET', s });
       return { models: (out.models || []).map((m) => m.name || m.model).filter(Boolean).sort() };
@@ -819,6 +842,7 @@ export class CodeAI {
     const s = this.draft(draft);
     const sample = { prefix: 'function add(a, b) {\n  return ', suffix: '\n}\n', file: 'test.js', language: 'javascript' };
     if (!this.configured(s)) throw badRequest(this.provider(s)?.key && !s.key ? 'Ce fournisseur demande une clé API.' : 'Choisis un modèle et une adresse.', 'ai_incomplete');
+    await assertServiceUrl(this.baseUrl(s));
     return { ok: true, ...(await this.complete(sample, { settings: s })) };
   }
 }
