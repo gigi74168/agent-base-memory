@@ -59,7 +59,7 @@ export class McpClients {
       next.push({ id: old?.id || `${slug(name)}-${Math.random().toString(36).slice(2, 7)}`, name, url, key, on: x.on !== false });
     }
     this.servers = next;
-    this.live.clear();
+    this.drop(); // v0.20 : les anciennes connexions sont fermées, pas seulement oubliées
     await this.save();
     return { servers: this.list() };
   }
@@ -73,9 +73,18 @@ export class McpClients {
     return client;
   }
 
+  drop(id = null) {
+    for (const [k, e] of [...this.live]) {
+      if (id && k !== id) continue;
+      this.live.delete(k);
+      Promise.resolve().then(() => e.client?.close?.()).catch(() => {});
+    }
+  }
+
   async toolsOf(s, signal) {
     const hit = this.live.get(s.id);
     if (hit && Date.now() - hit.at < LIST_TTL) return hit;
+    if (hit) this.drop(s.id);
     const client = await this.connect(s, signal);
     const { tools = [] } = await client.listTools(undefined, { signal, timeout: 15_000 });
     const entry = { client, tools, at: Date.now() };
@@ -87,7 +96,7 @@ export class McpClients {
   async test(id) {
     const s = this.servers.find((x) => x.id === id);
     if (!s) throw badRequest('Serveur MCP inconnu.', 'bad_mcp');
-    this.live.delete(s.id);
+    this.drop(s.id);
     const t0 = Date.now();
     const { tools } = await this.toolsOf(s);
     return { ok: true, tools: tools.map((t) => t.name).slice(0, 100), ms: Date.now() - t0 };

@@ -894,7 +894,7 @@ export class NoteStore extends EventEmitter {
     const { result, commit } = await this.withLock(async () => {
       const meta = await fs.readFile(path.join(dir, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
       if (!meta) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
-      await this.assertSpace(meta.size || 0);
+      await this.assertSpace(meta.size || 0, meta.size || 0); // v0.20 : la corbeille compte déjà dans la place prise
       const itemName = path.basename(String(meta.name || ''));
       if (!itemName || itemName === '.' || itemName === '..' || (meta.payload !== 'payload' && itemName === 'meta.json')) {
         throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
@@ -1060,7 +1060,7 @@ export class NoteStore extends EventEmitter {
   }
 
   // Déplace/renomme une note et met à jour les [[liens]] qui pointaient vers elle.
-  async move(fromInput, toInput, { author = 'web', updateLinks = true } = {}) {
+  async move(fromInput, toInput, { author = 'web', updateLinks = true, expectedVersion = null } = {}) {
     const from = await this.findPath(fromInput);
     if (!from) throw notFound(`Note introuvable : ${fromInput}`, 'note_not_found');
     const to = notePath(toInput);
@@ -1080,6 +1080,11 @@ export class NoteStore extends EventEmitter {
           const absTo = resolveInside(this.root, to);
           if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Note introuvable : ${from}`, 'note_not_found');
           if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
+          // v0.20 : la version est vérifiée sous le verrou (personne ne peut écrire entre la vérification et le déplacement)
+          if (expectedVersion) {
+            const cur = await fs.readFile(absFrom, 'utf8');
+            if (versionOf(cur) !== expectedVersion) throw conflict('La note a changé, déplacement annulé. Relis-la puis réessaie.', { currentVersion: versionOf(cur) });
+          }
           const li = this.linkIndex();
           const referrers = willUpdateLinks ? [...(li.incoming.get(from) || [])] : [];
           const missing = referrers.filter((r) => r !== from && !heldKeys.has(r));
@@ -1455,7 +1460,7 @@ export class NoteStore extends EventEmitter {
     let links = 0;
     for (const s of li.outgoing.values()) links += s.size;
     const quota = this.quotaBytes();
-    return { notes: this.notes.size, files: this.files.size, links, revision: this.revision, used: this.usedBytes(), quota };
+    return { notes: this.notes.size, files: this.files.size, links, revision: this.revision, used: this.usedBytes() + await this.trashBytes(), quota };
   }
 
   // ---------- limite d'espace (comptes invités : réglée par le propriétaire) ----------

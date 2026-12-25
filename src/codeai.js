@@ -392,17 +392,27 @@ export class CodeAI {
   // fetch avec nouvel essai (v0.20)
   async send(url, opts, signal) {
     const tries = Number(process.env.ABM_AI_RETRIES ?? 2);
+    const aborted = () => signal?.aborted || opts.signal?.aborted;
+    const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError', code: 'aborted' });
+    // v0.20 : l'attente entre deux essais s'arrête dès qu'on clique sur Arrêter
+    const wait = (ms) => new Promise((ok) => {
+      const sigs = [signal, opts.signal].filter(Boolean);
+      const done = () => { clearTimeout(t); for (const x of sigs) x.removeEventListener('abort', done); ok(); };
+      const t = setTimeout(done, ms);
+      for (const x of sigs) x.addEventListener('abort', done, { once: true });
+    });
     for (let attempt = 0; ; attempt++) {
       let res;
       try { res = await this.fetch(url, opts); } catch (e) {
-        if (signal?.aborted || opts.signal?.aborted || attempt >= tries) throw e;
-        await new Promise((ok) => setTimeout(ok, retryDelay(null, attempt)));
+        if (aborted() || attempt >= tries) throw e;
+        await wait(retryDelay(null, attempt));
+        if (aborted()) throw abortErr();
         continue;
       }
       if (!RETRY_STATUS.has(res.status) || attempt >= tries) return res;
       await res.text().catch(() => '');
-      await new Promise((ok) => setTimeout(ok, retryDelay(res, attempt)));
-      if (signal?.aborted || opts.signal?.aborted) return res;
+      await wait(retryDelay(res, attempt));
+      if (aborted()) throw abortErr();
     }
   }
 

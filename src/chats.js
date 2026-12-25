@@ -68,7 +68,9 @@ function cleanMessages(v, depth = 0) {
       if (Array.isArray(m.applied)) out.applied = m.applied.slice(0, 50).map((x) => str(x, 400));
       if (m.at) out.at = str(m.at, 40);
       // v0.17.8 : images envoyées avec le message (réduites par l'appli, 4 au plus)
-      if (Array.isArray(m.images)) {
+      // v0.20 : dans les autres versions (alts), pas d'images : relancer 8 fois ne recopie plus 8 fois les photos
+      // (l'appli remet celles du message affiché quand on change de version)
+      if (depth === 0 && Array.isArray(m.images)) {
         const imgs = m.images.filter((u) => typeof u === 'string' && u.length < 2_000_000 && /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u)).slice(0, 4);
         if (imgs.length) out.images = imgs;
       }
@@ -208,8 +210,11 @@ export class ChatStore {
         if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) { out.push(hit.chat); continue; }
         const c = JSON.parse(await fs.readFile(f, 'utf8'));
         if (c && typeof c === 'object' && !Array.isArray(c) && c.id) {
-          this.cache.set(id, { mtimeMs: st.mtimeMs, size: st.size, chat: c });
-          out.push(c);
+          // v0.20 : en mémoire, une copie légère (le texte seul, sans images ni pièces jointes ni versions)
+          const { messages = [], ...meta } = c;
+          const light = { ...meta, messages: (Array.isArray(messages) ? messages : []).map((m) => ({ role: m?.role, content: String(m?.content || '').slice(0, 20_000) })) };
+          this.cache.set(id, { mtimeMs: st.mtimeMs, size: st.size, chat: light });
+          out.push(light);
         }
       } catch { /* fichier abîmé : ignoré */ }
     }
@@ -263,8 +268,10 @@ export class ChatStore {
     }
   }
 
-  async write(chat) {
-    chat.rev = (Number(chat.rev) || 0) + 1; // v0.20 : numéro de version, pour repérer deux onglets qui écrivent
+  async write(chat, { bump = true } = {}) {
+    // v0.20 : numéro de version des messages, pour repérer deux onglets qui écrivent (épingler, renommer, ranger
+    // ne le changent pas : l'onglet ouvert peut continuer à enregistrer)
+    if (bump || !chat.rev) chat.rev = (Number(chat.rev) || 0) + 1;
     await writeJsonAtomic(this.file(chat.id), chat, { mode: 0o600, space: 0 });
     this.cache.delete(chat.id);
     return chat;
@@ -308,7 +315,7 @@ export class ChatStore {
         if (!sameTalk(before, chat.messages)) chat.updated = new Date().toISOString();
         if (!chat.title) chat.title = autoTitle(chat.messages);
       }
-      return this.write(chat);
+      return this.write(chat, { bump: 'messages' in body });
     });
   }
 
@@ -413,6 +420,7 @@ export class ChatStore {
         const chat = { id: crypto.randomBytes(8).toString('hex'), title: str(x.title, 120) || autoTitle(messages), folder: x.folder ? cleanFolder(x.folder) : '', mode: 'notes', context: { folders: [], notes: [] }, created: x.created || now, updated: x.updated || now, messages };
         await this.write(chat);
         out.push({ id: chat.id, title: chat.title });
+        if (out.length >= MAX_IMPORT) break;
       }
       return { imported: out.length, chats: out };
     });
@@ -425,8 +433,11 @@ export class ChatStore {
       const b = to == null ? '' : cleanFolder(to);
       if (!a) throw badRequest('Dossier manquant.', 'bad_folder');
       if (to != null && !b) throw badRequest('Donne un nom au dossier.', 'bad_folder');
-      for (const c of await this.readAll()) {
-        if (c.folder === a) { c.folder = b; await this.write(c); }
+      for (const light of await this.readAll()) {
+        if (light.folder !== a) continue;
+        const c = await this.get(light.id); // la copie entière, pas celle de la mémoire
+        c.folder = b;
+        await this.write(c, { bump: false });
       }
       const list = (await this.folderNames()).filter((x) => x !== a);
       if (b) list.push(b);

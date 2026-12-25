@@ -1201,6 +1201,9 @@ async function historyModal(path, load = notesApi.history) {
 }
 
 async function versionModal(path, x) {
+  // v0.20 : la version affichée maintenant ; si la note change pendant qu'on regarde, la remise est refusée
+  const isNote = path.toLowerCase().endsWith('.md');
+  const seen = await (isNote ? notesApi.get(path) : filesApi.get(path)).then((r) => r?.version || null, () => null);
   let d;
   try { d = await api('GET', `/api/v1/history/diff?path=${encodeURIComponent(path)}&hash=${encodeURIComponent(x.hash)}`); } catch (e) { return toast(T(e.message), { err: true }); }
   const lines = String(d.diff || '').split('\n').filter((l) => !/^(?:diff --git|index |--- |\+\+\+ )/.test(l));
@@ -1212,8 +1215,7 @@ async function versionModal(path, x) {
       h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         if (!(await confirmBox(T('Remettre cette version ? La version actuelle reste dans l\'historique.'), { ok: T('Remettre'), danger: false }))) return;
         try {
-          const cur = path.toLowerCase().endsWith('.md') ? await notesApi.get(path) : null;
-          await api('POST', '/api/v1/history/restore', { body: { path, hash: x.hash, expected_version: cur?.version } });
+          await api('POST', '/api/v1/history/restore', { body: { path, hash: x.hash, expected_version: seen || undefined } });
           close(); toast(T('Version remise'));
           if (state.current?.path === path) (path.toLowerCase().endsWith('.md') ? openNote(path) : openFile(path));
         } catch (e) { toast(T(e.message), { err: true }); }

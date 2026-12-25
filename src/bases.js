@@ -98,7 +98,7 @@ export class Bases {
     const have = this.map.get(key);
     if (have) {
       await have.store.ensureFresh();
-      return have.store.usedBytes();
+      return have.store.usedBytes() + await have.store.trashBytes();
     }
     return dirBytes(this.rootOf(key));
   }

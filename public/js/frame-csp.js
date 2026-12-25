@@ -17,13 +17,13 @@ export const AI_FRAME_CSP = [
 
 const META = `<meta http-equiv="Content-Security-Policy" content="${AI_FRAME_CSP}">`;
 
-// Place la balise CSP tout en haut du document (après <head> s'il existe), avant tout script.
+// Place la balise CSP au tout début du document (après un éventuel <!doctype>) : le navigateur la range dans
+// l'en-tête implicite, avant tout script. (v0.20 : chercher « <head » attrapait aussi <header> ou un commentaire,
+// et la balise finissait dans le corps, où elle ne compte pas.)
 export function withCsp(html) {
   const s = String(html || '');
-  if (/<head[^>]*>/i.test(s)) return s.replace(/<head[^>]*>/i, (m) => `${m}${META}`);
-  if (/<html[^>]*>/i.test(s)) return s.replace(/<html[^>]*>/i, (m) => `${m}<head>${META}</head>`);
-  if (/^\s*<!doctype[^>]*>/i.test(s)) return s.replace(/^\s*<!doctype[^>]*>/i, (m) => `${m}${META}`);
-  return `${META}${s}`;
+  const m = /^\uFEFF?\s*<!doctype[^>]*>/i.exec(s);
+  return m ? `${m[0]}${META}${s.slice(m[0].length)}` : `${META}${s}`;
 }
 
 // Sandbox des pages de l'IA : scripts seulement (ni fenêtres, ni formulaires, ni pop-ups).

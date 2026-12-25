@@ -264,7 +264,7 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     description: 'Déplace ou renomme une note et met à jour les [[liens]] qui pointaient vers elle.',
     inputSchema: { from: z.string().min(1), to: z.string().min(1), expected_version: z.string().optional().describe('Version lue avant : le déplacement est refusé si la note a changé') },
     annotations: { destructiveHint: false, openWorldHint: false },
-  }, wrap(async ({ from, to, expected_version }) => json(await store.moveFile(from, to, { author, expectedVersion: expected_version }))));
+  }, wrap(async ({ from, to, expected_version }) => json(await store.move(from, to, { author, expectedVersion: expected_version }))));
 
   server.registerTool('delete_note', {
     title: 'Supprimer une note',

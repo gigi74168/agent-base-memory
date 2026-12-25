@@ -227,10 +227,26 @@ const META_V6 = new net.BlockList();
 for (const [ip, bits] of [['fe80::', 10], ['ff00::', 8], ['fd00:ec2::254', 128], ['::', 128]]) META_V6.addSubnet(ip, bits, 'ipv6');
 const META_HOSTS = /^(?:metadata(?:\.google\.internal)?|metadata\.azure\.com|instance-data(?:\.ec2\.internal)?)$/i;
 
+// v0.20 : une adresse IPv6 qui porte une IPv4 (::ffff:a9fe:a9fe, ::a9fe:a9fe, 64:ff9b::…) → cette IPv4
+function embeddedV4(s) {
+  if (net.isIP(s) !== 6) return null;
+  let [head, tail = ''] = s.toLowerCase().split('::');
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  const conv = (str) => str ? str.split(':').flatMap((g) => (g.includes('.') ? (() => { const b = g.split('.').map(Number); return [((b[0] << 8) | b[1]).toString(16), ((b[2] << 8) | b[3]).toString(16)]; })() : [g])) : [];
+  const h = conv(head); const t = conv(tail);
+  const groups = s.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h;
+  if (groups.length !== 8) return dotted ? dotted[1] : null;
+  const n = groups.map((g) => parseInt(g || '0', 16));
+  const mapped = n.slice(0, 5).every((x) => x === 0) && (n[5] === 0xffff || n[5] === 0);
+  const nat64 = n[0] === 0x64 && n[1] === 0xff9b && n.slice(2, 6).every((x) => x === 0);
+  if (!mapped && !nat64) return null;
+  return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join('.');
+}
+
 export function isMetadataIp(ip) {
   let s = String(ip || '').replace(/^\[|\]$/g, '');
-  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(s);
-  if (m) s = m[1];
+  const v4 = embeddedV4(s);
+  if (v4 && v4 !== '0.0.0.1') s = v4; // « ::1 » (localhost) reste de l'IPv6
   const v = net.isIP(s);
   if (v === 4) return META_V4.check(s, 'ipv4');
   if (v === 6) return META_V6.check(s, 'ipv6');

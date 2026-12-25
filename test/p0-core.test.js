@@ -298,7 +298,11 @@ test('CORE-04 : écriture incrémentale sans scan(), lock libéré avant git, re
     const tokLea = (await s.req('POST', '/api/v1/tokens', { useCookie: false, headers: { Cookie: lea.cookie, 'X-ABM': '1' }, body: { name: 'lea', scope: 'write', base: 'shared' } })).json.token;
     const sharedP1 = await s.req('PUT', '/api/v1/notes/Collab.md', { token: tokPaul, body: { content: '# paul' } });
     assert.equal(sharedP1.status, 201);
-    const sharedP2 = await s.req('PUT', '/api/v1/notes/Collab.md', { token: tokLea, body: { content: '# paul + lea' } });
+    // v0.20 : un agent qui remplace une note existante sans sa version est arrêté (pas d'écrasement à l'aveugle)
+    const blind = await s.req('PUT', '/api/v1/notes/Collab.md', { token: tokLea, body: { content: '# lea seule' } });
+    assert.equal(blind.status, 409);
+    assert.match(JSON.stringify(blind.json), /version_required/);
+    const sharedP2 = await s.req('PUT', '/api/v1/notes/Collab.md', { token: tokLea, body: { content: '# paul + lea', expected_version: sharedP1.json.version } });
     assert.equal(sharedP2.status, 200);
     const hCollab = await s.req('GET', '/api/v1/notes/Collab.md/history', { token: tokPaul });
     assert.ok(hCollab.json.history.some((v) => v.author === 'paul'));

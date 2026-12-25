@@ -91,6 +91,7 @@ function buildPage(ctx) {
   let data = { chats: [], folders: [] };
   let cur = null; // le chat ouvert (complet), ou un brouillon sans id
   let busy = null; // AbortController de la réponse en cours
+  const running = new Map(); // v0.20 : id du chat → { chat, ctrl } des réponses encore en route (rouvrir les retrouve)
   let filter = '';
   const closed = new Set(JSON.parse(localStorage.getItem('abm-chat-closed') || '[]'));
 
@@ -482,7 +483,8 @@ function buildPage(ctx) {
     try {
       const r = await api('PATCH', `/api/v1/chats/${c.id}`, { body });
       const entry = data.chats.find((x) => x.id === c.id) || c;
-      Object.assign(entry, { title: r.title, folder: r.folder, updated: r.updated, pinned: r.pinned === true, archived: r.archived === true });
+      Object.assign(entry, { title: r.title, folder: r.folder, updated: r.updated, pinned: r.pinned === true, archived: r.archived === true, rev: r.rev });
+      if (cur?.id === c.id && Number.isInteger(r.rev)) cur.rev = r.rev;
       if (cur?.id === c.id) { cur.title = r.title; cur.folder = r.folder || ''; cur.pinned = r.pinned === true; drawHead(); }
       drawList();
     } catch (e) { toast(T(e.message), { err: true }); }
@@ -823,7 +825,10 @@ function buildPage(ctx) {
     const pick = all[to];
     if (!pick) return;
     const rest = all.filter((_, k) => k !== to);
-    cur.messages.splice(at, cur.messages.length - at, { ...pick[0], alts: rest, alti: to }, ...pick.slice(1));
+    // v0.20 : les versions gardées n'ont pas d'images : même question → mêmes images
+    const head = { ...pick[0], alts: rest, alti: to };
+    if (!head.images && first.images && head.role === 'user' && head.content === first.content) head.images = first.images;
+    cur.messages.splice(at, cur.messages.length - at, head, ...pick.slice(1));
     drawMsgs();
     if (cur.id) save({ messages: bare(cur.messages) });
   }
@@ -1090,12 +1095,14 @@ function buildPage(ctx) {
     chat.messages.push(answer);
     const ctrl = new AbortController();
     busy = ctrl; stop.hidden = false; send.hidden = true;
+    const track = () => { if (chat.id) running.set(chat.id, { chat, ctrl }); };
+    track();
     drawHead(); drawMsgs();
     // la discussion est créée sur le serveur au premier message
     if (!chat.id && !chat.temp) {
       try {
         const c = await api('POST', '/api/v1/chats', { body: { folder: chat.folder || undefined, context: chat.context, messages: [chat.messages[0]] } });
-        chat.id = c.id; chat.title = c.title; chat.rev = c.rev;
+        chat.id = c.id; chat.title = c.title; chat.rev = c.rev; track();
         if (cur === chat && root.isConnected) history.replaceState({}, '', `/chat/${c.id}`);
         data.chats.unshift({ id: c.id, title: c.title, folder: c.folder, updated: c.updated });
         if (cur === chat) drawHead();
@@ -1182,6 +1189,7 @@ function buildPage(ctx) {
       answer.thought = think.done({ stopped: ctrl.signal.aborted }); delete answer.live;
       if (answer.run) { answer.search = answer.run.done({ stopped: ctrl.signal.aborted }); delete answer.run; }
       answer.done = true; answer.at = new Date().toISOString();
+      if (running.get(chat.id)?.ctrl === ctrl) running.delete(chat.id);
       if (busy === ctrl) { busy = null; stop.hidden = true; send.hidden = false; }
       if (root.isConnected && cur === chat) { drawHead(); drawMsgs(); }
       if (chat.id) await save({ messages: bare(chat.messages) }, chat);
@@ -1212,6 +1220,10 @@ function buildPage(ctx) {
     const before = cur;
     if (!id || id === 'new' || id === 'temp') {
       cur = { id: null, title: '', folder: id === 'new' ? (params.get('folder') || '') : '', context: { folders: [], notes: [] }, messages: [], ...(id === 'temp' ? { temp: true } : {}) };
+    } else if (running.has(id)) {
+      // v0.20 : sa réponse est encore en route : on reprend le même chat (rien de rechargé, Arrêter revient)
+      const r = running.get(id);
+      cur = r.chat; busy = r.ctrl; stop.hidden = false; send.hidden = true;
     } else {
       try { cur = await api('GET', `/api/v1/chats/${encodeURIComponent(id)}`); } catch (e) {
         toast(e.status === 404 ? T('Chat introuvable') : T(e.message), { err: true });

@@ -124,7 +124,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const content = isText ? req.body : req.body?.content;
     const ifMatch = (req.get('If-Match') || '').replace(/^W\//, '').replace(/"/g, '') || null;
     const expectedVersion = (!isText && req.body?.expected_version) || ifMatch;
-    const out = await req.store.write(pathParam(req), content, { mode: 'upsert', expectedVersion, author: authorOf(req) });
+    // v0.20 : un agent (jeton) qui remplace une note existante doit donner sa version (ou overwrite=true exprès)
+    const requireVersion = req.principal?.kind === 'token' && !(req.body?.overwrite === true || req.query.overwrite === 'true');
+    const out = await req.store.write(pathParam(req), content, { mode: 'upsert', expectedVersion, requireVersion, author: authorOf(req) });
     res.status(out.created ? 201 : 200).set('ETag', `"${out.version}"`).json(out);
   }));
 
@@ -205,7 +207,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const isText = typeof req.body === 'string';
     const content = isText ? req.body : req.body?.content;
     const ifMatch = (req.get('If-Match') || '').replace(/^W\//, '').replace(/"/g, '') || null;
-    const out = await req.store.writeText(pathParam(req), content, { expectedVersion: (!isText && req.body?.expected_version) || ifMatch, author: authorOf(req) });
+    const requireVersion = req.principal?.kind === 'token' && !(req.body?.overwrite === true || req.query.overwrite === 'true');
+    const out = await req.store.writeText(pathParam(req), content, { expectedVersion: (!isText && req.body?.expected_version) || ifMatch, requireVersion, author: authorOf(req) });
     res.status(out.created ? 201 : 200).set('ETag', `"${out.version}"`).json(out);
   }));
   r.post('/files', write,
