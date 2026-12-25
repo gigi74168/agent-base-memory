@@ -2,6 +2,23 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.18.6] - 2026-12-25
+
+### Ajouté
+- **Keenable** devient un moteur de recherche web, à choisir dans Réglages › IA et chatbot › Moteur de recherche. Il marche sans clé, ou avec une clé gratuite. DuckDuckGo prend le relais s'il ne répond pas, et « Tester la recherche » dit ce qui bloque.
+- **Chats temporaires** : jamais enregistrés sur le serveur, absents de la liste, sans note 👍 / 👎. « Garder ce chat » l'ajoute à ta liste, et tu as quelques secondes pour le récupérer en le quittant.
+- **Épingler un chat**, et **chercher dans le texte des chats** (accents ignorés), plus seulement dans les titres.
+- **« Comment ça marche ? »** en bas de la liste, et quatre façons de commencer sur un chat vide : interroger tes notes, chercher sur internet, créer un document, choisir ce que l'IA lit.
+- Raccourci **Ctrl+Maj+O** : nouveau chat.
+
+### Modifié
+- **Liste des chats refaite** : un grand bouton « Nouveau chat », puis les épinglés, les dossiers, et le reste par date (Aujourd'hui, Hier, 7 derniers jours…). Chaque chat et chaque dossier a son bouton « … », et un chat se glisse dans un dossier à la souris.
+- **Une seule barre en haut du chat** au lieu de trois. Sur ordinateur, la liste des chats prend la place des fichiers (Ctrl+B les montre) et peut se cacher. Sur téléphone, « Nouveau chat » est aussi dans le chat ouvert.
+- Renommer, ranger, épingler ou noter un chat ne le fait plus remonter dans la liste.
+
+### Corrigé
+- Ouvrir un autre chat pendant une réponse ne perd plus la question ni le début de la réponse.
+
 ## [0.18.5] - 2026-12-24
 
 ### Ajouté

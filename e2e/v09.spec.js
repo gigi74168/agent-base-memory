@@ -54,20 +54,20 @@ test('chat : dossier de discussions, « Lire un dossier », la discussion est ga
 
   await page.goto('/chat/new');
   await expect(page.locator('.chat-main')).toBeVisible();
-  await expect(page.locator('.chat-context')).toContainText('L\'IA cherche dans toute ta base.');
+  await expect(page.locator('.chat-context')).toBeHidden();
 
-  // un dossier pour ranger la discussion, choisi dans la liste du haut
-  await page.locator('.chat-folder-sel').selectOption('__new');
-  await page.locator('.modal input').fill(box);
-  await page.locator('.modal input').press('Enter');
-  await expect(page.locator('.chat-folder-sel')).toHaveValue(box);
+  // un chat commencé dans un dossier (« + » du dossier)
+  await request.post('/api/v1/chat-folders', { headers: H, data: { name: box } });
+  await page.goto(`/chat/new?folder=${encodeURIComponent(box)}`);
+  await expect(page.locator('[data-chat-in-folder]')).toHaveText(box);
 
   // l'IA lit seulement le dossier « stage »
-  await page.locator('[data-chat-add-folder]').click();
+  await page.locator('[data-chat-start="read"]').click();
+  await page.getByRole('menuitem', { name: 'Lire un dossier' }).click();
   await page.locator(`.modal [data-folder="${stage}"]`).click();
   await page.locator('.modal').getByRole('button', { name: 'Lire ce dossier' }).click();
   await expect(page.locator(`.chat-ctx-chip[data-ctx="${stage}"]`)).toBeVisible();
-  await expect(page.locator('.chat-context')).toContainText('L\'IA lit :');
+  await expect(page.locator('.chat-context')).toContainText('L\'IA lit seulement :');
 
   await page.locator('.chat-input').fill('Combien de câbles il reste ?');
   await page.locator('.chat-send').click();
@@ -86,12 +86,12 @@ test('chat : dossier de discussions, « Lire un dossier », la discussion est ga
   }).toBe(box);
   await page.reload();
   await expect(page.locator('.chat-msg')).toHaveCount(2);
-  await expect(page.locator('.chat-folder-sel')).toHaveValue(box);
+  await expect(page.locator('[data-chat-in-folder]')).toHaveText(box);
   await expect(page.locator(`.chat-ctx-chip[data-ctx="${stage}"]`)).toBeVisible();
 
   // on ne lit plus le dossier
   await page.locator(`.chat-ctx-chip[data-ctx="${stage}"] .chip-x`).click();
-  await expect(page.locator('.chat-context')).toContainText('L\'IA cherche dans toute ta base.');
+  await expect(page.locator('.chat-context')).toBeHidden();
 
   // la liste : la discussion est dans son dossier
   if (pn !== 'ordinateur') await page.locator('.chat-back').click();
@@ -99,18 +99,21 @@ test('chat : dossier de discussions, « Lire un dossier », la discussion est ga
   await expect(group.locator(`.chat-item[data-chat="${id}"]`)).toBeVisible();
 
   if (pn === 'ordinateur') {
-    // renommer puis supprimer le dossier : la discussion passe dans « Sans dossier »
-    await group.locator('[data-chat-folder-rename]').click();
+    // renommer puis supprimer le dossier : le chat revient dans la liste
+    await group.locator('[data-chat-folder-more]').click();
+    await page.getByRole('menuitem', { name: 'Renommer le dossier' }).click();
     await page.locator('.modal input').fill(`${box} bis`);
     await page.locator('.modal input').press('Enter');
-    await expect(page.locator('.chat-folder-sel')).toHaveValue(`${box} bis`);
+    await expect(page.locator('[data-chat-in-folder]')).toHaveText(`${box} bis`);
     const g2 = page.locator(`.chat-group[data-chat-folder="${box} bis"]`);
-    await g2.locator('[data-chat-folder-delete]').click();
+    await g2.locator('[data-chat-folder-more]').click();
+    await page.getByRole('menuitem', { name: 'Supprimer le dossier' }).click();
     await page.locator('.modal').getByRole('button', { name: 'Supprimer le dossier' }).click();
     await expect(g2).toHaveCount(0);
-    await expect(page.locator('.chat-folder-sel')).toHaveValue('');
+    await expect(page.locator('[data-chat-in-folder]')).toBeHidden();
     // supprimer la discussion
-    await page.locator('[data-chat-delete]').click();
+    await page.locator('[data-chat-more]').click();
+    await page.getByRole('menuitem', { name: 'Supprimer' }).click();
     await page.locator('.modal [data-confirm-delete]').click();
     await expect(page).toHaveURL(/\/chat$/);
     await expect(page.locator(`.chat-item[data-chat="${id}"]`)).toHaveCount(0);

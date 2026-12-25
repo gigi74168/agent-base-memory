@@ -15,6 +15,8 @@ Ce que d'autres projets font, ce qu'on en a gardé pour la v0.18.5, et ce qu'on 
 | [trafilatura](https://github.com/adbar/trafilatura), [htmldate](https://github.com/adbar/htmldate) | paquets PyPI 2.4.0 et 1.11.0 | Retire les commentaires, trouve les dates écrites en toutes lettres, essaie l'UTF-8 avant de deviner l'encodage. |
 | [Tavily](https://docs.tavily.com/documentation/api-reference/endpoint/search) | [mode sans clé](https://docs.tavily.com/documentation/keyless), paquet npm `@tavily/core` | L'en-tête `X-Tavily-Access-Mode: keyless` est officiel. La date ne vient que si on la demande. |
 
+**Ajouté en v0.18.6 : [Keenable](https://docs.keenable.ai/api-reference/search.md).** `POST /v1/search` avec `X-API-Key`, ou `/v1/search/public` sans clé avec `X-Keenable-Title` (nom de l'appli, sinon 400). Ses « cartes » sont coupées (`disable_cards`) : leur adresse expire au bout d'un jour, la source serait morte. `published_after` écarte les pages sans date.
+
 ## Ce que dit le code de SearXNG
 
 - Sans `json` dans `search.formats`, il répond **403**. C'est le réglage d'origine.

@@ -1,8 +1,9 @@
-// L'écran de chat (/chat) : la liste des discussions à gauche, rangées dans des dossiers,
-// et la discussion à droite. On peut faire lire à l'IA un dossier ou des notes de la base
+// L'écran de chat (/chat) : la liste des chats à gauche (épinglés, dossiers, puis par date),
+// et le chat ouvert à droite. Un chat temporaire (/chat/temp) reste dans la page : rien n'est
+// envoyé à /chats, il disparaît quand on le quitte. On peut faire lire à l'IA un dossier ou des notes de la base
 // (« Lire un dossier », « Lire une note ») : elle répond surtout à partir de ça.
-// Les discussions sont gardées sur le serveur, une liste par compte.
-// Sur téléphone : la liste, puis la discussion en plein écran avec un bouton retour.
+// Les autres chats sont gardés sur le serveur, une liste par compte.
+// Sur téléphone : la liste, puis le chat en plein écran avec un bouton retour.
 import { T, LOCALE } from './i18n.js';
 import { h, ico, toast, isMobile } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
@@ -11,13 +12,14 @@ import { revealWords } from './ai-reveal.js';
 import { streamChat, codeBlocks, lineDiff } from './ai-stream.js';
 import { thinking, thoughtView, stepsFor } from './ai-thinking.js';
 import { webRun, webView, webLinks, favicon } from './ai-web.js';
-import { popover } from './editors/common.js';
+import { popover, contextMenu } from './editors/common.js';
 import { contextMeter, deleteButton, questionnaire, npsStrip, calm } from './fx.js';
 import { composerPanel } from './composer.js';
 import { docKind, docPreview, docSummary, docEditPrompt, codeFirst, DOC_LABEL, DOC_ICON } from './doc-preview.js';
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
 const ROOT = '';
+const bare = (list) => list.map(({ done, live, run, ...m }) => m); // les messages sans ce qui ne vit que dans la page
 const nameOf = (p) => p.split('/').pop();
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 const fmtBytes = (n) => (n >= 1024 ? `${Math.max(1, Math.round(n / 1024))} ${T('Ko')}` : `${n} o`);
@@ -80,27 +82,37 @@ export async function showChatPage(ctx, id) {
   page = buildPage(ctx);
   await page.start(id);
 }
-export function leaveChatPage() { page?.abort(); page = null; }
+export function leaveChatPage() { const old = page; page = null; old?.leave(); }
 
 function buildPage(ctx) {
   const { go, state } = ctx;
   let data = { chats: [], folders: [] };
-  let cur = null; // la discussion ouverte (complète), ou un brouillon sans id
+  let cur = null; // le chat ouvert (complet), ou un brouillon sans id
   let busy = null; // AbortController de la réponse en cours
   let filter = '';
   const closed = new Set(JSON.parse(localStorage.getItem('abm-chat-closed') || '[]'));
 
-  const search = h('input', { class: 'input chat-search', type: 'search', placeholder: T('Chercher une discussion…'), 'aria-label': T('Chercher une discussion'), autocomplete: 'off' });
-  const listEl = h('nav', { class: 'chat-list', 'aria-label': T('Discussions') });
-  const side = h('aside', { class: 'chat-side' },
+  const search = h('input', { class: 'input chat-search', type: 'search', placeholder: T('Chercher un chat…'), 'aria-label': T('Chercher un chat'), autocomplete: 'off' });
+  const listEl = h('nav', { class: 'chat-list', 'aria-label': T('Chats') });
+  const hideBtn = h('button', { class: 'icon-btn small chat-side-hide', type: 'button', title: T('Cacher la liste des chats'), 'aria-label': T('Cacher la liste des chats'), 'data-chat-side': 'hide', onclick: () => setSide(false) }, ico('sidebar', 'ic-s'));
+  const tempSide = h('button', { class: 'chat-temp-row', type: 'button', 'data-chat-temp': '', onclick: () => go('/chat/temp') }, ico('eye-off', 'ic-s'), h('span', { text: T('Chat temporaire') }), h('small', { text: T('rien n\'est gardé') }));
+  const side = h('aside', { class: 'chat-side', 'aria-label': T('Liste des chats') },
+    h('div', { class: 'chat-side-top' }, h('b', { text: T('Chats') }), hideBtn),
     h('div', { class: 'chat-side-head' },
-      h('button', { class: 'btn primary chat-new', type: 'button', 'data-chat-new': '', onclick: () => go('/chat/new') }, ico('plus', 'ic-s'), T('Nouvelle discussion')),
-      h('button', { class: 'icon-btn', type: 'button', title: T('Nouveau dossier'), 'aria-label': T('Nouveau dossier'), 'data-chat-new-folder': '', onclick: () => newFolder() }, ico('folder'))),
-    search, listEl);
-  const titleIn = h('input', { class: 'chat-title', 'aria-label': T('Titre de la discussion'), placeholder: T('Nouvelle discussion'), maxlength: 120 });
-  const folderSel = h('select', { class: 'input chat-folder-sel', 'aria-label': T('Dossier de la discussion') });
-  const delBtn = h('button', { class: 'icon-btn', type: 'button', title: T('Supprimer la discussion'), 'aria-label': T('Supprimer la discussion'), 'data-chat-delete': '' }, ico('trash'));
-  const backBtn = h('button', { class: 'icon-btn only-mobile chat-back', type: 'button', 'aria-label': T('Retour aux discussions'), onclick: () => go('/chat') }, ico('arrow-left'));
+      h('button', { class: 'btn primary chat-new', type: 'button', 'data-chat-new': '', onclick: () => go('/chat/new') }, ico('plus', 'ic-s'), T('Nouveau chat')),
+      tempSide),
+    search, listEl,
+    h('button', { class: 'chat-help', type: 'button', 'data-chat-help': '', onclick: () => help() }, ico('lightbulb', 'ic-s'), T('Comment ça marche ?')));
+  // en-tête du chat ouvert : une seule barre, avec seulement ce qui sert à ce moment-là
+  const titleIn = h('input', { class: 'chat-title', 'aria-label': T('Titre du chat'), placeholder: T('Nouveau chat'), maxlength: 120 });
+  const titleTxt = h('b', { class: 'chat-title-txt' });
+  const folderBtn = h('button', { class: 'chat-in-folder', type: 'button', 'data-chat-in-folder': '', onclick: () => moveChat(cur) });
+  const tempBtn = h('button', { class: 'btn ghost small chat-temp-btn', type: 'button', 'data-chat-temp-toggle': '', title: T('Un chat temporaire n\'est pas gardé dans ta liste'), onclick: () => go(cur?.temp ? '/chat/new' : '/chat/temp') }, ico('eye-off', 'ic-s'), T('Temporaire'));
+  const keepBtn = h('button', { class: 'btn ghost small', type: 'button', 'data-chat-keep': '', title: T('L\'ajouter à la liste de tes chats'), onclick: () => keepChat(cur) }, ico('bookmark', 'ic-s'), T('Garder ce chat'));
+  const newBtn = h('button', { class: 'icon-btn chat-new-top', type: 'button', title: T('Nouveau chat'), 'aria-label': T('Nouveau chat'), 'data-chat-new-top': '', onclick: () => go('/chat/new') }, ico('plus'));
+  const moreBtn = h('button', { class: 'icon-btn', type: 'button', title: T('Options du chat'), 'aria-label': T('Options du chat'), 'aria-haspopup': 'menu', 'data-chat-more': '', onclick: () => popover(moreBtn, chatMenu(data.chats.find((x) => x.id === cur.id) || cur), { label: T('Options du chat') }) }, ico('dots-horizontal'));
+  const showBtn = h('button', { class: 'icon-btn chat-side-show', type: 'button', title: T('Afficher la liste des chats'), 'aria-label': T('Afficher la liste des chats'), 'data-chat-side': 'show', onclick: () => setSide(true) }, ico('sidebar'));
+  const backBtn = h('button', { class: 'icon-btn only-mobile chat-back', type: 'button', title: T('Retour aux chats'), 'aria-label': T('Retour aux chats'), onclick: () => go('/chat') }, ico('arrow-left'));
   const ctxBar = h('div', { class: 'chat-context', 'aria-label': T('Ce que l\'IA lit') });
   const msgsEl = h('div', { class: 'chat-msgs', role: 'log', 'aria-live': 'polite' });
   const input = h('textarea', { class: 'input chat-input', rows: 1, placeholder: T('Écris ton message…'), 'aria-label': T('Message pour l\'assistant') });
@@ -247,81 +259,150 @@ function buildPage(ctx) {
   composer.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); composer.classList.add('drop'); } });
   composer.addEventListener('dragleave', () => composer.classList.remove('drop'));
   composer.addEventListener('drop', (e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); composer.classList.remove('drop'); addFiles([...e.dataTransfer.files]); });
-  const main = h('section', { class: 'chat-main', 'aria-label': T('Discussion') },
-    h('header', { class: 'chat-head' }, backBtn, titleIn, folderSel, delBtn),
+  const main = h('section', { class: 'chat-main', 'aria-label': T('Chat') },
+    h('header', { class: 'topbar chat-head' }, backBtn, showBtn, folderBtn, titleTxt, titleIn, tempBtn, keepBtn, newBtn, moreBtn),
     ctxBar, msgsEl,
     h('footer', { class: 'chat-foot' }, panel.el,
       h('p', { class: 'chat-hint', text: T('L\'IA peut se tromper : vérifie ce qui compte.') })));
   const blocked = h('div', { class: 'chat-blocked', hidden: true });
   const layout = h('div', { class: 'chat-layout' }, side, main, blocked);
   const root = h('div', { class: 'view chat-view' }, layout);
+  // ordinateur : la liste se cache (le choix est gardé sur l'appareil)
+  function setSide(on) {
+    layout.classList.toggle('side-off', !on);
+    try { localStorage.setItem('abm-chat-side', on ? '1' : '0'); } catch { /* stockage plein */ }
+    (on ? hideBtn : showBtn).focus({ preventScroll: true });
+  }
+  if (localStorage.getItem('abm-chat-side') === '0') layout.classList.add('side-off');
 
   // ---------- liste ----------
-  function drawList() {
-    const q = filter.trim().toLowerCase();
-    const shown = data.chats.filter((c) => !q || (c.title || '').toLowerCase().includes(q));
-    const groups = [...data.folders.map((f) => [f, shown.filter((c) => c.folder === f)]), [ROOT, shown.filter((c) => !c.folder || !data.folders.includes(c.folder))]];
-    listEl.replaceChildren();
-    for (const [folder, chats] of groups) {
-      if (q && !chats.length) continue;
-      const isRoot = folder === ROOT;
-      if (isRoot && !chats.length && data.folders.length) continue;
-      const open = q || !closed.has(folder);
-      const items = h('ul', { class: 'chat-items', hidden: !open }, ...chats.map((c) => h('li', {},
-        withMenu(h('a', { class: `chat-item${cur?.id === c.id ? ' on' : ''}`, href: `/chat/${c.id}`, 'data-chat': c.id, 'aria-current': cur?.id === c.id ? 'page' : null,
-          onclick: (e) => { e.preventDefault(); go(`/chat/${c.id}`); } },
-        h('span', { class: 'chat-item-title', text: c.title || T('Nouvelle discussion') }),
-        h('small', { text: fmtWhen(c.updated) })), c))));
-      if (!chats.length) items.append(h('li', { class: 'chat-none', text: T('Aucune discussion ici.') }));
-      if (isRoot && !data.folders.length) { listEl.append(items); continue; }
-      const toggle = h('button', { class: 'chat-group-name', type: 'button', 'aria-expanded': String(Boolean(open)), onclick: () => {
-        if (closed.has(folder)) closed.delete(folder); else closed.add(folder);
-        localStorage.setItem('abm-chat-closed', JSON.stringify([...closed]));
-        drawList();
-      } }, ico(open ? 'chevron-down' : 'chevron-right', 'ic-s'), ico('folder', 'ic-s'), h('span', { text: isRoot ? T('Sans dossier') : folder }), h('small', { text: String(chats.length) }));
-      const tools = isRoot ? [] : [
-        h('button', { class: 'icon-btn small', type: 'button', title: T('Nouvelle discussion dans ce dossier'), 'aria-label': T('Nouvelle discussion dans {name}', { name: folder }), onclick: () => go(`/chat/new?folder=${encodeURIComponent(folder)}`) }, ico('plus', 'ic-s')),
-        h('button', { class: 'icon-btn small', type: 'button', title: T('Renommer le dossier'), 'aria-label': T('Renommer le dossier {name}', { name: folder }), 'data-chat-folder-rename': folder, onclick: () => renameFolder(folder) }, ico('pen', 'ic-s')),
-        h('button', { class: 'icon-btn small', type: 'button', title: T('Supprimer le dossier'), 'aria-label': T('Supprimer le dossier {name}', { name: folder }), 'data-chat-folder-delete': folder, onclick: () => deleteFolder(folder) }, ico('trash', 'ic-s')),
-      ];
-      listEl.append(h('div', { class: 'chat-group', 'data-chat-folder': folder }, h('div', { class: 'chat-group-head' }, toggle, ...tools), items));
-    }
-    if (!data.chats.length) listEl.append(h('p', { class: 'chat-empty-list', text: T('Tes discussions s\'afficheront ici.') }));
+  const FOLDER_MAX = 5; // chats montrés par dossier avant « Voir les autres »
+  const unfolded = new Set();
+  let found = null; // { q, results } : ce que le serveur a trouvé dans le texte des chats
+  const row = (c, snippet = '') => {
+    const a = h('a', { class: `chat-item${cur?.id === c.id ? ' on' : ''}`, href: `/chat/${c.id}`, 'data-chat': c.id, title: new Date(c.updated).toLocaleString(LOCALE, { dateStyle: 'long', timeStyle: 'short' }), 'aria-current': cur?.id === c.id ? 'page' : null,
+      onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go(`/chat/${c.id}`); } },
+    h('span', { class: 'chat-item-title', text: c.title || T('Nouveau chat') }), snippet ? h('small', { text: snippet }) : '');
+    a.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/x-abm-chat', c.id); e.dataTransfer.effectAllowed = 'move'; });
+    contextMenu(a, () => chatMenu(c), { label: T('Options du chat') });
+    const more = h('button', { class: 'icon-btn small chat-item-more', type: 'button', title: T('Options du chat'), 'aria-label': T('Options de « {name} »', { name: c.title || T('Nouveau chat') }), 'aria-haspopup': 'menu', 'data-chat-item-more': c.id, onclick: () => popover(more, chatMenu(c), { label: T('Options du chat') }) }, ico('dots-horizontal', 'ic-s'));
+    return h('li', { class: `chat-row${cur?.id === c.id ? ' on' : ''}` }, a, more);
+  };
+  const items = (list) => h('ul', { class: 'chat-items' }, ...list.map((c) => row(c)));
+  // « Aujourd'hui », « Hier », « 7 derniers jours », « 30 derniers jours », puis par mois
+  function dayGroup(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(+d)) return T('Plus ancien');
+    const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+    const days = Math.round((midnight(new Date()) - midnight(d)) / 86400000);
+    if (days <= 0) return T('Aujourd\'hui');
+    if (days === 1) return T('Hier');
+    if (days <= 7) return T('7 derniers jours');
+    if (days <= 30) return T('30 derniers jours');
+    const m = d.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' });
+    return m[0].toUpperCase() + m.slice(1);
   }
-  // clic droit (ou appui long sur téléphone) sur une discussion : renommer, déplacer, supprimer
-  function withMenu(a, c) {
-    const openMenu = (at) => popover(at, [
-      { label: T('Renommer'), icon: 'pen', run: () => renameChat(c) },
-      { label: T('Déplacer vers…'), icon: 'folder', run: () => moveChat(c) },
-      '-',
-      { label: T('Supprimer'), icon: 'trash', danger: true, run: () => confirmDelete(c) },
-    ], { label: T('Discussion') });
-    a.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); });
-    let timer = 0; let fired = false; let sx = 0; let sy = 0;
-    a.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;
-      fired = false; sx = e.clientX; sy = e.clientY;
-      timer = setTimeout(() => { fired = true; navigator.vibrate?.(10); openMenu({ x: sx, y: sy }); }, 500);
+  // déposer un chat sur un dossier l'y range ; sur les chats par date, il en sort
+  function dropZone(el, folder) {
+    const has = (e) => [...(e.dataTransfer?.types || [])].includes('text/x-abm-chat');
+    el.addEventListener('dragover', (e) => { if (has(e)) { e.preventDefault(); el.classList.add('drop'); } });
+    el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+    el.addEventListener('drop', (e) => {
+      if (!has(e)) return;
+      e.preventDefault(); el.classList.remove('drop');
+      const c = data.chats.find((x) => x.id === e.dataTransfer.getData('text/x-abm-chat'));
+      if (c && (c.folder || '') !== folder) patchChat(c, { folder });
     });
-    const cancel = () => clearTimeout(timer);
-    a.addEventListener('pointerup', cancel);
-    a.addEventListener('pointercancel', cancel);
-    a.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 10) cancel(); });
-    // après un appui long, le doigt levé ne doit pas ouvrir la discussion
-    a.addEventListener('click', (e) => { if (fired) { e.preventDefault(); e.stopImmediatePropagation(); fired = false; } }, true);
-    return a;
+    return el;
   }
+  const heading = (text, ...tools) => h('div', { class: 'chat-sec' }, h('span', { text }), ...tools);
+  function drawList() {
+    const q = filter.trim();
+    if (q) return drawFound(q);
+    const at = listEl.scrollTop;
+    const out = [];
+    const pinned = data.chats.filter((c) => c.pinned);
+    if (pinned.length) out.push(h('section', { 'data-chat-group': 'pinned' }, heading(T('Épinglés')), items(pinned)));
+    const rest = data.chats.filter((c) => !c.pinned);
+    if (data.folders.length) {
+      out.push(h('section', { 'data-chat-group': 'folders' },
+        heading(T('Dossiers'), h('button', { class: 'icon-btn small', type: 'button', title: T('Nouveau dossier'), 'aria-label': T('Nouveau dossier'), 'data-chat-new-folder': '', onclick: () => newFolder() }, ico('plus', 'ic-s'))),
+        ...data.folders.map((f) => folderBlock(f, rest.filter((c) => c.folder === f)))));
+    }
+    const loose = rest.filter((c) => !c.folder || !data.folders.includes(c.folder));
+    const byDay = new Map();
+    for (const c of loose) { const k = dayGroup(c.updated); byDay.set(k, [...(byDay.get(k) || []), c]); }
+    if (byDay.size) out.push(dropZone(h('section', { 'data-chat-group': 'dates' }, ...[...byDay].flatMap(([k, list]) => [heading(k), items(list)])), ROOT));
+    if (!data.chats.length) out.push(h('p', { class: 'chat-empty-list', text: T('Tes chats s\'afficheront ici. Pour commencer, écris ta question.') }));
+    else if (!data.folders.length) out.push(h('button', { class: 'chat-add-folder', type: 'button', 'data-chat-new-folder': '', onclick: () => newFolder() }, ico('folder', 'ic-s'), T('Nouveau dossier')));
+    listEl.replaceChildren(...out);
+    listEl.scrollTop = at;
+  }
+  function folderBlock(folder, chats) {
+    const open = !closed.has(folder);
+    const shown = unfolded.has(folder) ? chats : chats.slice(0, FOLDER_MAX);
+    const toggle = h('button', { class: 'chat-group-name', type: 'button', 'aria-expanded': String(open), onclick: () => {
+      if (closed.has(folder)) closed.delete(folder); else closed.add(folder);
+      localStorage.setItem('abm-chat-closed', JSON.stringify([...closed]));
+      drawList();
+    } }, ico(open ? 'chevron-down' : 'chevron-right', 'ic-s'), ico('folder', 'ic-s'), h('span', { text: folder }), h('small', { text: String(chats.length) }));
+    const menu = [
+      { label: T('Nouveau chat dans ce dossier'), icon: 'plus', run: () => go(`/chat/new?folder=${encodeURIComponent(folder)}`) },
+      { label: T('Renommer le dossier'), icon: 'pen', run: () => renameFolder(folder) },
+      '-',
+      { label: T('Supprimer le dossier'), icon: 'trash', danger: true, run: () => deleteFolder(folder) },
+    ];
+    const more = h('button', { class: 'icon-btn small chat-item-more', type: 'button', title: T('Options du dossier'), 'aria-label': T('Options du dossier {name}', { name: folder }), 'aria-haspopup': 'menu', 'data-chat-folder-more': folder, onclick: () => popover(more, menu, { label: T('Options du dossier') }) }, ico('dots-horizontal', 'ic-s'));
+    const head = h('div', { class: 'chat-group-head' }, toggle, more);
+    contextMenu(head, () => menu, { label: T('Options du dossier') });
+    const list = open ? items(shown) : '';
+    if (open && !chats.length) list.append(h('li', { class: 'chat-none', text: T('Aucun chat ici.') }));
+    if (open && shown.length < chats.length) list.append(h('li', {}, h('button', { class: 'chat-see-more', type: 'button', onclick: () => { unfolded.add(folder); drawList(); } }, T('Voir les {n} autres', { n: chats.length - shown.length }))));
+    return dropZone(h('div', { class: 'chat-group', 'data-chat-folder': folder }, head, list), folder);
+  }
+  // recherche : les titres tout de suite, puis ce que le serveur trouve dans le texte
+  const flat = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function drawFound(q) {
+    const words = flat(q).split(/\s+/);
+    const hits = data.chats.filter((c) => words.every((w) => flat(c.title).includes(w))).map((c) => row(c));
+    const seen = new Set(data.chats.filter((c) => words.every((w) => flat(c.title).includes(w))).map((c) => c.id));
+    if (found?.q === q) for (const x of found.results) { const c = data.chats.find((y) => y.id === x.id); if (c && !seen.has(c.id)) hits.push(row(c, x.snippet)); }
+    listEl.replaceChildren(h('section', { 'data-chat-group': 'found' }, heading(T('Résultats')), hits.length ? h('ul', { class: 'chat-items' }, ...hits)
+      : h('p', { class: 'chat-empty-list', text: found?.q === q ? T('Aucun chat trouvé.') : T('Recherche…') })));
+  }
+  let searchTimer = 0;
+  function runSearch() {
+    filter = search.value;
+    clearTimeout(searchTimer);
+    drawList();
+    const q = filter.trim();
+    if (!q) return;
+    searchTimer = setTimeout(async () => {
+      let results = [];
+      try { results = (await api('GET', `/api/v1/chats/search?q=${encodeURIComponent(q)}`)).results; } catch { /* les titres suffisent */ }
+      if (filter.trim() === q) { found = { q, results }; drawList(); }
+    }, 220);
+  }
+  // le menu d'un chat : bouton « … », clic droit ou appui long
+  const chatMenu = (c) => [
+    { label: c.pinned ? T('Ne plus épingler') : T('Épingler'), icon: 'bookmark', run: () => patchChat(c, { pinned: !c.pinned }) },
+    { label: T('Renommer'), icon: 'pen', run: () => renameChat(c) },
+    { label: T('Déplacer vers…'), icon: 'folder', run: () => moveChat(c) },
+    '-',
+    { label: T('Supprimer'), icon: 'trash', danger: true, run: () => confirmDelete(c) },
+  ];
   async function patchChat(c, body) {
     try {
       const r = await api('PATCH', `/api/v1/chats/${c.id}`, { body });
-      Object.assign(c, { title: r.title, folder: r.folder, updated: r.updated });
-      if (cur?.id === c.id) { cur.title = r.title; cur.folder = r.folder || ''; titleIn.value = r.title || ''; drawFolderSel(); }
+      const entry = data.chats.find((x) => x.id === c.id) || c;
+      Object.assign(entry, { title: r.title, folder: r.folder, updated: r.updated, pinned: r.pinned === true });
+      if (cur?.id === c.id) { cur.title = r.title; cur.folder = r.folder || ''; cur.pinned = r.pinned === true; drawHead(); }
       drawList();
     } catch (e) { toast(T(e.message), { err: true }); }
   }
   function renameChat(c) {
-    ctx.modal(T('Renommer la discussion'), (close) => {
-      const inp = h('input', { class: 'input', value: c.title || '', maxlength: 120, 'aria-label': T('Titre de la discussion') });
+    ctx.modal(T('Renommer le chat'), (close) => {
+      const inp = h('input', { class: 'input', value: c.title || '', maxlength: 120, 'aria-label': T('Titre du chat') });
       const form = h('form', {}, h('div', { class: 'field' }, inp),
         h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')), h('button', { class: 'btn primary', type: 'submit' }, T('OK'))));
       form.addEventListener('submit', (e) => { e.preventDefault(); const t = inp.value.trim(); close(); if (t && t !== c.title) patchChat(c, { title: t }); });
@@ -330,8 +411,8 @@ function buildPage(ctx) {
     });
   }
   function moveChat(c) {
-    ctx.modal(T('Déplacer la discussion'), (close) => {
-      const pick = async (f) => { close(); if (f === '__new') { f = await newFolder(); if (!f) return; } if ((c.folder || '') !== f) patchChat(c, { folder: f }); };
+    ctx.modal(T('Ranger le chat'), (close) => {
+      const pick = async (f) => { close(); if (f === '__new') { f = await newFolder(); if (!f) return; } if ((c.folder || '') === f) return; if (c.id) patchChat(c, { folder: f }); else { cur.folder = f; drawHead(); } };
       const opts = [['', T('Sans dossier')], ...data.folders.map((f) => [f, f]), ['__new', T('Nouveau dossier…')]];
       return [h('ul', { class: 'chat-move-list' }, ...opts.map(([v, label]) => h('li', {}, h('button', { class: `btn ghost${(c.folder || '') === v ? ' on' : ''}`, type: 'button', 'data-move-to': v, onclick: () => pick(v) },
         ico(v === '__new' ? 'plus' : 'folder', 'ic-s'), label)))),
@@ -339,27 +420,21 @@ function buildPage(ctx) {
     });
   }
   function confirmDelete(c) {
-    ctx.modal(T('Supprimer cette discussion ?'), (close) => [
-      h('p', { text: T('« {title} » sera supprimée pour de bon.', { title: c.title || T('Nouvelle discussion') }) }),
+    ctx.modal(T('Supprimer ce chat ?'), (close) => [
+      h('p', { text: T('« {title} » sera supprimé pour de bon.', { title: c.title || T('Nouveau chat') }) }),
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')),
         deleteButton({ attrs: { 'data-confirm-delete': '' }, run: async () => {
           close();
           try {
             await api('DELETE', `/api/v1/chats/${c.id}`);
             data.chats = data.chats.filter((x) => x.id !== c.id);
-            toast(T('Discussion supprimée'));
+            toast(T('Chat supprimé'));
             if (cur?.id === c.id) go('/chat'); else drawList();
           } catch (e) { toast(T(e.message), { err: true }); }
         } })),
     ]);
   }
-  function fmtWhen(iso) {
-    const d = new Date(iso);
-    if (Number.isNaN(+d)) return '';
-    const today = new Date().toDateString() === d.toDateString();
-    return today ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
-  }
-  async function reload() { data = await api('GET', '/api/v1/chats'); drawList(); drawFolderSel(); }
+  async function reload() { data = await api('GET', '/api/v1/chats'); drawList(); }
 
   // ---------- dossiers ----------
   function askName(title, value, label) {
@@ -376,47 +451,83 @@ function buildPage(ctx) {
   async function newFolder() {
     const name = await askName(T('Nouveau dossier'), '', T('Nom du dossier'));
     if (!name) return null;
-    try { const r = await api('POST', '/api/v1/chat-folders', { body: { name } }); closed.delete(r.folder); await reload(); return r.folder; } catch (e) { toast(T(e.message), { err: true }); return null; }
+    try { const r = await api('POST', '/api/v1/chat-folders', { body: { name } }); closed.delete(r.folder); await reload(); if (cur) drawHead(); return r.folder; } catch (e) { toast(T(e.message), { err: true }); return null; }
   }
   async function renameFolder(from) {
     const to = await askName(T('Renommer le dossier'), from, T('Nouveau nom'));
     if (!to || to === from) return;
-    try { await api('PUT', '/api/v1/chat-folders', { body: { from, to } }); if (cur?.folder === from) cur.folder = to; await reload(); } catch (e) { toast(T(e.message), { err: true }); }
+    try { await api('PUT', '/api/v1/chat-folders', { body: { from, to } }); if (cur?.folder === from) cur.folder = to; await reload(); drawHead(); } catch (e) { toast(T(e.message), { err: true }); }
   }
   function deleteFolder(folder) {
     ctx.modal(T('Supprimer le dossier « {name} » ?', { name: folder }), (close) => [
-      h('p', { text: T('Les discussions qu\'il contient ne sont pas supprimées : elles passent dans « Sans dossier ».') }),
+      h('p', { text: T('Les chats qu\'il contient ne sont pas supprimés : ils reviennent dans la liste.') }),
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')),
         h('button', { class: 'btn danger', type: 'button', onclick: async () => {
           close();
-          try { await api('PUT', '/api/v1/chat-folders', { body: { from: folder, to: null } }); if (cur?.folder === folder) cur.folder = ''; await reload(); } catch (e) { toast(T(e.message), { err: true }); }
+          try { await api('PUT', '/api/v1/chat-folders', { body: { from: folder, to: null } }); if (cur?.folder === folder) cur.folder = ''; await reload(); drawHead(); } catch (e) { toast(T(e.message), { err: true }); }
         } }, T('Supprimer le dossier'))),
     ]);
   }
-  function drawFolderSel() {
-    const value = cur?.folder || '';
-    folderSel.replaceChildren(h('option', { value: '', text: T('Sans dossier') }),
-      ...data.folders.map((f) => h('option', { value: f, text: f })),
-      h('option', { value: '__new', text: T('Nouveau dossier…') }));
-    folderSel.value = data.folders.includes(value) ? value : '';
+  // l'en-tête suit l'état du chat : neuf, temporaire, gardé
+  function drawHead() {
+    const said = cur.messages.length > 0;
+    titleIn.value = cur.title || '';
+    titleIn.hidden = !cur.id;
+    titleTxt.hidden = Boolean(cur.id);
+    titleTxt.textContent = cur.temp ? T('Chat temporaire') : T('Nouveau chat');
+    folderBtn.hidden = !cur.folder || cur.temp;
+    folderBtn.replaceChildren(ico('folder', 'ic-s'), h('span', { text: cur.folder || '' }));
+    folderBtn.title = T('Dossier : {name}', { name: cur.folder || '' });
+    folderBtn.setAttribute('aria-label', folderBtn.title);
+    tempBtn.hidden = said || Boolean(cur.id);
+    tempBtn.classList.toggle('on', Boolean(cur.temp));
+    tempBtn.setAttribute('aria-pressed', String(Boolean(cur.temp)));
+    keepBtn.hidden = !(cur.temp && said);
+    keepBtn.disabled = Boolean(busy);
+    newBtn.hidden = !said;
+    moreBtn.hidden = !cur.id;
+    backBtn.hidden = !data.chats.length && !data.folders.length;
+    tempSide.classList.toggle('on', Boolean(cur.temp));
+    main.classList.toggle('temp', Boolean(cur.temp));
   }
-  folderSel.addEventListener('change', async () => {
-    let f = folderSel.value;
-    if (f === '__new') { f = await newFolder(); if (!f) { drawFolderSel(); return; } }
-    cur.folder = f;
-    drawFolderSel();
-    if (cur.id) await save({ folder: f });
-  });
+  // un chat temporaire qu'on veut finalement garder : il est enregistré comme les autres
+  async function keepChat(chat) {
+    try {
+      const c = await api('POST', '/api/v1/chats', { body: { context: chat.context, messages: bare(chat.messages) } });
+      chat.messages = []; // il est gardé : plus rien à perdre en le quittant
+      if (root.isConnected) await reload();
+      go(`/chat/${c.id}`, { replace: root.isConnected });
+      toast(T('Chat gardé dans ta liste'));
+    } catch (e) { toast(T(e.message), { err: true }); }
+  }
+  // en quittant un chat temporaire commencé, quelques secondes pour changer d'avis
+  function dropTemp(chat) {
+    if (chat?.temp && chat.messages.length) toast(T('Chat temporaire effacé'), { ms: 8000, action: { label: T('Le garder'), run: () => keepChat(chat) } });
+  }
+  function help() {
+    const li = (icon, title, text) => h('li', {}, ico(icon, 'ic-s'), h('span', {}, h('b', { text: title }), h('span', { text })));
+    ctx.modal(T('Comment ça marche ?'), (close) => [
+      h('ul', { class: 'chat-help-list' },
+        li('message', T('Écris comme à quelqu\'un'), T('Pose ta question avec tes mots, puis Entrée. Tu peux continuer la conversation autant que tu veux.')),
+        li('books', T('Mes notes'), T('Allumé, l\'IA cherche la réponse dans tes notes. Éteint, elle répond sans les regarder.')),
+        webBtn.hidden ? null : li('globe', T('Web'), T('Allumé, elle cherche aussi sur internet et te donne ses sources.')),
+        li('plus', T('Le bouton +'), T('Pour joindre un fichier ou une image, choisir ce qu\'elle lit, ou lui faire créer un document.')),
+        li('bolt', T('Rapide ou Poussé'), T('Rapide répond tout de suite. Poussé cherche partout et prend plus de temps.')),
+        li('eye-off', T('Chat temporaire'), T('Il n\'est pas gardé : il disparaît quand tu le quittes.'))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'button', onclick: close }, T('Compris')))]);
+  }
 
   // ---------- ce que l'IA lit ----------
   function drawContext() {
     const c = cur.context;
+    // rien de précis choisi : pas de barre, l'IA cherche dans toute la base (dit à l'accueil du chat)
+    ctxBar.hidden = !c.folders.length && !c.notes.length;
     const chip = (kind, p) => h('span', { class: 'chip chat-ctx-chip', 'data-ctx': p },
       ico(kind === 'folders' ? 'folder' : 'paper', 'ic-s'),
       h('span', { text: kind === 'folders' ? (p || T('racine')) : noteTitle(p) }),
       h('button', { type: 'button', class: 'chip-x', 'aria-label': T('Ne plus lire {name}', { name: p }), onclick: () => setContext(kind, c[kind].filter((x) => x !== p)) }, ico('cross', 'ic-s')));
     ctxBar.replaceChildren(
-      h('span', { class: 'chat-ctx-label' }, ico('books', 'ic-s'), c.folders.length || c.notes.length ? T('L\'IA lit :') : T('L\'IA cherche dans toute ta base.')),
+      h('span', { class: 'chat-ctx-label' }, ico('books', 'ic-s'), T('L\'IA lit seulement :')),
       ...c.folders.map((p) => chip('folders', p)), ...c.notes.map((p) => chip('notes', p)),
       h('button', { class: 'btn ghost small', type: 'button', 'data-chat-add-folder': '', onclick: pickFolder }, ico('folder', 'ic-s'), T('Lire un dossier')),
       h('button', { class: 'btn ghost small', type: 'button', 'data-chat-add-note': '', onclick: pickNote }, ico('paper', 'ic-s'), T('Lire une note')));
@@ -455,13 +566,13 @@ function buildPage(ctx) {
   }
 
   // ---------- discussion ----------
-  async function save(patch) {
+  async function save(patch, chat = cur) {
     try {
-      const c = await api('PATCH', `/api/v1/chats/${cur.id}`, { body: patch });
-      cur.title = c.title; cur.updated = c.updated;
-      if (document.activeElement !== titleIn) titleIn.value = cur.title || '';
-      const row = data.chats.find((x) => x.id === cur.id);
-      if (row) Object.assign(row, { title: c.title, folder: c.folder, updated: c.updated });
+      const c = await api('PATCH', `/api/v1/chats/${chat.id}`, { body: patch });
+      chat.title = c.title; chat.updated = c.updated;
+      if (chat === cur && document.activeElement !== titleIn) titleIn.value = chat.title || '';
+      const entry = data.chats.find((x) => x.id === chat.id);
+      if (entry) Object.assign(entry, { title: c.title, folder: c.folder, updated: c.updated });
       else data.chats.unshift({ id: c.id, title: c.title, folder: c.folder, updated: c.updated });
       data.chats.sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
       drawList();
@@ -469,11 +580,6 @@ function buildPage(ctx) {
   }
   titleIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); titleIn.blur(); } });
   titleIn.addEventListener('change', () => { const t = titleIn.value.trim(); cur.title = t; if (cur.id && t) save({ title: t }); });
-  delBtn.addEventListener('click', () => {
-    if (!cur?.id) { go('/chat'); return; }
-    confirmDelete(data.chats.find((x) => x.id === cur.id) || { id: cur.id, title: cur.title });
-  });
-
   const SUGGEST = [T('Résume ce que j\'ai noté cette semaine'), T('Fais une liste des choses à faire à partir de mes notes'), T('Qu\'est-ce que j\'ai écrit sur ce sujet ?')];
   function bubble(m, i) {
     if (m.compact) {
@@ -529,8 +635,8 @@ function buildPage(ctx) {
     const last = i === cur.messages.length - 1 && cur.messages[i - 1]?.role === 'user';
     const speed = usageText(m.usage);
     const bar = h('div', { class: 'chat-msg-tools answer-bar', 'data-answer-bar': String(i) },
-      rateBtn('up', 'thumbs-up', T('Bonne réponse')),
-      rateBtn('down', 'thumbs-down', T('Mauvaise réponse')),
+      // une note est gardée dans les stats : pas dans un chat temporaire
+      ...(cur.temp ? [] : [rateBtn('up', 'thumbs-up', T('Bonne réponse')), rateBtn('down', 'thumbs-down', T('Mauvaise réponse'))]),
       last && !busy ? h('button', { class: 'icon-btn small', type: 'button', title: T('Relancer'), 'aria-label': T('Relancer la réponse'), 'data-regen': '', onclick: () => regenerate(i) }, ico('refresh', 'ic-s')) : '',
       h('button', { class: 'icon-btn small', type: 'button', title: T('Copier'), 'aria-label': T('Copier la réponse'), 'data-copy-answer': '', onclick: () => { navigator.clipboard?.writeText(m.content); toast(T('Copié')); } }, ico('copy', 'ic-s')),
       speed ? h('span', { class: 'answer-speed', 'data-answer-speed': '', title: [m.model, usageDetail(m.usage), m.usage?.estimated ? T('tokens estimés (le fournisseur ne les donne pas)') : ''].filter(Boolean).join(' · ') }, ico('bolt', 'ic-s'), h('span', { text: speed })) : '',
@@ -548,7 +654,7 @@ function buildPage(ctx) {
     el.querySelector('[data-answer-bar]')?.replaceWith(answerBar(m, i, el));
     try {
       await api('POST', '/api/v1/ai/rating', { body: { id: rateId(m, i), rating: v || null, comment: v === 'down' ? (m.comment || '') : '', model: m.model || '', provider: m.provider || '' } });
-      if (cur.id) await save({ messages: cur.messages.map(({ done, live, run, ...x }) => x) });
+      if (cur.id) await save({ messages: bare(cur.messages) });
     } catch (e) {
       Object.assign(m, before); if (!before.rating) delete m.rating; if (!before.comment) delete m.comment;
       el.querySelector('[data-answer-bar]')?.replaceWith(answerBar(m, i, el));
@@ -576,7 +682,7 @@ function buildPage(ctx) {
       m.score = score;
       await api('POST', '/api/v1/feedback', { body: { score, comment: [said, m.model ? `(${m.model})` : ''].filter(Boolean).join(' ') } });
       if (v === 'down') await rate(m, i, el, 'down', said);
-      else if (cur.id) await save({ messages: cur.messages.map(({ done, live, run, ...x }) => x) }).catch(() => {});
+      else if (cur.id) await save({ messages: bare(cur.messages) }).catch(() => {});
       setTimeout(close, calm() ? 0 : 1400);
     } });
     strip.querySelector('[data-nps-send]')?.setAttribute('data-feedback-send', '');
@@ -739,7 +845,7 @@ function buildPage(ctx) {
       if (exists && !update && !confirm(T('« {name} » existe déjà. Le remplacer ?', { name: target }))) { btn.disabled = false; return; }
       if (isNote) await notesApi.put(target, content); else await filesApi.put(target, content);
       m.created = [...new Set([...(m.created || []), target])];
-      if (cur.id) await save({ messages: cur.messages.map(({ done, live, ...x }) => x) });
+      if (cur.id) await save({ messages: bare(cur.messages) });
       ctx.refresh?.();
       drawMsgs();
       toast(update ? T('Fichier mis à jour : {name}', { name: target }) : T('Fichier créé : {name}', { name: target }), { ms: 4000 });
@@ -751,16 +857,27 @@ function buildPage(ctx) {
     e.preventDefault();
     ctx.openPath(a.dataset.target);
   });
+  // accueil d'un chat vide : quatre façons de commencer, dites simplement
+  function welcome() {
+    if (cur.temp) {
+      return h('div', { class: 'chat-welcome temp', 'data-chat-welcome': 'temp' }, ico('eye-off', 'ic-l'),
+        h('h2', { text: T('Chat temporaire') }),
+        h('p', { class: 'muted', text: T('Il n\'apparaît pas dans ta liste et disparaît quand tu le quittes ou recharges la page.') }),
+        h('p', { class: 'muted small', text: T('Tes messages partent quand même chez ton fournisseur d\'IA, et les fichiers que tu crées restent dans ta base.') }));
+    }
+    const card = (id, icon, title, text, run) => { const b = h('button', { class: 'chat-start', type: 'button', 'data-chat-start': id, onclick: () => run(b) }, ico(icon), h('b', { text: title }), h('small', { text })); return b; };
+    return h('div', { class: 'chat-welcome', 'data-chat-welcome': '' }, ico('sparkles', 'ic-l'),
+      h('h2', { text: T('Que veux-tu faire ?') }),
+      h('p', { class: 'muted', text: T('Écris ta question en bas, ou choisis par où commencer.') }),
+      h('div', { class: 'chat-starts' },
+        card('notes', 'books', T('Interroger mes notes'), T('Voir des exemples de questions'), (b) => popover(b, SUGGEST.map((s) => ({ label: s, icon: 'message', run: () => ask(s) })), { label: T('Exemples de questions') })),
+        webBtn.hidden ? '' : card('web', 'globe', T('Chercher sur internet'), T('Avec les sources des réponses'), () => { if (!webOn) webBtn.click(); input.placeholder = T('Que veux-tu chercher sur internet ?'); input.focus(); }),
+        card('make', 'pen', T('Créer un document'), T('Note, tableur, présentation…'), (b) => popover(b, Object.entries(MAKES).map(([k, [icon, label]]) => ({ label, icon, run: () => { make = k; drawPending(); input.placeholder = T('De quoi doit-il parler ?'); input.focus(); } })), { label: T('Créer') })),
+        card('read', 'folder', T('Choisir ce que l\'IA lit'), T('Un dossier ou une note précise'), (b) => popover(b, [{ label: T('Lire un dossier'), icon: 'folder', run: () => pickFolder() }, { label: T('Lire une note'), icon: 'paper', run: () => pickNote() }], { label: T('Choisir ce que l\'IA lit') }))));
+  }
   function drawMsgs() {
     msgsEl.replaceChildren();
-    if (!cur.messages.length) {
-      msgsEl.append(h('div', { class: 'chat-welcome' }, ico('sparkles', 'ic-l'),
-        h('h2', { text: T('Pose ta question') }),
-        h('p', { class: 'muted', text: T('Je réponds à partir de tes notes. Ajoute un dossier ou une note au-dessus pour que je lise seulement ça.') }),
-        h('div', { class: 'ai-suggest' }, ...SUGGEST.map((s) => h('button', { class: 'chip', type: 'button', onclick: () => { input.value = s; ask(); } }, s)))));
-      meterUpdate();
-      return;
-    }
+    if (!cur.messages.length) { msgsEl.append(welcome()); meterUpdate(); return; }
     cur.messages.forEach((m, i) => msgsEl.append(bubble(m, i)));
     msgsEl.scrollTop = msgsEl.scrollHeight;
     meterUpdate();
@@ -781,7 +898,7 @@ function buildPage(ctx) {
     const at = cur.messages.indexOf(live[live.length - keep] || live.at(-1));
     cur.messages.splice(at < 0 ? cur.messages.length : at, 0, { role: 'assistant', content: r.summary, compact: old.length + (prev ? prev.compact : 0), at: new Date().toISOString() });
     drawMsgs();
-    if (cur.id) await save({ messages: cur.messages.map(({ done, live: l, run, ...x }) => x) });
+    if (cur.id) await save({ messages: bare(cur.messages) });
     toast(T('Discussion compactée'));
   }
 
@@ -827,33 +944,35 @@ function buildPage(ctx) {
     if (want) um.make = want;
     if (doc?.path) um.doc = { path: doc.path, text: doc.text || '' };
     if (effort === 'high') um.effort = 'high';
-    cur.messages.push(um);
+    const chat = cur; // la réponse va à ce chat, même si on en ouvre un autre entre-temps
+    chat.messages.push(um);
     const useWeb = (webOn || effort === 'high') && !webBtn.hidden;
     const think = thinking();
-    const st = stepsFor('notes', { context: cur.context, web: useWeb });
+    const st = stepsFor('notes', { context: chat.context, web: useWeb });
     think.step(st.start(), { id: 'base' });
     think.plan(st.plan());
     const answer = { role: 'assistant', content: '', sources: [], done: false, live: think };
-    cur.messages.push(answer);
-    drawMsgs();
+    chat.messages.push(answer);
     const ctrl = new AbortController();
     busy = ctrl; stop.hidden = false; send.hidden = true;
+    drawHead(); drawMsgs();
     // la discussion est créée sur le serveur au premier message
-    if (!cur.id) {
+    if (!chat.id && !chat.temp) {
       try {
-        const c = await api('POST', '/api/v1/chats', { body: { title: titleIn.value.trim() || undefined, folder: cur.folder || undefined, context: cur.context, messages: [cur.messages[0]] } });
-        cur.id = c.id; cur.title = c.title;
-        history.replaceState({}, '', `/chat/${c.id}`);
+        const c = await api('POST', '/api/v1/chats', { body: { folder: chat.folder || undefined, context: chat.context, messages: [chat.messages[0]] } });
+        chat.id = c.id; chat.title = c.title;
+        if (cur === chat && root.isConnected) history.replaceState({}, '', `/chat/${c.id}`);
         data.chats.unshift({ id: c.id, title: c.title, folder: c.folder, updated: c.updated });
-        if (!titleIn.value.trim()) titleIn.value = c.title || '';
+        if (cur === chat) drawHead();
         drawList();
       } catch (e) {
-        busy = null; stop.hidden = true; send.hidden = false; think.done(); delete answer.live;
+        if (busy === ctrl) { busy = null; stop.hidden = true; send.hidden = false; }
+        think.done(); delete answer.live;
         if (e.code === 'ai_denied') return start(null);
-        Object.assign(answer, { error: e.message, done: true }); drawMsgs(); return;
+        Object.assign(answer, { error: e.message, done: true }); if (cur === chat) { drawHead(); drawMsgs(); } return;
       }
     }
-    const el = () => msgsEl.querySelector(`.chat-msg[data-i="${cur.messages.indexOf(answer)}"] .chat-text`);
+    const el = () => cur === chat && msgsEl.querySelector(`.chat-msg[data-i="${chat.messages.indexOf(answer)}"] .chat-text`);
     let raf = 0; let wrote = false;
     const paint = () => { raf = 0; const b = el(); if (b) { fill(b, answer); msgsEl.scrollTop = msgsEl.scrollHeight; } };
     // la carte « recherche sur le web » se place sous la réflexion, dès la 1re recherche
@@ -866,8 +985,8 @@ function buildPage(ctx) {
     };
     try {
       await streamChat({
-        mode: 'notes', context: cur.context, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
-        messages: forAi(cur.messages.filter((m) => m !== answer)),
+        mode: 'notes', context: chat.context, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
+        messages: forAi(chat.messages.filter((m) => m !== answer)),
         on: {
           meta: (o) => {
             answer.sources = [];
@@ -923,22 +1042,22 @@ function buildPage(ctx) {
       answer.thought = think.done({ stopped: ctrl.signal.aborted }); delete answer.live;
       if (answer.run) { answer.search = answer.run.done({ stopped: ctrl.signal.aborted }); delete answer.run; }
       answer.done = true; answer.at = new Date().toISOString();
-      busy = null; stop.hidden = true; send.hidden = false;
-      if (root.isConnected) drawMsgs();
-      if (cur.id) await save({ messages: cur.messages.map(({ done, live, run, ...m }) => m) });
-      if (root.isConnected && !matchMedia('(pointer: coarse)').matches) input.focus();
+      if (busy === ctrl) { busy = null; stop.hidden = true; send.hidden = false; }
+      if (root.isConnected && cur === chat) { drawHead(); drawMsgs(); }
+      if (chat.id) await save({ messages: bare(chat.messages) }, chat);
+      if (root.isConnected && cur === chat && !matchMedia('(pointer: coarse)').matches) input.focus();
     }
   }
   const grow = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 200)}px`; };
   input.addEventListener('input', () => { grow(); meterUpdate(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); } });
   send.addEventListener('click', ask);
-  search.addEventListener('input', () => { filter = search.value; drawList(); });
+  search.addEventListener('input', runSearch);
 
   // ---------- ouverture ----------
   function showBlocked(kind) {
     side.hidden = true; main.hidden = true; blocked.hidden = false;
-    blocked.replaceChildren(h('div', { class: 'ai-empty' }, ico('sparkles', 'ic-l'),
+    blocked.replaceChildren(ctx.topbar(h('div', { class: 'crumbs' }, ico('sparkles', 'ic-s'), h('b', { text: T('Assistant') }))), h('div', { class: 'ai-empty' }, ico('sparkles', 'ic-l'),
       ...(kind === 'denied'
         ? [h('h2', { text: T('L\'IA n\'est pas activée pour ton compte') }), h('p', { class: 'muted', text: T('Le propriétaire ne t\'a pas donné accès à l\'IA.') })]
         : [h('h2', { text: T('Le chatbot IA n\'est pas activé.') }),
@@ -946,30 +1065,32 @@ function buildPage(ctx) {
           ctx.isOwner() ? h('button', { class: 'btn primary', type: 'button', onclick: () => go('/settings/plus') }, ico('gears', 'ic-s'), T('Ouvrir les réglages')) : ''])));
   }
   async function open(id) {
-    if (busy) busy.abort();
+    if (busy) { busy.abort(); busy = null; stop.hidden = true; send.hidden = false; }
     const params = new URLSearchParams(location.search);
-    if (!id || id === 'new') {
-      cur = { id: null, title: '', folder: id === 'new' ? (params.get('folder') || '') : '', context: { folders: [], notes: [] }, messages: [] };
+    const before = cur;
+    if (!id || id === 'new' || id === 'temp') {
+      cur = { id: null, title: '', folder: id === 'new' ? (params.get('folder') || '') : '', context: { folders: [], notes: [] }, messages: [], ...(id === 'temp' ? { temp: true } : {}) };
     } else {
       try { cur = await api('GET', `/api/v1/chats/${encodeURIComponent(id)}`); } catch (e) {
-        toast(e.status === 404 ? T('Discussion introuvable') : T(e.message), { err: true });
+        toast(e.status === 404 ? T('Chat introuvable') : T(e.message), { err: true });
         return go('/chat', { replace: true });
       }
       cur.context = { folders: cur.context?.folders || [], notes: cur.context?.notes || [] };
       cur.messages = cur.messages || [];
     }
-    layout.classList.toggle('show-conv', Boolean(id));
+    if (before !== cur) dropTemp(before);
+    // téléphone : « /chat » montre la liste ; tant qu'elle est vide, on arrive directement sur un chat prêt
+    layout.classList.toggle('show-conv', Boolean(id) || (!data.chats.length && !data.folders.length));
+    input.placeholder = T('Écris ton message…');
     document.title = `${cur.title || T('Assistant')} · ${T('Mémoire')}`;
-    titleIn.value = cur.title || '';
-    delBtn.hidden = !cur.id;
-    drawFolderSel(); drawContext(); drawMsgs(); drawList();
+    drawHead(); drawContext(); drawMsgs(); drawList();
     if ((id || !isMobile()) && !matchMedia('(pointer: coarse)').matches) input.focus();
   }
   async function start(id) {
     ctx.setNav('chat');
     ctx.renderRightPanel();
     document.title = `${T('Assistant')} · ${T('Mémoire')}`;
-    ctx.setView(ctx.topbar(h('div', { class: 'crumbs' }, ico('sparkles', 'ic-s'), h('b', { text: T('Assistant') }))), root);
+    ctx.setView(root);
     let st;
     try { st = await api('GET', '/api/v1/ai'); } catch { st = { chat: false }; }
     if (st.denied) return showBlocked('denied');
@@ -981,5 +1102,5 @@ function buildPage(ctx) {
     try { await reload(); } catch (e) { if (e.code === 'ai_denied') return showBlocked('denied'); toast(T(e.message), { err: true }); }
     await open(id);
   }
-  return { root, open, start, abort: () => busy?.abort() };
+  return { root, open, start, leave: () => { busy?.abort(); dropTemp(cur); } };
 }

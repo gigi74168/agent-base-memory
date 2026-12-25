@@ -44,6 +44,9 @@ Si tu lances le conteneur directement avec `--user 1000:1000`, PUID/PGID sont ig
 | `CODE_AI_CHAT_MODEL` | vide | Modèle de discussion (vide = le même que la prédiction). Ex. `llama3.1:8b`. |
 | `CODE_AI_WEB` | `on` | Bouton « Web » du chat. `off` pour le couper. |
 | `CODE_AI_WEB_URL` | vide | Facultatif : ton SearXNG (format JSON activé, voir [plus bas](#utiliser-ton-searxng)). Vide = moteur intégré (Tavily, Wikipédia, DuckDuckGo), rien à installer. |
+| `CODE_AI_WEB_ENGINE` | vide | `keenable` pour chercher avec Keenable au lieu de Tavily (passe aussi avant `CODE_AI_WEB_URL`). |
+| `CODE_AI_KEENABLE_KEY` | vide | Facultatif : ta clé Keenable. |
+| `CODE_AI_WEB_KEY` | vide | Facultatif : ta clé Tavily. |
 | `CODE_AI_CHAT_MAX_TOKENS` | `2048` | Longueur maximale d'une réponse du chatbot. |
 | `RENDER_APP_URL` | `http://memory:3000` | Adresse où le service de rendu joint l'appli. À changer seulement si le service de l'appli ne s'appelle pas `memory` dans ton compose. |
 
@@ -61,9 +64,21 @@ Avec le bouton Web, le serveur cherche puis lit tout de suite les meilleures pag
 
 Une même recherche ou une même page redemandée dans les 10 minutes vient de la mémoire du serveur. Si tu écris une adresse dans ton message avec le bouton Web allumé, l'IA ouvre cette page directement. Les PDF et les pages qui n'affichent rien sans JavaScript ne sont pas lus. Ce que le serveur refuse d'ouvrir : voir [securite.md](securite.md).
 
+#### Choisir le moteur
+
+**Réglages › IA et chatbot › Moteur de recherche** :
+
+| Moteur | Clé | Limites annoncées (décembre 2026) |
+|---|---|---|
+| Intégré : Tavily et Wikipédia | facultative | sans clé : vite limité ; clé gratuite : 1 000 recherches par mois |
+| Keenable et Wikipédia | facultative | sans clé : 1 000 demandes par heure et par adresse IP ; clé gratuite : 100 000 par mois, puis 4 $ les 1 000 ([tarifs](https://keenable.ai/pricing)) |
+| Mon SearXNG | aucune | celles de ton serveur |
+
+Avec les deux premiers, DuckDuckGo prend le relais si le moteur ne répond pas. Tes recherches (pas tes notes) sont envoyées au moteur choisi. **Tester la recherche** dit lequel répond depuis ton serveur, même avec une clé pas encore enregistrée.
+
 #### Utiliser ton SearXNG
 
-Mets son adresse dans **Réglages › IA et chatbot › SearXNG** (par exemple `http://searxng:8080`). Une adresse de ton réseau est acceptée. Deux réglages à faire chez lui :
+Choisis « Mon SearXNG » et mets son adresse dans **Réglages › IA et chatbot** (par exemple `http://searxng:8080`). Une adresse de ton réseau est acceptée. Deux réglages à faire chez lui :
 
 ```yaml
 # settings.yml : sans « json », SearXNG répond 403

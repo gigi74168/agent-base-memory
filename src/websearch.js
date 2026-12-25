@@ -1,6 +1,7 @@
 // Recherche web du chat IA.
 // Par défaut, moteur intégré : Tavily (fait pour les IA, sans compte ou avec une clé gratuite),
 // Wikipédia, et DuckDuckGo en secours (une recherche à la fois, pause s'il dit « trop de demandes »).
+// Au choix, Keenable à la place de Tavily (v0.18.6 : sans clé, ou avec une clé gratuite).
 // En option, un SearXNG à soi (format JSON autorisé dans settings.yml : search.formats: [html, json]).
 import { HttpError } from './errors.js';
 import { dayFromUrl, toDay, terms, stem } from './web-page.js';
@@ -235,6 +236,7 @@ const UA = 'Mozilla/5.0 (compatible; agent-base-memory; +https://github.com/gigi
 const ddgUrl = () => process.env.ABM_WEB_DDG_URL || 'https://html.duckduckgo.com/html/';
 const ddgLiteUrl = () => process.env.ABM_WEB_DDG_LITE_URL || 'https://lite.duckduckgo.com/lite/';
 const tavilyUrl = () => process.env.ABM_WEB_TAVILY_URL || 'https://api.tavily.com/search';
+const keenableUrl = (key) => { const u = process.env.ABM_WEB_KEENABLE_URL || 'https://api.keenable.ai/v1/search'; return key ? u : `${u}/public`; };
 const wikiUrl = (lang) => process.env.ABM_WEB_WIKI_URL || `https://${lang}.wikipedia.org/w/api.php`;
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", '#x27': "'", eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë', agrave: 'à', acirc: 'â', ccedil: 'ç', icirc: 'î', iuml: 'ï', ocirc: 'ô', ugrave: 'ù', ucirc: 'û', laquo: '«', raquo: '»', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', mdash: '—', ndash: '–', middot: '·' };
@@ -321,6 +323,33 @@ function tavilyRequest(q, key, { recency = '', site = '' } = {}) {
   };
 }
 
+// Keenable (v0.18.6) : une autre API de recherche faite pour les IA, avec son propre index.
+// Sans clé : l'adresse « /public », qui demande le nom de l'appli. La clé reste sur le serveur.
+export function parseKeenable(json) {
+  return (Array.isArray(json?.results) ? json.results : []).filter((r) => /^https?:\/\//i.test(String(r?.url || ''))).map((r) => ({
+    title: clip(r.title || r.url, 160), url: String(r.url).slice(0, 600), snippet: snip(r.snippet, 500), ...(toDay(r.published_at) ? { date: toDay(r.published_at) } : {}),
+  }));
+}
+const KEENABLE_SINCE = { day: '1d', week: '7d', month: '1mo', year: '1y' };
+function keenableRequest(q, key, { recency = '', site = '' } = {}) {
+  return {
+    method: 'POST',
+    headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json', ...(key ? { 'X-API-Key': key } : { 'X-Keenable-Title': 'agent-base-memory' }) },
+    // disable_cards : ses fiches maison ont une adresse qui expire au bout d'un jour, la source serait morte
+    body: JSON.stringify({ query: q, max_results: 8, snippet_max_length: 500, disable_cards: true, ...(KEENABLE_SINCE[recency] ? { published_after: KEENABLE_SINCE[recency] } : {}), ...(site ? { site } : {}) }),
+  };
+}
+// le moteur principal du moteur intégré : Tavily, ou Keenable si on l'a choisi
+const MAIN = {
+  tavily: { name: 'Tavily', url: () => tavilyUrl(), request: tavilyRequest, parse: parseTavily },
+  keenable: { name: 'Keenable', url: (key) => keenableUrl(key), request: keenableRequest, parse: parseKeenable },
+};
+function whyDown(name, status, limited) {
+  if ([401, 403].includes(status)) return `la clé ${name} est refusée`;
+  if (status === 402) return `le compte ${name} n'a plus de crédit`;
+  return [429, 432, 433].includes(status) || limited ? `${name} a atteint sa limite` : `${name} ne répond pas`;
+}
+
 // DuckDuckGo : une demande à la fois, avec une petite pause ; s'il répond « trop de demandes »
 // (page anti-robots, 202/403/429), on le laisse tranquille un moment au lieu d'insister.
 let ddgChain = Promise.resolve();
@@ -356,7 +385,9 @@ async function getText(fetchImpl, url, opts, signal) {
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
 }
 
-export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = 'fr', key = '', recency = '', site = '' } = {}) {
+export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = 'fr', engine = '', key = '', keenableKey = '', recency = '', site = '' } = {}) {
+  const main = MAIN[engine] || MAIN.tavily;
+  const mainKey = main === MAIN.keenable ? keenableKey : key;
   const q = webQuery(query);
   if (!q) return [];
   // « site: » et la période, dans la langue de DuckDuckGo ; Wikipédia ne sert à rien pour du récent ou un autre site
@@ -370,8 +401,8 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
     action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '3', prop: 'extracts|info', exintro: '1', explaintext: '1',
     exchars: '700', exlimit: '3', inprop: 'url', redirects: '1', format: 'json', formatversion: '2', utf8: '1', ...extra,
   })}`;
-  const [tav, wiki, near] = await Promise.all([
-    getText(fetchImpl, tavilyUrl(), tavilyRequest(q, key, { recency, site }), signal),
+  const [mainRes, wiki, near] = await Promise.all([
+    getText(fetchImpl, main.url(mainKey), main.request(q, mainKey, { recency, site }), signal),
     noWiki ? skip : getText(fetchImpl, wikiParams({}), { headers: { 'User-Agent': UA, Accept: 'application/json' } }, signal),
     // la page dont le titre correspond au nom cherché (« Loïc Hervé » → la page « Loïc Hervé »)
     !noWiki && q.split(/\s+/).length <= 6
@@ -379,11 +410,11 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
       : Promise.resolve({ status: 0, text: '' }),
   ]);
   let tj = null;
-  try { tj = tav.status === 200 ? JSON.parse(tav.text) : null; } catch { tj = null; }
+  try { tj = mainRes.status === 200 ? JSON.parse(mainRes.text) : null; } catch { tj = null; }
   // limite atteinte sans clé : { error: { code, next_actions } }, quel que soit le statut
   let limited = false;
-  try { limited = Array.isArray(JSON.parse(tav.text)?.error?.next_actions); } catch { /* pas de JSON */ }
-  let web = parseTavily(tj);
+  try { limited = Array.isArray(JSON.parse(mainRes.text)?.error?.next_actions); } catch { /* pas de JSON */ }
+  let web = main.parse(tj);
   // DuckDuckGo en secours seulement (il bloque vite les serveurs)
   let ddg = { status: 0 };
   let lite = { status: 0 };
@@ -412,32 +443,35 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
   const webOk = Array.isArray(tj?.results) || ddg.status === 200 || lite.status === 200;
   if (!results.length && !webOk) {
     if (wiki.status !== 200 && near.status !== 200) {
-      throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (Tavily, DuckDuckGo et Wikipédia injoignables).', { expose: true });
+      throw new HttpError(502, 'web_unreachable', `La recherche web ne répond pas (${main.name}, DuckDuckGo et Wikipédia injoignables).`, { expose: true });
     }
     // Wikipédia répond mais n'a rien, et les moteurs web refusent : on le dit au lieu de « 0 résultat »
-    const why = tav.status === 401 || tav.status === 403 ? 'la clé Tavily est refusée' : [429, 432, 433].includes(tav.status) || limited ? 'Tavily a atteint sa limite' : 'Tavily ne répond pas';
-    throw new HttpError(502, 'web_blocked', `Moteurs web indisponibles depuis ton serveur (${why}, DuckDuckGo bloque). Ajoute une clé Tavily gratuite dans Réglages › IA.`, { expose: true });
+    const why = whyDown(main.name, mainRes.status, limited);
+    throw new HttpError(502, 'web_blocked', `Moteurs web indisponibles depuis ton serveur (${why}, DuckDuckGo bloque). Ajoute une clé ${main.name} gratuite dans Réglages › IA.`, { expose: true });
   }
   return results;
 }
 
 // Diagnostic des moteurs intégrés : lequel répond depuis ce serveur (DuckDuckGo est parfois bloqué).
-export async function diagnose({ fetchImpl = fetch, lang = 'fr', query = 'Wikipedia', key = '' } = {}) {
+export async function diagnose({ fetchImpl = fetch, lang = 'fr', query = 'Wikipedia', engine = '', key = '', keenableKey = '' } = {}) {
+  const mainId = MAIN[engine] ? engine : 'tavily';
+  const main = MAIN[mainId];
+  const mainKey = mainId === 'keenable' ? keenableKey : key;
   const l = /^[a-z]{2}$/.test(lang) ? lang : 'fr';
   const kl = l === 'en' ? 'us-en' : `${l}-${l}`;
   const time = async (fn) => { const t0 = Date.now(); const r = await fn(); return { ...r, ms: Date.now() - t0 }; };
-  const [tavily, ddg, lite, wiki] = await Promise.all([
-    time(async () => { const r = await getText(fetchImpl, tavilyUrl(), tavilyRequest(query, key)); let n = 0; try { n = r.status === 200 ? parseTavily(JSON.parse(r.text)).length : 0; } catch { n = 0; } return { status: r.status, count: n, key: Boolean(key) }; }),
+  const [first, ddg, lite, wiki] = await Promise.all([
+    time(async () => { const r = await getText(fetchImpl, main.url(mainKey), main.request(query, mainKey)); let n = 0; try { n = r.status === 200 ? main.parse(JSON.parse(r.text)).length : 0; } catch { n = 0; } return { status: r.status, count: n, key: Boolean(mainKey) }; }),
     time(async () => { const r = await getText(fetchImpl, ddgUrl(), { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html' }, body: new URLSearchParams({ q: query, kl }).toString() }); return { status: r.status, count: r.status === 200 ? parseDuckDuckGo(r.text).length : 0 }; }),
     time(async () => { const r = await getText(fetchImpl, `${ddgLiteUrl()}?${new URLSearchParams({ q: query, kl })}`, { headers: { 'User-Agent': UA, Accept: 'text/html' } }); return { status: r.status, count: r.status === 200 ? parseDuckDuckGoLite(r.text).length : 0 }; }),
     time(async () => { const r = await getText(fetchImpl, `${wikiUrl(l)}?${new URLSearchParams({ action: 'query', list: 'search', srsearch: query, srlimit: '3', format: 'json' })}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }); let n = 0; try { n = r.status === 200 ? (JSON.parse(r.text)?.query?.search?.length || 0) : 0; } catch { n = 0; } return { status: r.status, count: n }; }),
   ]);
-  return { tavily, duckduckgo: ddg, duckduckgoLite: lite, wikipedia: wiki };
+  return { [mainId]: first, duckduckgo: ddg, duckduckgoLite: lite, wikipedia: wiki };
 }
 
-// Moteur choisi : SearXNG si une adresse est réglée, sinon le moteur intégré.
+// Moteur choisi : Keenable s'il est choisi, un SearXNG si une adresse est réglée, sinon le moteur intégré.
 export function search(webUrl, query, opts = {}) {
-  return webUrl ? searchWeb(webUrl, query, opts) : searchBuiltin(query, opts);
+  return webUrl && opts.engine !== 'keenable' ? searchWeb(webUrl, query, opts) : searchBuiltin(query, opts);
 }
 
 // La même recherche dans les 10 minutes (une autre réponse, « Relancer ») ne repart pas vers les moteurs.
@@ -446,7 +480,7 @@ const FOUND_TTL = 10 * 60_000;
 export const clearSearchCache = () => FOUND.clear();
 async function cachedSearch(webUrl, q, opts) {
   if (opts.fetchImpl) return search(webUrl, q, opts);
-  const key = JSON.stringify([webUrl || [tavilyUrl(), ddgUrl(), wikiUrl('x')], q.toLowerCase(), opts.lang, opts.site, opts.recency, Boolean(opts.key)]);
+  const key = JSON.stringify([opts.engine === 'keenable' ? ['keenable', keenableUrl(opts.keenableKey), ddgUrl(), wikiUrl('x')] : webUrl || [tavilyUrl(), ddgUrl(), wikiUrl('x')], q.toLowerCase(), opts.lang, opts.site, opts.recency, Boolean(opts.key)]);
   const hit = FOUND.get(key);
   if (hit && Date.now() - hit.at < FOUND_TTL) return hit.list;
   const list = await search(webUrl, q, opts);

@@ -129,6 +129,10 @@ const autoTitle = (msgs) => {
   return t.length > 60 ? `${t.slice(0, 57).trimEnd()}…` : t;
 };
 
+// Texte comparé sans majuscules ni accents, à longueur gardée (pour couper l'extrait au bon endroit).
+const plain = (t) => Array.from(String(t || ''), (c) => { const x = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return x.length === c.length ? x : c; }).join('');
+const sameTalk = (a, b) => a.length === b.length && a.every((m, i) => m.role === b[i].role && m.content === b[i].content);
+
 export class ChatStore {
   constructor(dir) {
     this.dir = dir;
@@ -170,11 +174,31 @@ export class ChatStore {
 
   async list() {
     const chats = (await this.readAll())
-      .map((c) => ({ id: c.id, title: c.title || '', folder: c.folder || '', mode: c.mode || 'notes', updated: c.updated, created: c.created, count: (c.messages || []).length, context: c.context || { folders: [], notes: [] } }))
+      .map((c) => ({ id: c.id, title: c.title || '', folder: c.folder || '', mode: c.mode || 'notes', updated: c.updated, created: c.created, pinned: c.pinned === true, count: (c.messages || []).length, context: c.context || { folders: [], notes: [] } }))
       .sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
     const folders = new Set(await this.folderNames());
     for (const c of chats) if (c.folder) folders.add(c.folder);
     return { chats, folders: [...folders].sort((a, b) => a.localeCompare(b, 'fr')) };
+  }
+
+  // v0.18.6 : chats dont le titre ou un message contient tous les mots cherchés, avec un court extrait.
+  async search(text, max = 50) {
+    const words = plain(str(text, 200)).split(/\s+/).filter(Boolean).slice(0, 8);
+    if (!words.length) return [];
+    const out = [];
+    for (const c of await this.readAll()) {
+      const title = plain(c.title);
+      if (words.every((w) => title.includes(w))) { out.push({ id: c.id, updated: c.updated, inTitle: true, snippet: '' }); continue; }
+      for (const m of c.messages || []) {
+        const said = String(m.content || '').replace(/\s+/g, ' ');
+        const low = plain(said);
+        if (!words.every((w) => low.includes(w))) continue;
+        const from = Math.max(0, low.indexOf(words[0]) - 30);
+        out.push({ id: c.id, updated: c.updated, inTitle: false, snippet: `${from ? '…' : ''}${said.slice(from, from + 110).trim()}${from + 110 < said.length ? '…' : ''}` });
+        break;
+      }
+    }
+    return out.sort((a, b) => b.inTitle - a.inTitle || String(b.updated).localeCompare(String(a.updated))).slice(0, max).map(({ id, snippet }) => ({ id, snippet }));
   }
 
   async get(id) {
@@ -214,11 +238,14 @@ export class ChatStore {
       if ('title' in body) chat.title = str(body.title, 120);
       if ('folder' in body) chat.folder = body.folder ? cleanFolder(body.folder) : '';
       if ('context' in body) chat.context = cleanContext(body.context);
+      if ('pinned' in body) { if (body.pinned === true) chat.pinned = true; else delete chat.pinned; }
       if ('messages' in body) {
+        const before = chat.messages || [];
         chat.messages = cleanMessages(body.messages);
+        // la date ne bouge que si on a vraiment discuté : renommer, ranger, épingler ou noter ne remonte pas le chat
+        if (!sameTalk(before, chat.messages)) chat.updated = new Date().toISOString();
         if (!chat.title) chat.title = autoTitle(chat.messages);
       }
-      chat.updated = new Date().toISOString();
       return this.write(chat);
     });
   }
