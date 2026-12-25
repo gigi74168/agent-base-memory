@@ -396,6 +396,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         // L'IA peut demander à lire des fichiers (« @read chemin ») ; ses demandes web passent par web.
         const msgs = [...conv.messages];
         const seenCalls = new Map();
+        let outside = Boolean(web?.results?.length); // v0.20 : du contenu venu du web est déjà dans la conversation
         const started = Date.now();
         // v0.20 : outils des serveurs MCP branchés par le propriétaire (pour son compte seulement)
         const mcp = mode === 'notes' && mcpClients && req.principal?.role === 'owner' ? await mcpClients.session({ signal: ctrl.signal }).catch(() => null) : null;
@@ -464,14 +465,21 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
               try {
               if (call.name === 'remember' && cstore) {
                 const fact = String(call.args?.fact || '').trim();
-                if (fact) { await cstore.remember(fact); send({ type: 'remember', fact: fact.slice(0, 400) }); }
-                content = fact ? 'Saved to memory.' : 'Give the fact to remember.';
+                // v0.20 : après une page web ou un outil MCP, rien n'est retenu (une page piégée ne s'écrit pas
+                // dans la mémoire de tous les chats suivants)
+                if (outside) content = 'Not saved: after reading web pages or external tools, memory is off for this answer. Tell the user what you would remember; they can add it themselves.';
+                else {
+                  if (fact) { await cstore.remember(fact); send({ type: 'remember', fact: fact.slice(0, 400) }); }
+                  content = fact ? 'Saved to memory.' : 'Give the fact to remember.';
+                }
               } else if (mcp?.handles(call.name)) {
+                outside = true;
                 send({ type: 'search', queries: [], tool: true, said: undefined });
                 content = await mcp.call(call.name, call.args || {}, ctrl.signal);
               } else
               if (code?.has(call.name)) content = await code.run(call);
               else if (web?.handles(call.name)) {
+                outside = true;
                 content = await web.call(call);
               } else if (call.name === 'read_file') {
                 const want = toolList(call.args, 'paths', 'path').slice(0, 6);
