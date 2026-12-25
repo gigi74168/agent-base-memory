@@ -24,8 +24,9 @@ export function webQuery(text) {
   const cut = q.replace(FILLER, '').trim();
   if (cut.length >= 2) q = cut;
   q = q.replace(/[\s?!.…]+$/u, '');
-  // « !g », « !!g », « :fr », « <3 » en début de mot commandent SearXNG et DuckDuckGo (autre moteur, renvoi ailleurs)
-  q = q.replace(/(^|\s)[!:<]+(?=\S)/g, '$1').replace(/\s+[!:<]+(?=\s|$)/g, '').trim();
+  // « !g », « !!g », « :fr », « <3 » en début de mot commandent SearXNG et DuckDuckGo (autre moteur, langue, délai) :
+  // on retire le signe quand il est collé à une lettre ou un chiffre (v0.20 : « a != b » garde son « != »)
+  q = q.replace(/(^|\s)[!:<]+(?=[\p{L}\p{N}])/gu, '$1').replace(/\s+[!:<]+(?=\s|$)/g, '').trim();
   return clip(q, 200);
 }
 
@@ -62,13 +63,17 @@ export function rankResults(lists, query, { recency = '', site = '', max = MAX_R
   const byKey = new Map();
   for (const { items = [], weight = 1 } of lists) {
     let rank = 0;
+    const mine = new Set(); // v0.20 : une page répétée par le même moteur ne compte qu'une fois
     for (const r of items) {
       if (!r.url || r.url.length >= 600 || (site && !onSite(r.url, site))) continue; // une adresse coupée ne mène nulle part
       const date = r.date || dayFromUrl(r.url);
       if (since && date && date < since) continue;
       const key = canonical(r.url);
+      if (mine.has(key)) continue;
+      mine.add(key);
       const cur = byKey.get(key);
-      const score = weight / (10 + rank++);
+      // v0.20 : avec une période demandée, une page sans date passe après celles qui sont datées
+      const score = (weight / (10 + rank++)) * (since && !date ? 0.5 : 1);
       if (!cur) byKey.set(key, { ...r, url: cleanUrl(r.url), ...(date ? { date } : {}), score });
       else {
         cur.score += score;
@@ -416,6 +421,16 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
   let limited = false;
   try { limited = Array.isArray(JSON.parse(mainRes.text)?.error?.next_actions); } catch { /* pas de JSON */ }
   let web = main.parse(tj);
+  // v0.20 : le moteur principal ne répond pas : l'autre moteur principal s'il a une clé
+  const other = main === MAIN.keenable ? MAIN.tavily : (keenableKey ? MAIN.keenable : null);
+  if (!web.length && other && !signal?.aborted) {
+    const oKey = other === MAIN.keenable ? keenableKey : key;
+    const r2 = await getText(fetchImpl, other.url(oKey), other.request(q, oKey, { recency, site }), signal);
+    let j2 = null;
+    try { j2 = r2.status === 200 ? JSON.parse(r2.text) : null; } catch { j2 = null; }
+    web = other.parse(j2);
+    if (web.length) tj = j2;
+  }
   // DuckDuckGo en secours seulement (il bloque vite les serveurs)
   let ddg = { status: 0 };
   let lite = { status: 0 };
@@ -503,7 +518,12 @@ export const validHost = (h) => typeof h === 'string' && h.length <= 253 && /^([
 export async function favicon(host, { fetchImpl = fetch, signal } = {}) {
   host = String(host || '').toLowerCase().replace(/^www\./, '');
   if (!validHost(host)) return null;
-  if (ICONS.has(host)) { const v = ICONS.get(host); ICONS.delete(host); ICONS.set(host, v); return v; }
+  if (ICONS.has(host)) {
+    const v = ICONS.get(host);
+    // v0.20 : un logo absent est redemandé au bout d'une heure (avant : jamais)
+    if (v?.miss && Date.now() - v.miss > 3_600_000) ICONS.delete(host);
+    else { ICONS.delete(host); ICONS.set(host, v); return v?.miss ? null : v; }
+  }
   const ctrl = new AbortController();
   const stop = () => ctrl.abort();
   signal?.addEventListener('abort', stop, { once: true });
@@ -518,7 +538,7 @@ export async function favicon(host, { fetchImpl = fetch, signal } = {}) {
     }
   } catch { out = null; } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
   if (signal?.aborted) return null;
-  ICONS.set(host, out);
+  ICONS.set(host, out || { miss: Date.now() });
   if (ICONS.size > 500) ICONS.delete(ICONS.keys().next().value);
   return out;
 }

@@ -94,6 +94,15 @@ export function webLines(text, max = 3) {
   return { said, searches: searches.slice(0, max), opens: opens.slice(0, max) };
 }
 
+export function scrubQuery(q) {
+  return String(q || '')
+    .replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, ' ')
+    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ')
+    .replace(/\b\d{6,}\b/g, ' ')
+    .replace(/\b[A-Za-z0-9+/=_-]{24,}\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
 // « LEP plafond site:service-public.fr recency=month » → { q, site, recency, label }
 export function parseQuery(input, { site = '', recency = '' } = {}) {
   let q = String(input || '');
@@ -178,6 +187,7 @@ export class WebSession {
     this.searches = 0; // tours de recherche faits
     this.left = eff.maxQueries; // recherches encore permises
     this.pagesLeft = eff.pages;
+    this.refunds = 0;
     this.charsLeft = eff.webChars; // texte de pages encore permis (la place dans la tête du modèle)
     this.asked = new Set();
     this.opened = new Set();
@@ -211,6 +221,10 @@ export class WebSession {
 
   // ----- chercher -----
   async search(list) {
+    // v0.20 : une fois qu'une page a été lue, une recherche ne peut plus emporter d'adresse, d'e-mail, de
+    // longue suite de chiffres ou de longue chaîne codée (ce qu'une page piégée pourrait pousser à envoyer)
+    if (this.opened.size) list = list.map((x) => { const q = scrubQuery(x.q); return q === x.q ? x : { ...x, q, label: x.label.replace(x.q, q) }; }).filter((x) => x.q);
+    if (!list.length) return 'Search refused: the query only contained addresses or codes. Search with plain words.';
     const labels = list.map((x) => x.label);
     for (const x of list) this.asked.add(sameKey(x));
     this.left -= list.length;
@@ -226,6 +240,8 @@ export class WebSession {
     } catch (e) {
       if (e.code === 'aborted') throw e;
       failed = e.message; // la réponse continue sans le web
+      // v0.20 : une recherche qui n'a pas abouti ne compte pas (3 fois au plus par réponse)
+      if (this.refunds < 3) { this.left += list.length; this.refunds++; }
     }
     for (const r of found) this.addSource(r);
     this.send({ type: 'web', queries: labels, results: this.results.map(({ title, url, snippet, n, q, date }) => ({ title, url, snippet, n, q, date })), found: found.length, error: failed || undefined });
@@ -295,6 +311,7 @@ export class WebSession {
     try { p = await this.open(t.url, { signal }); } catch (e) {
       if (e.code === 'aborted' && (signal === this.signal || this.signal?.aborted)) throw e;
       const why = e.code === 'aborted' ? 'La page met trop de temps à répondre.' : e.expose ? e.message : 'La page ne s\'ouvre pas.';
+      if (this.refunds < 3) { this.pagesLeft++; this.refunds++; } // v0.20 : une page non lue ne compte pas
       this.send({ ...o, state: 'err', error: why });
       return { text: `Page non lue (${hostOf(t.url)}) : ${why} Ne dis pas que tu l'as lue ; ouvre un autre résultat.` };
     }
