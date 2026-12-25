@@ -80,7 +80,16 @@ export class Bases {
     const entry = this.map.get(key);
     if (!entry) return false;
     this.map.delete(key);
-    try { entry.store.close(); } catch { /* déjà fermé */ }
+    // v0.20 : la fermeture attend : une requête, un flux ou un résumé encore en cours sur cette base
+    // (pris avant l'éviction) continue sans souci. Reprise d'ici là = la même base, sans rouvrir.
+    this.parked ||= new Map();
+    const timer = setTimeout(() => {
+      if (this.parked.get(key)?.entry !== entry) return;
+      this.parked.delete(key);
+      try { entry.store.close(); } catch { /* déjà fermé */ }
+    }, Number(process.env.ABM_BASE_CLOSE_DELAY_MS) || 15 * 60_000);
+    timer.unref?.();
+    this.parked.set(key, { entry, timer });
     return true;
   }
 
@@ -95,6 +104,14 @@ export class Bases {
   }
 
   async get(key) {
+    // v0.20 : une base sortie de la liste mais pas encore fermée reprend sa place (rien n'est rouvert)
+    const parked = this.parked?.get(key);
+    if (parked) {
+      clearTimeout(parked.timer);
+      this.parked.delete(key);
+      this.map.set(key, parked.entry);
+      this._trimLru();
+    }
     const have = this.map.get(key);
     if (have) {
       this._touch(key, have);

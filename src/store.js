@@ -845,6 +845,7 @@ export class NoteStore extends EventEmitter {
   async toTrash(rel, abs, { author = 'web', folder = false } = {}) {
     const id = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
     const dir = path.join(this.trashDir, id);
+    this._trashBytes = null;
     await fs.mkdir(dir, { recursive: true });
     let size = 0, count = 0;
     if (folder) {
@@ -888,7 +889,7 @@ export class NoteStore extends EventEmitter {
     return path.join(this.trashDir, id);
   }
 
-  async trashRestore(id, { author = 'web' } = {}) {
+  async trashRestore(id, { author = 'web' } = {}) { this._trashBytes = null;
     const dir = this.trashEntry(id);
     const { result, commit } = await this.withLock(async () => {
       const meta = await fs.readFile(path.join(dir, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
@@ -919,7 +920,7 @@ export class NoteStore extends EventEmitter {
     return result;
   }
 
-  async trashDelete(id) {
+  async trashDelete(id) { this._trashBytes = null;
     const dir = this.trashEntry(id);
     const st = await fs.stat(dir).catch(() => null);
     if (!st) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
@@ -927,11 +928,12 @@ export class NoteStore extends EventEmitter {
     return { id, deleted: true };
   }
 
-  async trashEmpty({ olderThanDays = 0 } = {}) {
+  async trashEmpty({ olderThanDays = 0 } = {}) { this._trashBytes = null;
     const limit = Date.now() - olderThanDays * 86400000;
     let removed = 0;
     for (const m of await this.trashList()) {
       if (olderThanDays && Date.parse(m.deletedAt) > limit) continue;
+      this._trashBytes = null;
       await fs.rm(path.join(this.trashDir, m.id), { recursive: true, force: true });
       removed++;
     }
@@ -1459,6 +1461,22 @@ export class NoteStore extends EventEmitter {
   // ---------- limite d'espace (comptes invités : réglée par le propriétaire) ----------
   quotaBytes() { const q = typeof this.quota === 'function' ? this.quota() : null; return q > 0 ? q : null; }
 
+  // v0.20 : place prise par la corbeille (vidée au bout de TRASH_DAYS jours), gardée 30 s
+  async trashBytes() {
+    if (this._trashBytes && Date.now() - this._trashBytes.at < 30_000) return this._trashBytes.n;
+    let n = 0;
+    const walk = async (dir) => {
+      for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) await walk(p);
+        else if (e.isFile()) n += (await fs.stat(p).catch(() => null))?.size || 0;
+      }
+    };
+    await walk(this.trashDir);
+    this._trashBytes = { n, at: Date.now() };
+    return n;
+  }
+
   usedBytes() {
     let n = 0;
     for (const m of this.notes.values()) n += m.size || 0;
@@ -1471,7 +1489,7 @@ export class NoteStore extends EventEmitter {
     const q = this.quotaBytes();
     if (!q || add <= removed) return;
     await this.ensureFresh();
-    const used = this.usedBytes();
+    const used = this.usedBytes() + await this.trashBytes(); // v0.20 : la corbeille compte aussi
     if (used - removed + add > q) {
       throw new HttpError(507, 'quota_exceeded', `Espace plein : ${fmtBytes(used)} utilisés sur ${fmtBytes(q)}. Supprime des fichiers ou demande plus d'espace au propriétaire.`, { expose: true });
     }

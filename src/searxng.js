@@ -14,17 +14,24 @@ const UA = 'Mozilla/5.0 (compatible; agent-base-memory; +https://github.com/gigi
 const err = (code, message) => new HttpError(502, code, message, { expose: true });
 const LIMITER = 'Le limiteur de ton SearXNG bloque l\'appli (réponse 429). Ajoute l\'adresse IP de l\'appli à pass_ip dans limiter.toml, ou mets « limiter: false » dans settings.yml, puis redémarre SearXNG.';
 
+// v0.20 : un SearXNG protégé par un proxy : en-tête Authorization tiré de ABM_SEARXNG_AUTH (« Bearer … » ou
+// « Basic … »), jamais mis dans l'adresse ni renvoyé au navigateur.
+function searxAuth(_url, auth) {
+  const h = String(auth || process.env.ABM_SEARXNG_AUTH || '').trim();
+  return h ? { Authorization: h } : {};
+}
+
 // « https://searx.maison/search?q=<query> » (écriture d'autres applis) → l'adresse de base
 export const searxBase = (url) => String(url || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').replace(/\/search$/, '');
 
-async function ask(url, { signal, fetchImpl = fetch, lang = 'fr', timeout = TIMEOUT_MS, accept = 'application/json,text/html;q=0.9' } = {}) {
+async function ask(url, { signal, fetchImpl = fetch, lang = 'fr', timeout = TIMEOUT_MS, accept = 'application/json,text/html;q=0.9', auth = '' } = {}) {
   const ctrl = new AbortController();
   const stop = () => ctrl.abort();
   if (signal?.aborted) stop();
   signal?.addEventListener('abort', stop, { once: true });
   const timer = setTimeout(stop, timeout);
   try {
-    const res = await fetchImpl(url, { signal: ctrl.signal, headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': /^[a-z]{2}$/.test(lang) ? lang : 'fr' } });
+    const res = await fetchImpl(url, { signal: ctrl.signal, headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': /^[a-z]{2}$/.test(lang) ? lang : 'fr', ...searxAuth(url, auth) } });
     return { status: res.status, text: typeof res.text === 'function' ? await res.text() : JSON.stringify(await res.json()) };
   } catch {
     if (signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'aborted' });
