@@ -484,7 +484,7 @@ function buildPage(ctx) {
       const r = await api('PATCH', `/api/v1/chats/${c.id}`, { body });
       const entry = data.chats.find((x) => x.id === c.id) || c;
       Object.assign(entry, { title: r.title, folder: r.folder, updated: r.updated, pinned: r.pinned === true, archived: r.archived === true, rev: r.rev });
-      if (cur?.id === c.id && Number.isInteger(r.rev)) cur.rev = r.rev;
+      if (cur?.id === c.id && Number.isInteger(r.rev)) cur.rev = Math.max(cur.rev || 0, r.rev);
       if (cur?.id === c.id) { cur.title = r.title; cur.folder = r.folder || ''; cur.pinned = r.pinned === true; drawHead(); }
       drawList();
     } catch (e) { toast(T(e.message), { err: true }); }
@@ -810,7 +810,7 @@ function buildPage(ctx) {
     chat.messages.splice(at);
     if (!tail.length) return null;
     const first = tail[0];
-    const all = [...(first.alts || [])];
+    const all = (first.alts || []).map((t) => (t[0]?.sameImages ? [{ ...t[0], images: first.images, sameImages: undefined }, ...t.slice(1)] : t));
     const pos = Number.isInteger(first.alti) ? Math.min(first.alti, all.length) : all.length;
     all.splice(pos, 0, [strip(first), ...tail.slice(1)]);
     return all.slice(-8); // 9 versions au plus
@@ -819,7 +819,8 @@ function buildPage(ctx) {
     if (busy) return;
     const first = cur.messages[at];
     if (!first?.alts?.length) return;
-    const all = [...first.alts];
+    // v0.20 : « sameImages » = les images du message affiché : on les remet avant de changer de version
+    const all = first.alts.map((t) => (t[0]?.sameImages ? [{ ...t[0], images: first.images, sameImages: undefined }, ...t.slice(1)] : t));
     const pos = Number.isInteger(first.alti) ? Math.min(first.alti, all.length) : all.length;
     all.splice(pos, 0, [strip(first), ...bare(cur.messages.slice(at + 1))]);
     const pick = all[to];
@@ -827,7 +828,6 @@ function buildPage(ctx) {
     const rest = all.filter((_, k) => k !== to);
     // v0.20 : les versions gardées n'ont pas d'images : même question → mêmes images
     const head = { ...pick[0], alts: rest, alti: to };
-    if (!head.images && first.images && head.role === 'user' && head.content === first.content) head.images = first.images;
     cur.messages.splice(at, cur.messages.length - at, head, ...pick.slice(1));
     drawMsgs();
     if (cur.id) save({ messages: bare(cur.messages) });
@@ -1130,7 +1130,7 @@ function buildPage(ctx) {
     };
     try {
       await streamChat({
-        mode: 'notes', context: chat.context, project: chat.folder || undefined, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
+        mode: 'notes', context: chat.context, project: chat.folder || undefined, webBefore: chat.messages.some((m) => m.search || (m.sources || []).some((x) => /^https?:/.test(x?.url || ''))), signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
         messages: forAi(chat.messages.filter((m) => m !== answer)),
         on: {
           meta: (o) => {
@@ -1189,10 +1189,10 @@ function buildPage(ctx) {
       answer.thought = think.done({ stopped: ctrl.signal.aborted }); delete answer.live;
       if (answer.run) { answer.search = answer.run.done({ stopped: ctrl.signal.aborted }); delete answer.run; }
       answer.done = true; answer.at = new Date().toISOString();
-      if (running.get(chat.id)?.ctrl === ctrl) running.delete(chat.id);
       if (busy === ctrl) { busy = null; stop.hidden = true; send.hidden = false; }
       if (root.isConnected && cur === chat) { drawHead(); drawMsgs(); }
-      if (chat.id) await save({ messages: bare(chat.messages) }, chat);
+      // v0.20 : le chat reste « en route » jusqu'à ce que la dernière version soit enregistrée
+      try { if (chat.id) await save({ messages: bare(chat.messages) }, chat); } finally { if (running.get(chat.id)?.ctrl === ctrl) running.delete(chat.id); }
       if (root.isConnected && cur === chat && !matchMedia('(pointer: coarse)').matches) input.focus();
     }
   }
@@ -1223,7 +1223,8 @@ function buildPage(ctx) {
     } else if (running.has(id)) {
       // v0.20 : sa réponse est encore en route : on reprend le même chat (rien de rechargé, Arrêter revient)
       const r = running.get(id);
-      cur = r.chat; busy = r.ctrl; stop.hidden = false; send.hidden = true;
+      cur = r.chat;
+      if (!r.ctrl.signal.aborted && r.chat.messages.at(-1)?.done !== true) { busy = r.ctrl; stop.hidden = false; send.hidden = true; }
     } else {
       try { cur = await api('GET', `/api/v1/chats/${encodeURIComponent(id)}`); } catch (e) {
         toast(e.status === 404 ? T('Chat introuvable') : T(e.message), { err: true });

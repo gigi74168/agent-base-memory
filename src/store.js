@@ -1385,11 +1385,12 @@ export class NoteStore extends EventEmitter {
 
   async moveFile(fromInput, toInput, { author = 'web', expectedVersion = null } = {}) {
     const from = cleanRelPath(fromInput);
+    // une note : la version est vérifiée sous le verrou de move()
+    if (fileKind(from) === 'note' || fileKind(from) === 'slides') return this.move(from, toInput, { author, expectedVersion });
     if (expectedVersion) {
       const cur = await fs.readFile(resolveInside(this.root, from)).then(versionOf, () => null);
       if (cur && cur !== expectedVersion) throw conflict('Le fichier a changé, déplacement annulé. Relis-le puis réessaie.', { currentVersion: cur });
     }
-    if (fileKind(from) === 'note' || fileKind(from) === 'slides') return this.move(from, toInput, { author });
     const to = cleanRelPath(toInput);
     if (from === to) return { from, to };
     return this._withPathLocks([from, to], async () => {

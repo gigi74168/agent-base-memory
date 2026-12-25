@@ -34,3 +34,23 @@ test('v0.20 : recherche : commandes retirées, doublons d\'un moteur, pages sans
   assert.match(r[0].url, /b\.example/);
   assert.equal(scrubQuery('prix LEP moi@exemple.fr https://x.io/a 1234567 abcdefghijklmnopqrstuvwxyz0123'), 'prix LEP');
 });
+
+test('v0.20 : versions d\'un message : les mêmes images ne sont pas recopiées, les autres restent', async () => {
+  const s = await startServer();
+  try {
+    const img = `data:image/png;base64,${'A'.repeat(400)}`;
+    const other = `data:image/png;base64,${'B'.repeat(400)}`;
+    const c = (await s.req('POST', '/api/v1/chats', { body: { messages: [{ role: 'user', content: 'q' }] } })).json;
+    const msgs = [{ role: 'user', content: 'q', images: [img], alts: [[{ role: 'user', content: 'q', images: [img] }, { role: 'assistant', content: 'r1' }], [{ role: 'user', content: 'q2', images: [other] }, { role: 'assistant', content: 'r2' }]], alti: 2 }, { role: 'assistant', content: 'r3' }];
+    const r = await s.req('PATCH', `/api/v1/chats/${c.id}`, { body: { messages: msgs, rev: c.rev } });
+    assert.equal(r.status, 200, r.text);
+    const got = (await s.req('GET', `/api/v1/chats/${c.id}`)).json.messages[0];
+    assert.deepEqual(got.images, [img]);
+    assert.equal(got.alts[0][0].images, undefined);
+    assert.equal(got.alts[0][0].sameImages, true);
+    assert.deepEqual(got.alts[1][0].images, [other]);
+    // épingler ne change pas la version des messages
+    const p = await s.req('PATCH', `/api/v1/chats/${c.id}`, { body: { pinned: true } });
+    assert.equal(p.json.rev, r.json.rev);
+  } finally { await s.close(); }
+});

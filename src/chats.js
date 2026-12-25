@@ -68,12 +68,11 @@ function cleanMessages(v, depth = 0) {
       if (Array.isArray(m.applied)) out.applied = m.applied.slice(0, 50).map((x) => str(x, 400));
       if (m.at) out.at = str(m.at, 40);
       // v0.17.8 : images envoyées avec le message (réduites par l'appli, 4 au plus)
-      // v0.20 : dans les autres versions (alts), pas d'images : relancer 8 fois ne recopie plus 8 fois les photos
-      // (l'appli remet celles du message affiché quand on change de version)
-      if (depth === 0 && Array.isArray(m.images)) {
+      if (Array.isArray(m.images)) {
         const imgs = m.images.filter((u) => typeof u === 'string' && u.length < 2_000_000 && /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u)).slice(0, 4);
         if (imgs.length) out.images = imgs;
       }
+      if (m.sameImages === true && !out.images) out.sameImages = true; // v0.20 : voir plus bas (alts)
       // « Réfléchi pendant 3,2 s » et ses étapes (v0.10)
       if (m.thought && typeof m.thought === 'object' && Array.isArray(m.thought.steps)) {
         const ms = Math.max(0, Math.min(Number(m.thought.ms) || 0, 3600000));
@@ -125,6 +124,13 @@ function cleanMessages(v, depth = 0) {
       // v0.20 : autres versions de la suite (relancer / modifier ne perd plus rien), 8 au plus, 2 niveaux
       if (depth < 2 && Array.isArray(m.alts) && m.alts.length) {
         const alts = m.alts.slice(-8).filter(Array.isArray).map((t) => { try { return cleanMessages(t, depth + 1); } catch { return []; } }).filter((t) => t.length);
+        // v0.20 : une version qui reprend les mêmes images que le message affiché ne les recopie pas (relancer 8 fois
+        // ne stocke plus 8 fois les photos) : « sameImages » dit à l'appli de remettre celles du message affiché
+        const mine = out.images ? JSON.stringify(out.images) : '';
+        for (const t of alts) {
+          const head = t[0];
+          if (mine && head?.images && JSON.stringify(head.images) === mine) { delete head.images; head.sameImages = true; }
+        }
         if (alts.length) { out.alts = alts; out.alti = Math.max(0, Math.min(Number.isInteger(m.alti) ? m.alti : alts.length, alts.length)); }
       }
       if (m.role === 'assistant' && Number.isInteger(m.compact) && m.compact > 0) out.compact = Math.min(m.compact, MAX_MESSAGES * 10);

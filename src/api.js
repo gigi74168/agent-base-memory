@@ -396,7 +396,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         // L'IA peut demander à lire des fichiers (« @read chemin ») ; ses demandes web passent par web.
         const msgs = [...conv.messages];
         const seenCalls = new Map();
-        let outside = Boolean(web?.results?.length); // v0.20 : du contenu venu du web est déjà dans la conversation
+        let outside = Boolean(web?.results?.length) || b.webBefore === true; // v0.20 : du contenu venu du web est déjà dans la conversation
         const started = Date.now();
         // v0.20 : outils des serveurs MCP branchés par le propriétaire (pour son compte seulement)
         const mcp = mode === 'notes' && mcpClients && req.principal?.role === 'owner' ? await mcpClients.session({ signal: ctrl.signal }).catch(() => null) : null;
@@ -738,7 +738,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
   r.delete('/members/:id', admin, ah(async (req, res) => {
     const out = await auth.removeMember(req.params.id);
     if (grants) await grants.removeUser(req.params.id);
-    bases?.evict(`u:${req.params.id}`);
+    bases?.evict(`u:${req.params.id}`, { now: true });
     res.json(out);
   }));
 

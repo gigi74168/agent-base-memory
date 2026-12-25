@@ -75,11 +75,16 @@ export class Bases {
     }
   }
 
-  evict(key) {
+  evict(key, { now = false } = {}) {
     if (!key || key === 'owner') return false;
     const entry = this.map.get(key);
-    if (!entry) return false;
+    if (!entry) {
+      const p = this.parked?.get(key);
+      if (now && p) { clearTimeout(p.timer); this.parked.delete(key); try { p.entry.store.close(); } catch { /* déjà fermé */ } return true; }
+      return false;
+    }
     this.map.delete(key);
+    if (now) { try { entry.store.close(); } catch { /* déjà fermé */ } return true; } // compte supprimé : fermé tout de suite
     // v0.20 : la fermeture attend : une requête, un flux ou un résumé encore en cours sur cette base
     // (pris avant l'éviction) continue sans souci. Reprise d'ici là = la même base, sans rouvrir.
     this.parked ||= new Map();
@@ -100,7 +105,8 @@ export class Bases {
       await have.store.ensureFresh();
       return have.store.usedBytes() + await have.store.trashBytes();
     }
-    return dirBytes(this.rootOf(key));
+    // v0.20 : la corbeille (dossier caché) compte aussi, comme pour une base ouverte
+    return (await dirBytes(this.rootOf(key))) + (await dirBytes(path.join(this.rootOf(key), APP_DIR, 'trash')));
   }
 
   async get(key) {
@@ -151,5 +157,9 @@ export class Bases {
 
   each(fn) { for (const [key, b] of this.map) fn(b, key); }
 
-  close() { for (const [key, b] of this.map) if (key !== 'owner') b.store.close(); }
+  close() {
+    for (const [key, b] of this.map) if (key !== 'owner') b.store.close();
+    for (const { entry, timer } of this.parked?.values() || []) { clearTimeout(timer); try { entry.store.close(); } catch { /* déjà fermé */ } }
+    this.parked?.clear();
+  }
 }

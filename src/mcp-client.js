@@ -73,23 +73,41 @@ export class McpClients {
     return client;
   }
 
+  // v0.20 : une connexion retirée est fermée après le délai d'un appel (60 s), pour ne pas couper un outil en cours
   drop(id = null) {
     for (const [k, e] of [...this.live]) {
       if (id && k !== id) continue;
       this.live.delete(k);
-      Promise.resolve().then(() => e.client?.close?.()).catch(() => {});
+      const t = setTimeout(() => { Promise.resolve().then(() => e.client?.close?.()).catch(() => {}); }, 65_000);
+      t.unref?.();
     }
   }
 
   async toolsOf(s, signal) {
     const hit = this.live.get(s.id);
     if (hit && Date.now() - hit.at < LIST_TTL) return hit;
-    if (hit) this.drop(s.id);
-    const client = await this.connect(s, signal);
-    const { tools = [] } = await client.listTools(undefined, { signal, timeout: 15_000 });
-    const entry = { client, tools, at: Date.now() };
-    this.live.set(s.id, entry);
-    return entry;
+    // la liste a vieilli : on la redemande sur la même connexion ; reconnexion seulement si elle ne répond plus
+    if (hit) {
+      try {
+        const { tools = [] } = await hit.client.listTools(undefined, { signal, timeout: 15_000 });
+        hit.tools = tools; hit.at = Date.now();
+        return hit;
+      } catch { this.drop(s.id); }
+    }
+    // une seule connexion à la fois par serveur
+    this.pending ||= new Map();
+    if (this.pending.has(s.id)) return this.pending.get(s.id);
+    const job = (async () => {
+      const client = await this.connect(s, signal);
+      try {
+        const { tools = [] } = await client.listTools(undefined, { signal, timeout: 15_000 });
+        const entry = { client, tools, at: Date.now() };
+        this.live.set(s.id, entry);
+        return entry;
+      } catch (e) { Promise.resolve().then(() => client.close?.()).catch(() => {}); throw e; }
+    })().finally(() => this.pending.delete(s.id));
+    this.pending.set(s.id, job);
+    return job;
   }
 
   // Essai depuis les Réglages : nombre d'outils, ou l'erreur
