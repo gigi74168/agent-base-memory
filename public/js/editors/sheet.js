@@ -34,7 +34,7 @@ export function sheetEditor(mount, { path, content, onChange }) {
   // cadre de sélection qui glisse d'une cellule à l'autre
   const selBox = h('div', { class: 'sel-box', 'aria-hidden': 'true' });
   scroll.append(cellInput, selBox);
-  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'aucune';
   let flash = null; // cellules à faire « clignoter » au prochain rendu : { cells: [[r,c]], rows: [r], cols: [c] }
 
   const dims = () => ({ rows: Math.min(MAX_ROWS, Math.max(sheet.height + 20, isMobile() ? 30 : 50)), cols: Math.max(sheet.width + 4, isMobile() ? 6 : 12) });

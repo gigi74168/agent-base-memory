@@ -51,15 +51,20 @@ export function keepViewport(app, { win = window, doc = document } = {}) {
   win.visualViewport?.addEventListener('resize', apply);
   win.addEventListener('orientationchange', onRotate);
   win.addEventListener('pageshow', onShow);
-  doc.addEventListener('visibilitychange', () => { if (!doc.hidden) onShow(); });
+  // v0.20 : écouteurs nommés, retirés au nettoyage (avant, deux fonctions anonymes restaient)
+  const onVis = () => { if (!doc.hidden) onShow(); };
+  const onFocusIn = () => setTimeout(apply, 60);
+  doc.addEventListener('visibilitychange', onVis);
   doc.addEventListener('focusout', onBlur, true);
-  doc.addEventListener('focusin', () => setTimeout(apply, 60), true);
+  doc.addEventListener('focusin', onFocusIn, true);
   apply();
   return () => {
     win.removeEventListener('resize', apply);
     win.visualViewport?.removeEventListener('resize', apply);
     win.removeEventListener('orientationchange', onRotate);
     win.removeEventListener('pageshow', onShow);
+    doc.removeEventListener('visibilitychange', onVis);
     doc.removeEventListener('focusout', onBlur, true);
+    doc.removeEventListener('focusin', onFocusIn, true);
   };
 }

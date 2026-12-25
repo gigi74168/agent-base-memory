@@ -1,10 +1,10 @@
 // Les mots qui arrivent dans une réponse de l'IA apparaissent en fondu (flous et teintés, puis nets).
 // La réponse est redessinée à chaque morceau reçu : on retient quand chaque partie du texte est arrivée,
 // et un mot encore en train d'apparaître reprend son animation là où elle en était.
+import { calm } from './fx.js'; // v0.20 : suit aussi le réglage « Animations : aucune »
 const DURATION = 900; // ms : durée de l'apparition d'un mot
 const STAGGER = 28; // ms entre deux mots d'un même morceau
 const seen = new WeakMap(); // message → [{ to, t }] : longueur du texte affiché à l'instant t
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // body : le bloc qui vient d'être rempli ; m : le message (sert de clé) ; live : réponse en cours
 export function revealWords(body, m, live) {

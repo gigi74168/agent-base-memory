@@ -584,7 +584,9 @@ export function npsStrip({ question = T('Tu recommanderais Agent Base Memory à 
     if (n === null) return; e.preventDefault(); pick(n); btns[n].focus();
   });
   requestAnimationFrame(() => { paint(); requestAnimationFrame(() => track.classList.remove('still')); });
-  new ResizeObserver(() => paint()).observe(track);
+  // v0.20 : l'observateur se débranche quand le composant quitte la page
+  const ro = new ResizeObserver(() => { if (!track.isConnected) { ro.disconnect(); return; } paint(); });
+  ro.observe(track);
   return root;
 }
 
@@ -745,8 +747,11 @@ export function contextMeter({ onCompact = null } = {}) {
     compact.querySelector('span').textContent = compacting ? T('Compactage…') : T('Compacter');
   };
   btn.addEventListener('click', () => { pop.hidden = !pop.hidden; root.classList.toggle('open', !pop.hidden); btn.setAttribute('aria-expanded', String(!pop.hidden)); draw(); });
-  document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !root.contains(e.target)) { pop.hidden = true; root.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { pop.hidden = true; root.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });
+  // v0.20 : écouteurs retirés dès que le composant a quitté la page
+  const off = new AbortController();
+  const alive = () => { if (root.isConnected) return true; off.abort(); return false; };
+  document.addEventListener('pointerdown', (e) => { if (alive() && !pop.hidden && !root.contains(e.target)) { pop.hidden = true; root.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } }, { signal: off.signal });
+  document.addEventListener('keydown', (e) => { if (alive() && e.key === 'Escape' && !pop.hidden) { pop.hidden = true; root.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } }, { signal: off.signal });
   root.update = (d) => { data = { ...data, ...d }; draw(); };
   return root;
 }
@@ -940,7 +945,8 @@ export function segmented({ label, value, opts, onchange = () => {}, attrs = {} 
   };
   btns.forEach((b, i) => b.addEventListener('click', () => { value = opts[i].value; move(true); onchange(value); }));
   requestAnimationFrame(() => move(false));
-  new ResizeObserver(() => move(false)).observe(root);
+  const ro = new ResizeObserver(() => { if (!root.isConnected) { ro.disconnect(); return; } move(false); });
+  ro.observe(root);
   root.set = (v) => { value = v; move(true); };
   return root;
 }

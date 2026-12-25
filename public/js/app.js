@@ -47,6 +47,7 @@ function setTheme(id) {
   try { localStorage.setItem('abm-theme', id); } catch { /* rien */ }
   refreshGraphColors();
 }
+const motionOff = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'aucune';
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------- état ----------
@@ -2040,7 +2041,9 @@ function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } 
     .linkWidth((l) => (hover && (l.source.id === hover.id || l.target.id === hover.id) ? 2 : 1))
     .linkDirectionalParticles((l) => (hover && (l.source.id === hover.id || l.target.id === hover.id) ? 2 : 0))
     .linkDirectionalParticleWidth(2)
-    .cooldownTicks(small ? 80 : 200)
+    // v0.20 : animations coupées (appareil ou réglage) : le graphe se place d'un coup, sans bouger
+    .warmupTicks(motionOff() ? (small ? 80 : 200) : 0)
+    .cooldownTicks(motionOff() ? 0 : (small ? 80 : 200))
     .d3VelocityDecay(0.3)
     .enableNodeDrag(!small)
     .onNodeHover((n) => { if (!touch) hover = n; el.style.cursor = n ? 'pointer' : ''; })

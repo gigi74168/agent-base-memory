@@ -133,7 +133,8 @@ export function webRun() {
     return li;
   };
   const t0 = performance.now();
-  const tick = f.timer ? setInterval(() => { f.timer.textContent = fmtSec(performance.now() - t0); }, 100) : 0;
+  // v0.20 : arrêté si le bloc quitte la page
+  const tick = f.timer ? setInterval(() => { if (!f.el.isConnected && performance.now() - t0 > 2000) { clearInterval(tick); return; } f.timer.textContent = fmtSec(performance.now() - t0); }, 100) : 0;
   return {
     el: f.el,
     start(queries) {

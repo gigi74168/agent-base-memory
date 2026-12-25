@@ -11,17 +11,22 @@ export const SOUNDS = ['tick', 'open', 'close', 'toggle', 'send', 'success', 'er
 export function soundPrefs() {
   let p = {};
   try { p = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { p = {}; }
-  return { on: p.on !== false, vol: Number.isFinite(p.vol) ? Math.min(1, Math.max(0, p.vol)) : 0.5, pack: PACKS.includes(p.pack) ? p.pack : 'doux' };
+  // v0.20 : coupés tant qu'on ne les a pas allumés (Réglages › Son)
+  return { on: p.on === true, vol: Number.isFinite(p.vol) ? Math.min(1, Math.max(0, p.vol)) : 0.5, pack: PACKS.includes(p.pack) ? p.pack : 'doux' };
 }
 export function setSoundPrefs(patch) {
   const next = { ...soundPrefs(), ...patch };
   try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* */ }
   document.documentElement.dataset.sound = next.on ? next.pack : 'off';
+  if (!next.on) closeAudio();
   return next;
 }
 
 let ctx = null;
 let master = null;
+// v0.20 : le contexte audio est fermé quand les sons sont coupés, et mis en veille quand la page est cachée
+function closeAudio() { if (ctx) { ctx.close().catch(() => {}); ctx = null; master = null; } }
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && ctx?.state === 'running') ctx.suspend().catch(() => {}); });
 const audio = () => {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;

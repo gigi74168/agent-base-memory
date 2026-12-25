@@ -136,7 +136,8 @@ export function thinking({ label = T('Réfléchit') } = {}) {
     if (el.classList.contains('finished')) el.classList.toggle('collapsed', !open);
     head.setAttribute('aria-expanded', String(open));
   });
-  const tick = setInterval(() => { time.textContent = secs(performance.now() - t0); }, 100);
+  // v0.20 : le compteur s'arrête aussi si le bloc quitte la page (chat changé en cours de réponse)
+  const tick = setInterval(() => { if (!el.isConnected && performance.now() - t0 > 2000) { clearInterval(tick); return; } time.textContent = secs(performance.now() - t0); }, 100);
   const rows = new Map(); // étape → <li>
   let said = ''; // toute la réflexion (gardée avec la réponse)
   let raf = 0;
