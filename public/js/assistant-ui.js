@@ -127,11 +127,16 @@ export function openAssistant(opts = {}) {
     if (p === code.path || opts.exists?.(p) || !folder || p.startsWith(`${folder}/`)) return p;
     return opts.exists?.(`${folder}/${p}`) || !p.includes('/') ? `${folder}/${p}` : p;
   };
+  const vers = new Map(); // version lue de chaque fichier
   async function current(p) {
     if (p === code.path) return code.getContent();
     if (base.has(p)) return base.get(p);
     let text = null;
-    try { text = (/\.md$/i.test(p) ? await notesApi.get(p) : await filesApi.get(p)).content ?? null; } catch { text = null; }
+    try {
+      const r = /\.md$/i.test(p) ? await notesApi.get(p) : await filesApi.get(p);
+      text = r.content ?? null;
+      if (r.version) vers.set(p, r.version);
+    } catch { text = null; }
     base.set(p, text);
     return text;
   }
@@ -232,8 +237,11 @@ export function openAssistant(opts = {}) {
     }
     const before = await current(target);
     if (/\r\n/.test(before || '') && !/\r\n/.test(text)) text = text.replace(/\n/g, '\r\n'); // fins de ligne Windows gardées
-    if (/\.md$/i.test(target)) await notesApi.put(target, text);
-    else await filesApi.put(target, text.endsWith('\n') ? text : `${text}\n`);
+    // v0.20 : on écrit par-dessus la version lue ; si le fichier a changé entre-temps, le serveur refuse (rien n'est écrasé)
+    const out = /\.md$/i.test(target)
+      ? await notesApi.put(target, text, vers.get(target))
+      : await filesApi.put(target, text.endsWith('\n') ? text : `${text}\n`, vers.get(target));
+    if (out?.version) vers.set(target, out.version);
     base.set(target, text);
     return { ...lineDiff(before ?? '', text), created: before == null };
   }

@@ -7,7 +7,8 @@ export const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 export const DEFAULT_COLUMNS = [
   ['backlog', 'Backlog'], ['todo', 'À faire'], ['doing', 'En cours'], ['review', 'À vérifier'], ['done', 'Fait'],
 ];
-const MAX_CARDS = 2000;
+export const MAX_CARDS = 2000;
+export const MAX_COLUMNS = 30;
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 const slug = (s) => str(s, 60).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'col';
 const today = () => new Date().toISOString().slice(0, 10);
@@ -35,7 +36,7 @@ export function normalizeBoard(input) {
     if (m) next = Math.max(next, Number(m[1]) + 1);
   }
   let count = 0;
-  const columns = cols.slice(0, 20).map((c, i) => {
+  const columns = cols.slice(0, MAX_COLUMNS).map((c, i) => {
     const name = str(c?.name ?? c?.title, 60) || `Colonne ${i + 1}`;
     let id = slug(c?.id || name);
     while (seenCol.has(id)) id = `${id}-${i}`;
@@ -72,6 +73,14 @@ export function parseBoard(text) {
   return data;
 }
 
+// v0.20 : une écriture qui dépasse les limites est refusée (avant, le surplus disparaissait sans prévenir).
+export function assertBoardSize(data) {
+  const cols = Array.isArray(data?.columns) ? data.columns : [];
+  if (cols.length > MAX_COLUMNS) throw badRequest(`Trop de colonnes : ${cols.length} (${MAX_COLUMNS} au plus).`, 'board_too_big');
+  const n = cols.reduce((a, c) => a + (Array.isArray(c?.cards) ? c.cards.length : 0), 0);
+  if (n > MAX_CARDS) throw badRequest(`Trop de tickets : ${n} (${MAX_CARDS} au plus).`, 'board_too_big');
+}
+
 export const boardText = (b) => `${JSON.stringify(normalizeBoard(b), null, 2)}\n`;
 
 // Trouve une colonne par id ou par nom (sans accents ni majuscules).
@@ -103,4 +112,30 @@ export function moveCard(board, { card, column, position }) {
   const at = Number.isInteger(position) ? Math.max(0, Math.min(position, to.cards.length)) : to.cards.length;
   to.cards.splice(at, 0, found);
   return { board: b, card: found, column: to.name };
+}
+
+const findCard = (b, card) => {
+  for (const c of b.columns) {
+    const i = c.cards.findIndex((k) => k.id === card || k.title.toLowerCase() === String(card).toLowerCase());
+    if (i !== -1) return { col: c, i };
+  }
+  throw badRequest(`Ticket introuvable : ${card}`, 'card_not_found');
+};
+
+// v0.20 : modifie les champs donnés d'un ticket (les autres ne bougent pas).
+export function updateCard(board, { card, ...fields }) {
+  const b = normalizeBoard(board);
+  const { col, i } = findCard(b, card);
+  const keep = col.cards[i];
+  const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+  col.cards[i] = { ...keep, ...patch, id: keep.id };
+  const out = normalizeBoard(b);
+  return { board: out, card: findColumn(out, col.id).cards.find((k) => k.id === keep.id) };
+}
+
+export function deleteCard(board, { card }) {
+  const b = normalizeBoard(board);
+  const { col, i } = findCard(b, card);
+  const [gone] = col.cards.splice(i, 1);
+  return { board: b, card: gone, column: col.name };
 }

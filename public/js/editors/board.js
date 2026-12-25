@@ -15,7 +15,7 @@ export function normalizeBoard(input) {
   const b = input && typeof input === 'object' ? input : {};
   const used = new Set();
   let max = 0;
-  const cols = (Array.isArray(b.columns) ? b.columns : []).slice(0, 20).map((c) => {
+  const cols = (Array.isArray(b.columns) ? b.columns : []).slice(0, 30).map((c) => {
     let id = slug(c?.id || c?.name); let k = 2;
     while (used.has(id)) id = `${slug(c?.id || c?.name)}-${k++}`;
     used.add(id);

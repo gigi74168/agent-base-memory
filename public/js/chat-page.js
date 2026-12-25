@@ -5,6 +5,7 @@
 // Les autres chats sont gardés sur le serveur, une liste par compte.
 // Sur téléphone : la liste, puis le chat en plein écran avec un bouton retour.
 import { T, LOCALE } from './i18n.js';
+import { withCsp, AI_FRAME_SANDBOX } from './frame-csp.js';
 import { h, ico, toast, isMobile } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
 import { renderMarkdown } from './md.js';
@@ -724,8 +725,8 @@ function buildPage(ctx) {
   function artifactCard(m, blk, pre) {
     const title = blk.info?.match(/title=["']?([^"'\n]+)/)?.[1]?.trim() || T('Mini page');
     const sizer = '<script>(()=>{const s=()=>parent.postMessage({abmArtifact:1,h:Math.ceil(document.documentElement.scrollHeight)},"*");addEventListener("load",s);new ResizeObserver(s).observe(document.documentElement);setTimeout(s,50)})()</' + 'script>';
-    const frame = h('iframe', { class: 'ai-artifact-frame', title, sandbox: 'allow-scripts allow-modals allow-forms allow-pointer-lock allow-popups', referrerpolicy: 'no-referrer', 'data-artifact-frame': '' });
-    frame.srcdoc = /<\/body>/i.test(blk.code) ? blk.code.replace(/<\/body>/i, `${sizer}</body>`) : `${blk.code}${sizer}`;
+    const frame = h('iframe', { class: 'ai-artifact-frame', title, sandbox: AI_FRAME_SANDBOX, referrerpolicy: 'no-referrer', 'data-artifact-frame': '' });
+    frame.srcdoc = withCsp(/<\/body>/i.test(blk.code) ? blk.code.replace(/<\/body>/i, `${sizer}</body>`) : `${blk.code}${sizer}`);
     const onMsg = (e) => {
       if (!frame.isConnected) { removeEventListener('message', onMsg); return; }
       if (e.source !== frame.contentWindow || !e.data?.abmArtifact) return;

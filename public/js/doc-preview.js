@@ -1,6 +1,7 @@
 // Aperçu d'un document écrit par l'IA dans le chat (v0.13.2) : diapos, tableur, note, page web,
 // tableau de projet, texte ou code. L'aperçu se fait dans le navigateur, sans rien enregistrer.
 import { T, LOCALE } from './i18n.js';
+import { withCsp, AI_FRAME_SANDBOX } from './frame-csp.js';
 import { h, ico } from './ui.js';
 import { renderMarkdown } from './md.js';
 import { parseCSV } from './sheet-engine.js';
@@ -135,8 +136,8 @@ function boardPreview(text) {
 
 // Page web : en direct dans un cadre isolé (pas d'accès à l'appli ni à tes cookies)
 function pagePreview(text) {
-  const frame = h('iframe', { class: 'ai-page-frame', title: T('Aperçu de la page'), sandbox: 'allow-scripts allow-modals allow-forms allow-pointer-lock', referrerpolicy: 'no-referrer', loading: 'lazy' });
-  frame.srcdoc = String(text || '');
+  const frame = h('iframe', { class: 'ai-page-frame', title: T('Aperçu de la page'), sandbox: AI_FRAME_SANDBOX, referrerpolicy: 'no-referrer', loading: 'lazy' });
+  frame.srcdoc = withCsp(text);
   return frame;
 }
 

@@ -15,7 +15,8 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Parcourir | `list_notes`, `list_tags`, `list_files`, `list_folders` |
 | Lire | `read_note` (chemin ou nom), `read_file` (.html, .csv, code) |
 | Liens | `get_backlinks`, `get_graph` (center, depth), `suggest_links` (notes proches pas encore reliées) |
-| Écrire une note | `write_note` (path, content, expected_version, mode) |
+| Écrire une note | `write_note` (path, content, expected_version, mode) : `expected_version` obligatoire pour remplacer une note qui existe |
+| Changer un passage | `edit_note` / `edit_file` (old_text → new_text) : pas besoin de renvoyer tout le fichier |
 | Ajouter à la fin | `append_to_note` (path, content, heading) |
 | Ranger | `move_note` (met à jour les liens), `delete_note` (va dans la corbeille), `move_file` et `delete_file` pour tous les autres fichiers |
 | Dossiers | `create_folder`, `delete_folder` (vide, ou plein avec all : tout part à la corbeille) |
@@ -24,7 +25,7 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Images | `upload_image` (base64) ; avec `insert_into` (et `slide`), l'image va directement dans la note, la diapo ou le document |
 | Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf, modèles 3D) |
 | Gros fichier (plus de ~200 Ko) | `upload_chunk` : morceaux de ~100 Ko, le morceau 1 renvoie un identifiant d'envoi à repasser ensuite |
-| Tableau de projet (kanban, `.board.json`) | `write_board` (colonnes et tickets), `add_board_card` (un ticket), `move_board_card` (change de colonne) |
+| Tableau de projet (kanban, `.board.json`) | `write_board` (colonnes et tickets), `add_board_card` (un ticket), `move_board_card` (change de colonne), `update_board_card` (modifie un ticket), `delete_board_card` (le retire) |
 | Documents partagés par un autre compte | `list_shared_with_me` (id, nom, qui partage, droit), `read_shared` (id), `write_shared` (id, content, expected_version : seulement si le droit est « edit ») |
 | Voir le rendu | `screenshot` (path, slide, device) : une image PNG de la note, de la diapo ou de la page |
 
@@ -38,7 +39,7 @@ Si les outils d'écriture n'apparaissent pas, ton jeton est en lecture seule : d
 
 ## Écrire sans casser le travail des autres
 
-- **Compléter une note** : `read_note`, puis `write_note` avec le contenu complet et `expected_version` reçu à la lecture. Si l'écriture est refusée (`version_conflict`), relis la note et refais ta modification sur la nouvelle version. N'écrase jamais à l'aveugle.
+- **Compléter une note** : `read_note`, puis `write_note` avec le contenu complet et `expected_version` reçu à la lecture. Pour un petit changement, préfère `edit_note`. Si l'écriture est refusée (`conflict` ou `version_required`), relis la note et refais ta modification sur la nouvelle version. N'écrase jamais à l'aveugle.
 - **Ajouter un fait, une entrée de journal** : `append_to_note`, plus sûr (aucun risque d'écraser).
 - **Créer une note** : `write_note` avec `mode: "create"` pour ne pas remplacer une note du même nom.
 - **Supprimer ou déplacer** : seulement si l'utilisateur l'a demandé. `move_note` plutôt que copier puis supprimer.

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { HttpError } from './errors.js';
 import { relatedNotes, linkText } from './assistant.js';
 import { ChunkedUploads } from './uploads.js';
-import { normalizeBoard, parseBoard, boardText, addCard, moveCard, emptyBoard, PRIORITIES } from './board.js';
+import { normalizeBoard, parseBoard, boardText, addCard, moveCard, updateCard, deleteCard, emptyBoard, PRIORITIES, MAX_COLUMNS } from './board.js';
 import { fileKind } from './paths.js';
 import { THEMES, DEFAULT_THEME } from './themes.js';
 
@@ -210,12 +210,12 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     server.registerTool('write_shared', {
       title: 'Modifier un document partagé',
       description: 'Remplace le contenu d\'une note ou d\'un fichier texte partagé avec ton utilisateur en modification. Passe expected_version (lu avec read_shared) pour ne pas écraser une modification faite entre-temps.',
-      inputSchema: { id: z.string().min(1), content: z.string(), expected_version: z.string().optional() },
+      inputSchema: { id: z.string().min(1), content: z.string(), expected_version: z.string().optional(), overwrite: z.boolean().optional().describe('true pour remplacer exprès un fichier existant sans expected_version (déconseillé : tu peux écraser le travail d\'un autre)'), },
       annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    }, wrap(async ({ id, content, expected_version }) => {
+    }, wrap(async ({ id, content, expected_version, overwrite = false }) => {
       const { grant, from } = await sharedDoc(id);
       if (grant.mode !== 'edit') throw new HttpError(403, 'read_only', 'Ce document t\'est partagé en lecture seule.');
-      const opts = { mode: 'update', expectedVersion: expected_version || null, author: `${principal.name || 'agent'} (partage)` };
+      const opts = { mode: 'update', expectedVersion: expected_version || null, requireVersion: !overwrite, author: `${principal.name || 'agent'} (partage)` };
       const kind = fileKind(grant.path);
       const out = kind === 'note' || kind === 'slides'
         ? await from.write(grant.path, content, opts)
@@ -226,15 +226,16 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
 
   server.registerTool('write_note', {
     title: 'Écrire une note',
-    description: 'Crée ou remplace une note Markdown. Pour modifier une note existante, passe expected_version (lu avec read_note) : si un autre agent l\'a changée entre-temps, l\'écriture est refusée au lieu d\'écraser.',
+    description: 'Crée ou remplace une note Markdown. Pour remplacer une note existante, expected_version (lu avec read_note) est obligatoire : si un autre agent l\'a changée entre-temps, l\'écriture est refusée au lieu d\'écraser. Pour changer seulement un passage, préfère edit_note.',
     inputSchema: {
       path: z.string().min(1).describe('ex : projets/homelab.md (dossiers créés au besoin)'),
       content: z.string().describe('Contenu Markdown complet'),
       expected_version: z.string().optional(),
       mode: z.enum(['upsert', 'create', 'update']).optional().describe('create : échoue si elle existe ; update : échoue si elle n\'existe pas'),
+      overwrite: z.boolean().optional().describe('true pour remplacer exprès un fichier existant sans expected_version (déconseillé : tu peux écraser le travail d\'un autre)'),
     },
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  }, wrap(async ({ path, content, expected_version, mode = 'upsert' }) => json(await store.write(path, content, { mode, expectedVersion: expected_version, author }))));
+  }, wrap(async ({ path, content, expected_version, mode = 'upsert', overwrite = false }) => json(await store.write(path, content, { mode, expectedVersion: expected_version, requireVersion: !overwrite, author }))));
 
   server.registerTool('append_to_note', {
     title: 'Ajouter à une note',
@@ -246,9 +247,9 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
   server.registerTool('move_note', {
     title: 'Déplacer / renommer une note',
     description: 'Déplace ou renomme une note et met à jour les [[liens]] qui pointaient vers elle.',
-    inputSchema: { from: z.string().min(1), to: z.string().min(1) },
+    inputSchema: { from: z.string().min(1), to: z.string().min(1), expected_version: z.string().optional().describe('Version lue avant : le déplacement est refusé si la note a changé') },
     annotations: { destructiveHint: false, openWorldHint: false },
-  }, wrap(async ({ from, to }) => json(await store.move(from, to, { author }))));
+  }, wrap(async ({ from, to, expected_version }) => json(await store.moveFile(from, to, { author, expectedVersion: expected_version }))));
 
   server.registerTool('delete_note', {
     title: 'Supprimer une note',
@@ -274,16 +275,16 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
   server.registerTool('move_file', {
     title: 'Déplacer / renommer un fichier',
     description: 'Déplace ou renomme n\'importe quel fichier (document, tableur, code, PDF, image, modèle 3D, tableau). Pour une note ou une présentation, met aussi à jour les [[liens]]. Refusé si la destination existe.',
-    inputSchema: { from: z.string().min(1), to: z.string().min(1) },
+    inputSchema: { from: z.string().min(1), to: z.string().min(1), expected_version: z.string().optional().describe('Version lue avant : le déplacement est refusé si le fichier a changé') },
     annotations: { destructiveHint: false, openWorldHint: false },
-  }, wrap(async ({ from, to }) => json(await store.moveFile(from, to, { author }))));
+  }, wrap(async ({ from, to, expected_version }) => json(await store.moveFile(from, to, { author, expectedVersion: expected_version }))));
 
   server.registerTool('delete_file', {
     title: 'Supprimer un fichier',
     description: 'Met n\'importe quel fichier à la corbeille (note, document, tableur, PDF, image…). Récupérable avec restore_from_trash pendant 30 jours.',
-    inputSchema: { path: z.string().min(1) },
+    inputSchema: { path: z.string().min(1), expected_version: z.string().optional().describe('Version lue avant : la suppression est refusée si le fichier a changé') },
     annotations: { destructiveHint: true, openWorldHint: false },
-  }, wrap(async ({ path }) => json(await store.removeFile(path, { author }))));
+  }, wrap(async ({ path, expected_version }) => json(await store.removeFile(path, { author, expectedVersion: expected_version }))));
 
   server.registerTool('list_trash', {
     title: 'Voir la corbeille',
@@ -332,9 +333,43 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
       content: z.string(),
       expected_version: z.string().optional(),
       mode: z.enum(['upsert', 'create']).optional(),
+      overwrite: z.boolean().optional().describe('true pour remplacer exprès un fichier existant sans expected_version (déconseillé : tu peux écraser le travail d\'un autre)'),
     },
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  }, wrap(async ({ path, content, expected_version, mode = 'upsert' }) => json(await store.writeText(path, content, { mode, expectedVersion: expected_version, author }))));
+  }, wrap(async ({ path, content, expected_version, mode = 'upsert', overwrite = false }) => json(await store.writeText(path, content, { mode, expectedVersion: expected_version, requireVersion: !overwrite, author }))));
+
+  // v0.20 : modifier un passage sans renvoyer tout le fichier (moins de risque d'écraser, moins de tokens)
+  const editText = async (kind, { path, old_text, new_text, replace_all = false, expected_version }) => {
+    const cur = kind === 'note' ? await store.get(path) : await store.readText(path);
+    if (expected_version && cur.version !== expected_version) throw new HttpError(409, 'conflict', 'Le fichier a changé depuis ta lecture : relis-le puis réessaie.', { currentVersion: cur.version });
+    const text = String(cur.content ?? '');
+    const n = old_text ? text.split(old_text).length - 1 : 0;
+    if (!n) throw new HttpError(404, 'text_not_found', 'Passage introuvable : old_text doit être recopié à l\'identique (espaces et retours à la ligne compris).');
+    if (n > 1 && !replace_all) throw new HttpError(409, 'ambiguous', `Ce passage apparaît ${n} fois : ajoute du contexte autour, ou passe replace_all: true.`);
+    const next = replace_all ? text.split(old_text).join(new_text) : text.replace(old_text, () => new_text);
+    const opts = { mode: 'update', expectedVersion: cur.version, author };
+    const out = kind === 'note' ? await store.write(cur.path, next, opts) : await store.writeText(cur.path, next, opts);
+    return json({ path: out.path, version: out.version, replaced: replace_all ? n : 1 });
+  };
+  const editSchema = {
+    path: z.string().min(1).max(500),
+    old_text: z.string().min(1).describe('Passage exact à remplacer (recopié tel quel)'),
+    new_text: z.string().describe('Nouveau texte (vide pour supprimer le passage)'),
+    replace_all: z.boolean().optional().describe('Remplacer toutes les occurrences'),
+    expected_version: z.string().max(64).optional(),
+  };
+  server.registerTool('edit_note', {
+    title: 'Modifier un passage d\'une note',
+    description: 'Remplace un passage précis d\'une note (old_text → new_text) sans réécrire toute la note. Refusé si le passage est introuvable ou apparaît plusieurs fois (sauf replace_all).',
+    inputSchema: editSchema,
+    annotations: { destructiveHint: true, openWorldHint: false },
+  }, wrap((a) => editText('note', a)));
+  server.registerTool('edit_file', {
+    title: 'Modifier un passage d\'un fichier texte',
+    description: 'Comme edit_note, pour un document .html, un tableur .csv, un fichier de code ou un .txt.',
+    inputSchema: editSchema,
+    annotations: { destructiveHint: true, openWorldHint: false },
+  }, wrap((a) => editText('file', a)));
 
   // ---------- tableaux de projet (kanban) ----------
   const cardSchema = z.object({
@@ -356,13 +391,14 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     inputSchema: {
       path: z.string().min(1).max(500).describe('ex : projets/Site web.board.json (.board.json ajouté si absent)'),
       title: z.string().max(200).optional(),
-      columns: z.array(z.object({ name: z.string().min(1).max(100), cards: z.array(cardSchema).max(500).optional() })).max(30).optional().describe('Laisse vide pour les 5 colonnes par défaut'),
+      columns: z.array(z.object({ name: z.string().min(1).max(100), cards: z.array(cardSchema).max(500).optional() })).max(MAX_COLUMNS).optional().describe('Laisse vide pour les 5 colonnes par défaut'),
       expected_version: z.string().max(64).optional(),
+      overwrite: z.boolean().optional().describe('true pour remplacer exprès un fichier existant sans expected_version (déconseillé : tu peux écraser le travail d\'un autre)'),
     },
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  }, wrap(async ({ path, title, columns, expected_version }) => {
+  }, wrap(async ({ path, title, columns, expected_version, overwrite = false }) => {
     const board = columns?.length ? { title, columns } : emptyBoard(title);
-    const r = await store.writeText(boardPath(path), boardText(board), { expectedVersion: expected_version, author });
+    const r = await store.writeText(boardPath(path), boardText(board), { expectedVersion: expected_version, requireVersion: !overwrite, author });
     return json({ ...r, board: normalizeBoard(board) });
   }));
   server.registerTool('add_board_card', {
@@ -386,6 +422,29 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     const r = moveCard(board, { card, column, position });
     const out = await store.writeText(file.path, boardText(r.board), { expectedVersion: file.version, author });
     return json({ path: out.path, version: out.version, card: r.card, column: r.column });
+  }));
+
+  server.registerTool('update_board_card', {
+    title: 'Modifier un ticket',
+    description: 'Change les champs donnés d\'un ticket (titre, priorité, domaine, projet, personnes, notes) ; les autres restent. Le ticket est trouvé par son id (ex : T-3) ou son titre exact.',
+    inputSchema: { path: z.string().min(1).max(500), card: z.string().min(1).max(300), ...cardSchema.partial().shape },
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, wrap(async ({ path, card, ...fields }) => {
+    const { file, board } = await readBoard(path);
+    const r = updateCard(board, { card, ...fields });
+    const out = await store.writeText(file.path, boardText(r.board), { expectedVersion: file.version, author });
+    return json({ path: out.path, version: out.version, card: r.card });
+  }));
+  server.registerTool('delete_board_card', {
+    title: 'Supprimer un ticket',
+    description: 'Retire un ticket d\'un tableau .board.json (par son id ou son titre exact). L\'ancienne version reste dans l\'historique (get_history).',
+    inputSchema: { path: z.string().min(1).max(500), card: z.string().min(1).max(300) },
+    annotations: { destructiveHint: true, openWorldHint: false },
+  }, wrap(async ({ path, card }) => {
+    const { file, board } = await readBoard(path);
+    const r = deleteCard(board, { card });
+    const out = await store.writeText(file.path, boardText(r.board), { expectedVersion: file.version, author });
+    return json({ path: out.path, version: out.version, deleted: r.card.id, column: r.column });
   }));
 
   server.registerTool('upload_file', {
