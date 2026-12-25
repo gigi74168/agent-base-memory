@@ -11,6 +11,7 @@ import { visibilityToggle } from './visibility.js';
 import { autoSummaryPanel, autoSummaryWake } from './autosum-ui.js';
 import { membersPanel, fmtSize as fmtSpace } from './accounts-ui.js';
 import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
+import { mcpServersPanel } from './mcp-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
 import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
@@ -2553,6 +2554,7 @@ function settingsSection(id) {
       ['chatbot', 'message', T('Chatbot et assistant de code'),
         note(T('L\'écran Assistant (bouton ✨ ou Ctrl+J) : tes discussions rangées dans des dossiers, et l\'IA peut lire un dossier ou une note de ta base. Dans un fichier de code, l\'assistant lit le dossier, cherche sur le web si besoin et modifie juste les lignes qu\'il faut.')),
         isOwner() ? chatAiPanel({ onOpen: () => go('/chat') }) : state.me?.ai === false ? note(T('Le propriétaire ne t\'a pas donné accès à l\'IA.')) : h('button', { class: 'btn', type: 'button', onclick: () => go('/chat') }, ico('sparkles'), T('Ouvrir l\'assistant'))],
+      ...(isOwner() ? [['mcp', 'link', T('Outils MCP'), mcpServersPanel()]] : []),
       ['toi', 'user', T('Ce que l\'IA sait de toi'), ...aiProfileSection(state.me || {})],
       ['resumes', 'paper', T('Résumés automatiques'), note(T('Choisis des dossiers : l\'IA écrit un petit résumé de chaque note, affiché en carte en haut de la note, et le refait quand la note change.')), autoSummaryPanel({ state, modal, folderPicker })],
       ['prediction', 'code', T('Prédiction de code'),

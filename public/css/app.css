@@ -1863,3 +1863,18 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent-in
 .chat-branch { display: inline-flex; align-items: center; gap: 2px; margin-right: auto; color: inherit; }
 .chat-branch small { font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: center; opacity: .85; }
 .chat-msg.user .chat-branch .icon-btn { color: inherit; }
+/* v0.20 : bas de la liste des chats, mémoire de l'IA */
+.chat-side-foot { display: grid; gap: 2px; }
+.chat-memory-list { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
+.chat-memory-list li { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "t b" "w b"; align-items: center; gap: 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.chat-memory-list li > span { grid-area: t; overflow-wrap: anywhere; }
+.chat-memory-list li > small { grid-area: w; }
+.chat-memory-list li > button { grid-area: b; }
+.chat-memory-add { display: flex; gap: 8px; }
+.chat-memory-add .input { flex: 1; }
+/* v0.20 : serveurs MCP (Réglages › IA) */
+.mcp-list { display: grid; gap: 10px; margin: 10px 0; }
+.mcp-row { display: grid; grid-template-columns: auto minmax(90px, 1fr) minmax(160px, 2fr); gap: 8px; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.mcp-row > .input[type=password], .mcp-row > .mcp-tools { grid-column: 2 / -1; }
+.mcp-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) { .mcp-row { grid-template-columns: auto 1fr; } .mcp-row > .input { grid-column: 2 / -1; } }

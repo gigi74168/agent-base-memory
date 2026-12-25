@@ -7,7 +7,7 @@
 import { T, LOCALE } from './i18n.js';
 import { withCsp, AI_FRAME_SANDBOX } from './frame-csp.js';
 import { extractText, EXTRACTABLE } from './doc-extract.js';
-import { h, ico, toast, isMobile, confirmBox } from './ui.js';
+import { h, ico, toast, isMobile, confirmBox, downloadBlob } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
 import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
@@ -104,7 +104,22 @@ function buildPage(ctx) {
       h('button', { class: 'btn primary chat-new', type: 'button', 'data-chat-new': '', onclick: () => go('/chat/new') }, ico('plus', 'ic-s'), T('Nouveau chat')),
       tempSide),
     search, listEl,
-    h('button', { class: 'chat-help', type: 'button', 'data-chat-help': '', onclick: () => help() }, ico('lightbulb', 'ic-s'), T('Comment ça marche ?')));
+    h('div', { class: 'chat-side-foot' },
+      h('button', { class: 'chat-help', type: 'button', 'data-chat-memory': '', onclick: () => memoryPanel() }, ico('lightbulb', 'ic-s'), T('Mémoire de l\'IA')),
+      h('button', { class: 'chat-help', type: 'button', 'data-chat-import': '', onclick: () => importIn.click() }, ico('upload', 'ic-s'), T('Importer des chats')),
+      h('button', { class: 'chat-help', type: 'button', 'data-chat-help': '', onclick: () => help() }, ico('info', 'ic-s'), T('Comment ça marche ?'))));
+  // v0.20 : importer des chats (export d'ici, de ChatGPT ou de Claude)
+  const importIn = h('input', { type: 'file', hidden: true, accept: '.json,application/json', 'data-chat-import-input': '' });
+  importIn.addEventListener('change', async () => {
+    const f = importIn.files?.[0]; importIn.value = '';
+    if (!f) return;
+    try {
+      const r = await api('POST', '/api/v1/chats/import', { body: JSON.parse(await f.text()) });
+      toast(T('{n} chats importés', { n: r.imported }));
+      await reload();
+    } catch (e) { toast(e instanceof SyntaxError ? T('Ce fichier n\'est pas du JSON.') : T(e.message), { err: true }); }
+  });
+  side.append(importIn);
   // en-tête du chat ouvert : une seule barre, avec seulement ce qui sert à ce moment-là
   const titleIn = h('input', { class: 'chat-title', 'aria-label': T('Titre du chat'), placeholder: T('Nouveau chat'), maxlength: 120 });
   const titleTxt = h('b', { class: 'chat-title-txt' });
@@ -291,6 +306,7 @@ function buildPage(ctx) {
 
   // ---------- liste ----------
   const FOLDER_MAX = 5; // chats montrés par dossier avant « Voir les autres »
+  let projects = {}; // v0.20 : dossiers devenus projets
   const unfolded = new Set();
   let found = null; // { q, results } : ce que le serveur a trouvé dans le texte des chats
   const row = (c, snippet = '') => {
@@ -335,9 +351,11 @@ function buildPage(ctx) {
     if (q) return drawFound(q);
     const at = listEl.scrollTop;
     const out = [];
-    const pinned = data.chats.filter((c) => c.pinned);
+    const archived = data.chats.filter((c) => c.archived);
+    const live = data.chats.filter((c) => !c.archived);
+    const pinned = live.filter((c) => c.pinned);
     if (pinned.length) out.push(h('section', { 'data-chat-group': 'pinned' }, heading(T('Épinglés')), items(pinned)));
-    const rest = data.chats.filter((c) => !c.pinned);
+    const rest = live.filter((c) => !c.pinned);
     if (data.folders.length) {
       out.push(h('section', { 'data-chat-group': 'folders' },
         heading(T('Dossiers'), h('button', { class: 'icon-btn small', type: 'button', title: T('Nouveau dossier'), 'aria-label': T('Nouveau dossier'), 'data-chat-new-folder': '', onclick: () => newFolder() }, ico('plus', 'ic-s'))),
@@ -347,6 +365,13 @@ function buildPage(ctx) {
     const byDay = new Map();
     for (const c of loose) { const k = dayGroup(c.updated); byDay.set(k, [...(byDay.get(k) || []), c]); }
     if (byDay.size) out.push(dropZone(h('section', { 'data-chat-group': 'dates' }, ...[...byDay].flatMap(([k, list]) => [heading(k), items(list)])), ROOT));
+    if (archived.length) {
+      const openArch = unfolded.has('__archived');
+      out.push(h('section', { 'data-chat-group': 'archived' },
+        h('button', { class: 'chat-group-name', type: 'button', 'aria-expanded': String(openArch), onclick: () => { if (openArch) unfolded.delete('__archived'); else unfolded.add('__archived'); drawList(); } },
+          ico(openArch ? 'chevron-down' : 'chevron-right', 'ic-s'), ico('archive', 'ic-s'), h('span', { text: T('Archivés') }), h('small', { text: String(archived.length) })),
+        openArch ? items(archived) : ''));
+    }
     if (!data.chats.length) out.push(h('p', { class: 'chat-empty-list', text: T('Tes chats s\'afficheront ici. Pour commencer, écris ta question.') }));
     else if (!data.folders.length) out.push(h('button', { class: 'chat-add-folder', type: 'button', 'data-chat-new-folder': '', onclick: () => newFolder() }, ico('folder', 'ic-s'), T('Nouveau dossier')));
     listEl.replaceChildren(...out);
@@ -362,6 +387,7 @@ function buildPage(ctx) {
     } }, ico(open ? 'chevron-down' : 'chevron-right', 'ic-s'), ico('folder', 'ic-s'), h('span', { text: folder }), h('small', { text: String(chats.length) }));
     const menu = [
       { label: T('Nouveau chat dans ce dossier'), icon: 'plus', run: () => go(`/chat/new?folder=${encodeURIComponent(folder)}`) },
+      { label: projects[folder] ? T('Modifier le projet…') : T('En faire un projet…'), icon: 'sparkles', run: () => projectPanel(folder) },
       { label: T('Renommer le dossier'), icon: 'pen', run: () => renameFolder(folder) },
       '-',
       { label: T('Supprimer le dossier'), icon: 'trash', danger: true, run: () => deleteFolder(folder) },
@@ -402,14 +428,61 @@ function buildPage(ctx) {
     { label: c.pinned ? T('Ne plus épingler') : T('Épingler'), icon: 'bookmark', run: () => patchChat(c, { pinned: !c.pinned }) },
     { label: T('Renommer'), icon: 'pen', run: () => renameChat(c) },
     { label: T('Déplacer vers…'), icon: 'folder', run: () => moveChat(c) },
+    { label: c.archived ? T('Désarchiver') : T('Archiver'), icon: 'archive', run: () => patchChat(c, { archived: !c.archived }) },
+    { label: T('Exporter (Markdown)'), icon: 'download', run: () => exportChat(c, 'md') },
+    { label: T('Exporter (JSON)'), icon: 'download', run: () => exportChat(c, 'json') },
     '-',
     { label: T('Supprimer'), icon: 'trash', danger: true, run: () => confirmDelete(c) },
   ];
+  async function exportChat(c, format) {
+    try {
+      const res = await fetch(`/api/v1/chats/${c.id}/export?format=${format}`, { headers: { 'X-ABM': '1' } });
+      if (!res.ok) throw new Error(T('Export impossible'));
+      downloadBlob(`${(c.title || 'chat').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'chat'}.${format === 'json' ? 'json' : 'md'}`, await res.blob());
+    } catch (e) { toast(T(e.message), { err: true }); }
+  }
+  // v0.20 : la mémoire de l'IA, visible et modifiable
+  function memoryPanel() {
+    ctx.modal(T('Mémoire de l\'IA'), (close) => {
+      const list = h('ul', { class: 'chat-memory-list', 'data-memory-list': '' });
+      const inp = h('input', { class: 'input', maxlength: 400, placeholder: T('Ajouter quelque chose à retenir'), 'aria-label': T('Ajouter quelque chose à retenir') });
+      const draw = (mem) => list.replaceChildren(...(mem.length ? mem.map((x) => h('li', {}, h('span', { text: x.text }), h('small', { class: 'muted', text: x.by === 'user' ? T('ajouté par toi') : T('retenu par l\'IA') }),
+        h('button', { class: 'icon-btn small', type: 'button', title: T('Oublier'), 'aria-label': T('Oublier « {t} »', { t: x.text.slice(0, 40) }), onclick: async () => { draw((await api('DELETE', `/api/v1/chat-memory/${x.id}`)).memory); } }, ico('cross', 'ic-s'))))
+        : [h('li', { class: 'muted', text: T('Rien pour l\'instant. Dis à l\'IA ce qu\'elle doit retenir, ou ajoute-le ici.') })]));
+      api('GET', '/api/v1/chat-memory').then((r) => draw(r.memory)).catch((e) => toast(T(e.message), { err: true }));
+      const form = h('form', { class: 'chat-memory-add' }, inp, h('button', { class: 'btn', type: 'submit' }, T('Ajouter')));
+      form.addEventListener('submit', async (e) => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; try { draw((await api('POST', '/api/v1/chat-memory', { body: { text: t } })).memory); inp.value = ''; } catch (er) { toast(T(er.message), { err: true }); } });
+      return [h('p', { class: 'muted', text: T('Ce que l\'IA sait de toi d\'un chat à l\'autre. Elle l\'ajoute quand tu lui dis quelque chose d\'utile ; tu peux tout effacer.') }), list, form,
+        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Fermer')))];
+    });
+  }
+  // v0.20 : un dossier devient un projet : consignes et dossiers ou notes à lire, pour tous ses chats
+  async function projectPanel(folder) {
+    let p = null;
+    try { p = (await api('GET', '/api/v1/chat-projects')).projects?.[folder] || null; } catch { /* nouveau */ }
+    ctx.modal(T('Projet : {name}', { name: folder }), (close) => {
+      const ta = h('textarea', { class: 'input', rows: 6, maxlength: 8000, placeholder: T('Ex. : réponds en anglais, je prépare un oral de stage…'), 'aria-label': T('Consignes du projet') });
+      ta.value = p?.instructions || '';
+      const reads = h('textarea', { class: 'input mono', rows: 3, placeholder: T('Un dossier ou une note par ligne'), 'aria-label': T('Dossiers et notes à lire') });
+      reads.value = [...(p?.context?.folders || []), ...(p?.context?.notes || [])].join('\n');
+      const form = h('form', {},
+        h('div', { class: 'field' }, h('label', { text: T('Consignes pour l\'IA') }), ta),
+        h('div', { class: 'field' }, h('label', { text: T('Dossiers et notes à lire') }), reads),
+        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Annuler')), h('button', { class: 'btn primary', type: 'submit' }, T('Enregistrer'))));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const lines = reads.value.split('\n').map((x) => x.trim().replace(/^\/+|\/+$/g, '')).filter(Boolean);
+        const context = { folders: lines.filter((x) => !/\.md$/i.test(x)), notes: lines.filter((x) => /\.md$/i.test(x)) };
+        try { await api('PUT', `/api/v1/chat-projects/${encodeURIComponent(folder)}`, { body: { instructions: ta.value, context } }); close(); toast(T('Projet enregistré')); projects[folder] = { instructions: ta.value, context }; } catch (er) { toast(T(er.message), { err: true }); }
+      });
+      return form;
+    });
+  }
   async function patchChat(c, body) {
     try {
       const r = await api('PATCH', `/api/v1/chats/${c.id}`, { body });
       const entry = data.chats.find((x) => x.id === c.id) || c;
-      Object.assign(entry, { title: r.title, folder: r.folder, updated: r.updated, pinned: r.pinned === true });
+      Object.assign(entry, { title: r.title, folder: r.folder, updated: r.updated, pinned: r.pinned === true, archived: r.archived === true });
       if (cur?.id === c.id) { cur.title = r.title; cur.folder = r.folder || ''; cur.pinned = r.pinned === true; drawHead(); }
       drawList();
     } catch (e) { toast(T(e.message), { err: true }); }
@@ -448,7 +521,7 @@ function buildPage(ctx) {
         } })),
     ]);
   }
-  async function reload() { data = await api('GET', '/api/v1/chats'); drawList(); }
+  async function reload() { data = await api('GET', '/api/v1/chats'); api('GET', '/api/v1/chat-projects').then((r) => { projects = r.projects || {}; drawList(); }).catch(() => {}); drawList(); }
 
   // ---------- dossiers ----------
   function askName(title, value, label) {
@@ -1050,7 +1123,7 @@ function buildPage(ctx) {
     };
     try {
       await streamChat({
-        mode: 'notes', context: chat.context, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
+        mode: 'notes', context: chat.context, project: chat.folder || undefined, signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
         messages: forAi(chat.messages.filter((m) => m !== answer)),
         on: {
           meta: (o) => {
@@ -1083,6 +1156,8 @@ function buildPage(ctx) {
           },
           reset: () => { if (wrote) think.retract('write'); answer.content = ''; wrote = false; paint(); },
           think: (t) => think.thought(t),
+          // v0.20 : l'IA a retenu quelque chose (Mémoire de l'IA)
+          remember: (o) => { think.step(T('A retenu : {fact}', { fact: o.fact }), { tool: 'remember' }); },
           // « Écrit la réponse » seulement pour du vrai texte (pas une ligne « @search … » ou « @read … »)
           delta: (t) => { answer.content += t; keepPartial(); if (!wrote && /\S/.test(answer.content) && !/^\s*@/.test(answer.content)) { wrote = true; think.step(st.write(), { id: 'write' }); } if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { if (wrote) think.retract('write'); answer.content = ''; wrote = false; think.step(st.read(o), { tool: 'read_file', chips: st.chips(o.paths || o.notes || []) }); },

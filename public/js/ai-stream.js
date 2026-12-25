@@ -8,8 +8,8 @@ import { codeBlocks, stripNumbers, applyLineEdits as applyEdits } from './line-e
 // on.meta({ sources, target, folder }), on.delta(text), on.read({ paths, read }) : l'IA a lu des fichiers,
 // le texte reçu jusque-là (la demande de lecture) est à oublier.
 // on.web({ query } puis { results, error }) : recherche web en cours, puis ses résultats.
-export function streamChat({ mode = 'notes', context = {}, messages, web = false, notes, effort, make, model, signal, on = {} }) {
-  return streamLines('/api/v1/ai/chat', { mode, context, messages, web: web || undefined, notes: notes === false ? false : undefined, effort: effort || undefined, make: make || undefined, model: model || undefined }, { signal, on });
+export function streamChat({ mode = 'notes', context = {}, messages, web = false, notes, effort, make, model, project, signal, on = {} }) {
+  return streamLines('/api/v1/ai/chat', { mode, context, messages, web: web || undefined, notes: notes === false ? false : undefined, effort: effort || undefined, make: make || undefined, model: model || undefined, project: project || undefined }, { signal, on });
 }
 
 // Éditeur IA : réécrit un passage. on.delta(text) ; renvoie le texte final nettoyé par le serveur.
