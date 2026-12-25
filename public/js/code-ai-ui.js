@@ -145,6 +145,7 @@ export function chatAiPanel({ onOpen } = {}) {
   const box = h('div', { class: 'code-ai-box chat-ai-box' }, h('p', { class: 'empty', style: { padding: 0 }, text: T('Chargement…') }));
   const onSwitch = h('input', { type: 'checkbox', id: 'chat-on' });
   const modelIn = h('input', { class: 'input', id: 'chat-model', autocapitalize: 'off', spellcheck: 'false', list: 'chat-models' });
+  const fbIn = h('input', { class: 'input', id: 'chat-fallback', autocapitalize: 'off', spellcheck: 'false', list: 'chat-models', placeholder: T('aucun') });
   const modelList = h('datalist', { id: 'chat-models' });
   const result = h('p', { class: 'render-line code-ai-result', 'aria-live': 'polite' });
   const webOn = h('input', { type: 'checkbox', id: 'chat-web-on' });
@@ -257,6 +258,7 @@ export function chatAiPanel({ onOpen } = {}) {
     }
     onSwitch.checked = st.chatEnabled;
     modelIn.value = st.chatModel || '';
+    fbIn.value = st.chatFallbackModel || '';
     webIn.value = st.webUrl || '';
     webOn.checked = !st.webOff;
     thinkOn.checked = st.chatThink !== false;
@@ -298,6 +300,7 @@ export function chatAiPanel({ onOpen } = {}) {
       line,
       h('label', { class: 'remember-row', for: 'chat-on' }, onSwitch, h('span', { text: T('Activer le chatbot et l\'assistant de code') })),
       h('div', { class: 'field' }, h('label', { for: 'chat-model', text: T('Modèle du chatbot') }), modelIn, modelList, loadModels),
+      h('div', { class: 'field' }, h('label', { for: 'chat-fallback', text: T('Modèle de secours (si le premier est surchargé ou en panne)') }), fbIn),
       h('label', { class: 'remember-row', for: 'chat-think-on' }, thinkOn, h('span', { text: T('Mode réflexion (think) pour les modèles qui savent réfléchir avant de répondre') })),
       h('small', { class: 'hint', text: T('Gemma 4, Qwen 3, DeepSeek R1… : la réflexion s\'affiche en direct dans le chat. Plus lent, mais réponses plus justes. Sans effet sur les autres modèles.') }),
       h('label', { class: 'remember-row', for: 'chat-web-on' }, webOn, h('span', { text: T('Bouton « Web » dans le chat (recherche sur internet)') })),
@@ -312,7 +315,7 @@ export function chatAiPanel({ onOpen } = {}) {
       if (engine === 'searxng' && !webIn.value.trim()) { toast(T('Écris d\'abord l\'adresse de ton SearXNG'), { err: true }); webIn.focus(); return; }
       save.disabled = true;
       try {
-        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), chatThink: thinkOn.checked, webEngine: engine, webUrl: engine === 'searxng' ? webIn.value.trim() : '', webOff: !webOn.checked, ...(keeIn.value.trim() ? { keenableKey: keeIn.value.trim() } : {}), ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
+        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), chatFallbackModel: fbIn.value.trim(), chatThink: thinkOn.checked, webEngine: engine, webUrl: engine === 'searxng' ? webIn.value.trim() : '', webOff: !webOn.checked, ...(keeIn.value.trim() ? { keenableKey: keeIn.value.trim() } : {}), ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
         draw();
         toast(st.chatEnabled && !st.chatReady ? T('Enregistré : choisis d\'abord un fournisseur et un modèle dans « Prédiction de code »') : T('Réglage enregistré'));
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }

@@ -184,3 +184,26 @@ test('v0.20 client MCP : brancher un serveur MCP (ici l\'appli elle-même) et li
     assert.equal(r.status, 400);
   } finally { await s.close(); }
 });
+
+test('v0.20 IA : relance après un 503 (Retry-After), modèle de secours, Claude sans température', async () => {
+  const { CodeAI, retryDelay } = await import('../src/codeai.js');
+  const { tmpDir, quiet } = await import('./helpers.js');
+  assert.equal(retryDelay({ headers: { get: () => '2' } }, 0), Math.min(2000, Number(process.env.ABM_AI_RETRY_MAX_MS) || 20000));
+  const seen = [];
+  let n = 0;
+  const fetchImpl = async (url, opts) => {
+    const b = JSON.parse(opts.body);
+    seen.push({ url, model: b.model, temperature: b.temperature, headers: opts.headers });
+    n++;
+    if (b.model === 'lent' ) return new Response('{"error":"overloaded"}', { status: 503, headers: { 'retry-after': '0' } });
+    return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { completion_tokens: 1, prompt_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const ai = await new CodeAI(await tmpDir(), { env: {}, log: quiet, fetchImpl }).init();
+  await ai.update({ provider: 'anthropic', key: 'sk-ant-x', model: 'lent', chatEnabled: true, chatModel: 'lent', chatFallbackModel: 'rapide' });
+  const out = await ai.chat([{ role: 'user', content: 'salut' }], { think: false });
+  assert.equal(out.fallback.to, 'rapide');
+  assert.equal(seen.filter((x) => x.model === 'lent').length, 3, '1 essai + 2 relances');
+  assert.equal(seen.at(-1).temperature, undefined, 'pas de température pour Claude');
+  assert.equal(seen.at(-1).headers['x-api-key'], 'sk-ant-x');
+  assert.match(seen.at(-1).url, /api\.anthropic\.com\/v1\/chat\/completions/);
+});
