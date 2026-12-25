@@ -6,7 +6,8 @@
 // Sur téléphone : la liste, puis le chat en plein écran avec un bouton retour.
 import { T, LOCALE } from './i18n.js';
 import { withCsp, AI_FRAME_SANDBOX } from './frame-csp.js';
-import { h, ico, toast, isMobile } from './ui.js';
+import { extractText, EXTRACTABLE } from './doc-extract.js';
+import { h, ico, toast, isMobile, confirmBox } from './ui.js';
 import { api, notes as notesApi, files as filesApi } from './api.js';
 import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
@@ -205,7 +206,7 @@ function buildPage(ctx) {
       { label: T('Ton message'), chars: input.value.length, color: 'var(--ok)' },
     ] });
   }
-  const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-input': '', accept: '.txt,.md,.csv,.tsv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.css,.sql,.sh,.log,.ini,.toml,text/*,image/*' });
+  const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-input': '', accept: '.txt,.md,.csv,.tsv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.css,.sql,.sh,.log,.ini,.toml,.pdf,.docx,.xlsx,.pptx,text/*,image/*,application/pdf' });
   const imageIn = h('input', { type: 'file', multiple: true, hidden: true, 'data-attach-image-input': '', accept: 'image/png,image/jpeg,image/webp,image/gif' });
   imageIn.addEventListener('change', async () => { await addFiles([...imageIn.files]); imageIn.value = ''; });
   fileIn.addEventListener('change', async () => { await addFiles([...fileIn.files]); fileIn.value = ''; });
@@ -219,6 +220,18 @@ function buildPage(ctx) {
         continue;
       }
       if (attach.length >= 3) { toast(T('3 fichiers au plus par message'), { err: true }); break; }
+      // v0.20 : PDF, Word, Excel et PowerPoint : on en tire le texte ici, dans le navigateur
+      if (EXTRACTABLE.test(f.name || '') || f.type === 'application/pdf') {
+        if (f.size > 25 * 1024 * 1024) { toast(T('« {name} » est trop gros (25 Mo au plus)', { name: f.name }), { err: true }); continue; }
+        const wait = toast(T('Lecture de « {name} »…', { name: f.name }), { ms: 60000 });
+        try {
+          const r = await extractText(f);
+          if (!r?.text?.trim() || r.empty) { toast(T('« {name} » ne contient pas de texte lisible (document scanné ?)', { name: f.name }), { err: true }); continue; }
+          const t = r.text.length > 60000 ? `${r.text.slice(0, 60000)}\n[…]` : r.text;
+          attach.push({ name: f.name, size: f.size, text: r.cut ? `${t}\n[${T('{n} pages, seules les 200 premières sont lues', { n: r.pages })}]` : t });
+        } catch { toast(T('« {name} » n\'a pas pu être lu', { name: f.name }), { err: true }); } finally { wait?.remove?.(); }
+        continue;
+      }
       if (f.size > 200 * 1024) { toast(T('« {name} » est trop gros (200 Ko au plus)', { name: f.name }), { err: true }); continue; }
       const text = await f.text().catch(() => null);
       // un fichier binaire (image, PDF…) n'est pas lisible ici
@@ -236,7 +249,7 @@ function buildPage(ctx) {
     plus: () => [
       { section: T('Joindre') },
       { label: T('Joindre une image'), icon: 'image', desc: T('photo, capture…'), attrs: { 'data-attach-image': '' }, run: () => imageIn.click() },
-      { label: T('Joindre un fichier'), icon: 'paperclip', desc: T('texte, code, csv…'), run: () => fileIn.click() },
+      { label: T('Joindre un fichier'), icon: 'paperclip', desc: T('PDF, Word, Excel, texte, code…'), run: () => fileIn.click() },
       { label: T('Lire un dossier'), icon: 'folder', run: () => pickFolder() },
       { label: T('Lire une note'), icon: 'paper', run: () => pickNote() },
       '-',
@@ -843,7 +856,7 @@ function buildPage(ctx) {
       let exists = true;
       try { await (isNote ? notesApi.get(target) : filesApi.get(target)); } catch { exists = false; }
       // nouvelle version demandée avec « Modifier avec l'IA » : on remplace sans redemander
-      if (exists && !update && !confirm(T('« {name} » existe déjà. Le remplacer ?', { name: target }))) { btn.disabled = false; return; }
+      if (exists && !update && !(await confirmBox(T('« {name} » existe déjà. Le remplacer ?', { name: target }), { ok: T('Remplacer') }))) { btn.disabled = false; return; }
       if (isNote) await notesApi.put(target, content); else await filesApi.put(target, content);
       m.created = [...new Set([...(m.created || []), target])];
       if (cur.id) await save({ messages: bare(cur.messages) });

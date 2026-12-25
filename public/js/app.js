@@ -27,7 +27,7 @@ import { toggleRow, installTooltips, installShortcutSheet, installSparks, holdTo
 import { appearanceSection } from './look.js';
 
 // ---------- petits outils ----------
-import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
+import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField, trapFocus } from './ui.js';
 import { popover, contextMenu, loadVendor } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
 const isSlides = (p) => /\.slides\.md$/i.test(p);
@@ -292,7 +292,9 @@ async function startApp() {
   const right = h('aside', { class: 'sidebar right', 'aria-label': T('Liens') },
     h('div', { class: 'side-head' }, h('h2', { text: T('Liens') }), iconBtn('cross', T('Fermer le panneau'), () => (els.app.classList.contains('right-open') ? closeDrawers() : toggleRight()))),
     h('div', { class: 'side-body', id: 'right-body' }));
-  const main = h('main', { class: 'main', id: 'main' });
+  const main = h('main', { class: 'main', id: 'main', tabindex: '-1' });
+  const skip = document.querySelector('.skip-link');
+  if (skip) skip.textContent = T('Aller au contenu');
   const ribbon = h('nav', { class: 'ribbon', 'aria-label': T('Menu') },
     h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' }, onclick: () => go('/') }),
     iconBtn('sidebar', T('Afficher/masquer les fichiers (Ctrl+B)'), () => toggleLeft()),
@@ -1092,13 +1094,15 @@ function modal(title, build, { cls = '' } = {}) {
   const overlay = h('div', { class: 'overlay' });
   const box = h('div', { class: `modal ${cls}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
   const prevFocus = document.activeElement;
-  const close = () => { overlay.remove(); box.remove(); document.removeEventListener('keydown', onKey, true); prevFocus?.focus?.({ preventScroll: true }); };
+  let release = () => {};
+  const close = () => { release(); overlay.remove(); box.remove(); document.removeEventListener('keydown', onKey, true); prevFocus?.focus?.({ preventScroll: true }); };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   overlay.addEventListener('click', close);
   document.addEventListener('keydown', onKey, true);
   if (title) box.append(h('h3', { text: title }));
   box.append(...[build(close)].flat().filter(Boolean));
   document.body.append(overlay, box);
+  release = trapFocus(box, [overlay]); // v0.20 : le focus reste dans la fenêtre, le reste est inerte
   setTimeout(() => box.querySelector('input:not([type=hidden]), button.primary, button')?.focus(), 30);
   return close;
 }

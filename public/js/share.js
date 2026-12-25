@@ -3,7 +3,7 @@
 // Même page pour un document partagé par un autre compte du serveur (/g/<id>) : la session de l'appli suffit.
 import { T, LOCALE } from './i18n.js';
 import { api } from './api.js';
-import { $, h, ico, iconBtn, debounce, isMobile, toast } from './ui.js';
+import { $, h, ico, iconBtn, debounce, isMobile, toast, promptBox } from './ui.js';
 import { renderMarkdown, makeResolver, toggleTask } from './md.js';
 
 const ID = decodeURIComponent(location.pathname.split('/')[2] || '');
@@ -283,7 +283,7 @@ function conflictBox(c) {
 }
 
 async function newNote() {
-  const name = prompt(T('Nom de la nouvelle note'));
+  const name = await promptBox(T('Nom de la nouvelle note'));
   if (!name?.trim()) return;
   const clean = name.trim().replace(/[\\:*?"<>|]/g, '-').replace(/\.md$/i, '');
   const dir = S.cur?.path?.includes('/') ? S.cur.path.slice(0, S.cur.path.lastIndexOf('/') + 1) : '';

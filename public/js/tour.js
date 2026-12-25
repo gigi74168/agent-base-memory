@@ -2,7 +2,7 @@
 // Une carte d'accueil, puis chaque étape éclaire un élément visible de l'écran
 // (barre de gauche sur ordinateur, barre du bas sur téléphone), puis une carte de fin.
 import { T } from './i18n.js';
-import { h, ico, LS } from './ui.js';
+import { h, ico, LS, trapFocus } from './ui.js';
 import { avatarEl } from './avatar.js';
 
 const STEPS = [
@@ -53,7 +53,9 @@ export function startTour({ force = false, me = null, go: nav = null, newNote = 
     bar, hero, h('div', { class: 'tour-head' }, badge, h('div', {}, count, title)), text, picks,
     h('div', { class: 'tour-foot' }, dots, h('div', { class: 'tour-actions' }, prevBtn, skipBtn, nextBtn)));
   const layer = h('div', { class: 'tour' }, spot, bubble);
+  const prevFocus = document.activeElement;
   document.body.append(layer);
+  const release = trapFocus(layer); // v0.20 : Tab reste dans la visite, le reste de la page est inerte
 
   const place = () => {
     const s = steps[i];
@@ -116,6 +118,8 @@ export function startTour({ force = false, me = null, go: nav = null, newNote = 
     LS.set('abm-tour-done', true);
     removeEventListener('resize', place);
     removeEventListener('keydown', onKey);
+    release();
+    prevFocus?.focus?.({ preventScroll: true });
     layer.classList.add('out');
     setTimeout(() => layer.remove(), 200);
   };

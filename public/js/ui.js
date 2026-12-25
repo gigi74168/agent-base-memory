@@ -52,12 +52,15 @@ export const LS = {
 export function toast(text, { err = false, ms = 2600, action = null } = {}) {
   // v0.17.8 : un petit son d'erreur (voir sound.js ; chargé à part pour ne pas alourdir ui.js)
   if (err) import('./sound.js').then((m) => m.playSound('error')).catch(() => {});
-  const t = h('div', { class: `toast${err ? ' err' : ''}${action ? ' has-action' : ''}`, role: action ? 'status' : null });
-  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 260); };
+  // v0.20 : une erreur est annoncée tout de suite aux lecteurs d'écran (alert), le reste poliment (status)
+  const t = h('div', { class: `toast${err ? ' err' : ''}${action ? ' has-action' : ''}`, role: err ? 'alert' : 'status' });
+  let gone = false;
+  const out = () => { if (gone) return; gone = true; t.classList.add('out'); setTimeout(() => t.remove(), 260); };
   t.append(h('span', { text }));
   if (action) t.append(h('button', { class: 'toast-act', type: 'button', onclick: () => { out(); action.run(); } }, action.label));
   $('#toasts').append(t);
   setTimeout(out, action ? Math.max(ms, 6000) : ms);
+  return { remove: out };
 }
 export function downloadBlob(name, blob) {
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
@@ -82,3 +85,46 @@ export function passwordField(input) {
   sync();
   return h('div', { class: 'pw-wrap' }, input, btn);
 }
+
+// ---------- v0.20 : fenêtres accessibles ----------
+// Le focus reste dans la fenêtre (Tab et Maj+Tab tournent), le reste de la page devient inerte
+// (ni cliquable ni lu par les lecteurs d'écran) jusqu'à la fermeture.
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+export function trapFocus(box, keep = []) {
+  const others = [...document.body.children].filter((el) => el !== box && !keep.includes(el) && !el.contains(box) && el.id !== 'toasts' && !el.inert);
+  for (const el of others) el.inert = true;
+  const onKey = (e) => {
+    if (e.key !== 'Tab') return;
+    const list = [...box.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
+    if (!list.length) { e.preventDefault(); return; }
+    const first = list[0], last = list[list.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  return () => { document.removeEventListener('keydown', onKey, true); for (const el of others) el.inert = false; };
+}
+
+// Remplace confirm() et prompt() : même look que l'appli, au clavier, et traduit.
+export function askDialog({ title, message = '', ok = T('OK'), cancel = T('Annuler'), danger = false, input = null }) {
+  return new Promise((resolve) => {
+    const overlay = h('div', { class: 'overlay' });
+    const field = input ? h('input', { class: 'input', value: input.value || '', placeholder: input.placeholder || '', 'aria-label': input.label || title }) : null;
+    const okBtn = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, type: 'submit' }, ok);
+    const form = h('form', { class: 'modal ask-modal', role: danger ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('h3', { text: title }), message ? h('p', { class: 'muted', text: message }) : null, field,
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => done(null) }, cancel), okBtn));
+    const prev = document.activeElement;
+    let release = () => {};
+    const done = (v) => { release(); document.removeEventListener('keydown', onEsc, true); overlay.remove(); form.remove(); prev?.focus?.({ preventScroll: true }); resolve(v); };
+    const onEsc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    form.addEventListener('submit', (e) => { e.preventDefault(); done(field ? field.value : true); });
+    overlay.addEventListener('click', () => done(null));
+    document.addEventListener('keydown', onEsc, true);
+    document.body.append(overlay, form);
+    release = trapFocus(form, [overlay]);
+    setTimeout(() => (field || (danger ? form.querySelector('.btn.ghost') : okBtn)).focus(), 30);
+  });
+}
+export const confirmBox = (message, opts = {}) => askDialog({ title: opts.title || message, message: opts.title ? message : '', ok: opts.ok || T('Confirmer'), danger: opts.danger !== false }).then(Boolean);
+export const promptBox = (title, value = '', opts = {}) => askDialog({ title, ok: opts.ok || T('OK'), danger: false, input: { value, placeholder: opts.placeholder || '' } });
