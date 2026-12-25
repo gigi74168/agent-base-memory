@@ -1,5 +1,6 @@
 // Assemble l'application : sécurité HTTP, auth, API REST, MCP, fichiers, interface web.
 import express from 'express';
+import { McpClients } from './mcp-client.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
@@ -56,6 +57,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   const updates = new UpdateChecker({ enabled: config.updateCheck, ...(config.updateUrl ? { url: config.updateUrl } : {}), log }).start();
   const stats = await new StatsStore(config.dataDir, { log }).init();
   const codeAI = await new CodeAI(config.dataDir, { log, env: config.codeAiEnv || {} }).init();
+  const mcpClients = await new McpClients(path.join(config.dataDir, APP_DIR), { log }).init();
   codeAI.onUsage = (u) => stats.aiCall(u); // tok/s par fournisseur et modèle (Réglages › Stats)
   // commit régulier des changements faits directement dans le dossier de l'hôte
   const timer = setInterval(() => bases.each((b) => b.git.commitAll('Changements faits hors de l\'appli', 'hote')), 60000);
@@ -218,7 +220,7 @@ export async function createApp(config, { log = console, tunnel: tunnelOpts = {}
   app.delete('/api/v1/stats', requireScope('admin'), ah(async (_req, res) => res.json(await stats.reset())));
   // partage d'un document précis entre deux comptes du serveur
   app.use('/api/v1/grants', grantsRouter({ grants, shares }));
-  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases, stats, grants }));
+  app.use('/api/v1', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, apiRouter({ store, auth, config, tunnel, updates, renderer, codeAI, bases, stats, grants, mcpClients }));
 
   // ---------- connexion MCP par OAuth (page de validation) ----------
   app.use(oauthRouter({ auth, config }));

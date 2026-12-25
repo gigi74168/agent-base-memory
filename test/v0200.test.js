@@ -126,3 +126,61 @@ test('v0.20 : DuckDuckGo html bloqué → la version « lite » est bien interro
     assert.ok(r.some((x) => x.url === 'https://exemple.fr/page'));
   } finally { process.env = old; }
 });
+
+test('v0.20 chats : versions gardées, deux onglets, projets, mémoire, export et import', async () => {
+  const s = await startServer();
+  try {
+    const c = (await s.req('POST', '/api/v1/chats', { body: { messages: [{ role: 'user', content: 'Salut' }, { role: 'assistant', content: 'Bonjour' }] } })).json;
+    assert.equal(c.rev, 1);
+    // une autre version de la suite est gardée
+    const alt = [{ role: 'user', content: 'Salut' }, { role: 'assistant', content: 'Bonjour' }];
+    let r = await s.req('PATCH', `/api/v1/chats/${c.id}`, { body: { rev: 1, messages: [{ role: 'user', content: 'Coucou', alts: [alt], alti: 1 }, { role: 'assistant', content: 'Hey' }] } });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.messages[0].alts[0][1].content, 'Bonjour');
+    // un onglet en retard est refusé
+    r = await s.req('PATCH', `/api/v1/chats/${c.id}`, { body: { rev: 1, messages: [{ role: 'user', content: 'x' }] } });
+    assert.equal(r.status, 409);
+    assert.equal(r.json.error, 'chat_changed');
+    // archive
+    r = await s.req('PATCH', `/api/v1/chats/${c.id}`, { body: { archived: true } });
+    assert.equal((await s.req('GET', '/api/v1/chats')).json.chats[0].archived, true);
+    // export
+    r = await s.req('GET', `/api/v1/chats/${c.id}/export`);
+    assert.match(r.text, /## Moi\n\nCoucou/);
+    r = await s.req('GET', `/api/v1/chats/${c.id}/export?format=json`);
+    const exported = JSON.parse(r.text);
+    assert.equal(exported.abm, 'chat');
+    // import : le nôtre, ChatGPT, Claude
+    const gpt = [{ title: 'GPT', create_time: 1700000000, current_node: 'b', mapping: { a: { message: { author: { role: 'user' }, content: { parts: ['Q ?'] } }, parent: null }, b: { message: { author: { role: 'assistant' }, content: { parts: ['R.'] } }, parent: 'a' } } }];
+    const claude = [{ name: 'Claude', created_at: '2026-01-01T00:00:00Z', chat_messages: [{ sender: 'human', text: 'Q2' }, { sender: 'assistant', content: [{ text: 'R2' }] }] }];
+    assert.equal((await s.req('POST', '/api/v1/chats/import', { body: exported })).json.imported, 1);
+    assert.equal((await s.req('POST', '/api/v1/chats/import', { body: gpt })).json.imported, 1);
+    assert.equal((await s.req('POST', '/api/v1/chats/import', { body: claude })).json.imported, 1);
+    assert.equal((await s.req('POST', '/api/v1/chats/import', { body: { nope: 1 } })).status, 400);
+    // projet et mémoire
+    r = await s.req('PUT', `/api/v1/chat-projects/${encodeURIComponent('Stage')}`, { body: { instructions: 'Réponds en anglais.', context: { folders: ['Stage'] } } });
+    assert.equal(r.json.project.instructions, 'Réponds en anglais.');
+    assert.ok((await s.req('GET', '/api/v1/chats')).json.folders.includes('Stage'));
+    r = await s.req('POST', '/api/v1/chat-memory', { body: { text: 'Paul préfère les réponses courtes' } });
+    const id = r.json.memory[0].id;
+    assert.equal((await s.req('GET', '/api/v1/chat-memory')).json.memory.length, 1);
+    await s.req('DELETE', `/api/v1/chat-memory/${id}`);
+    assert.equal((await s.req('GET', '/api/v1/chat-memory')).json.memory.length, 0);
+  } finally { await s.close(); }
+});
+
+test('v0.20 client MCP : brancher un serveur MCP (ici l\'appli elle-même) et lister ses outils', async () => {
+  const s = await startServer();
+  try {
+    const { token } = (await s.req('POST', '/api/v1/tokens', { body: { name: 'self', scope: 'read' } })).json;
+    let r = await s.req('PUT', '/api/v1/code-ai/mcp', { body: { servers: [{ name: 'Moi', url: `${s.base}/mcp`, key: token }] } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.servers[0].hasKey, true);
+    assert.doesNotMatch(JSON.stringify(r.json), new RegExp(token));
+    r = await s.req('POST', `/api/v1/code-ai/mcp/${r.json.servers[0].id}/test`);
+    assert.equal(r.status, 200, r.text);
+    assert.ok(r.json.tools.includes('search_notes'));
+    r = await s.req('PUT', '/api/v1/code-ai/mcp', { body: { servers: [{ name: 'X', url: 'http://169.254.169.254/' }] } });
+    assert.equal(r.status, 400);
+  } finally { await s.close(); }
+});

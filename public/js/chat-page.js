@@ -21,7 +21,7 @@ import { docKind, docPreview, docSummary, docEditPrompt, codeFirst, DOC_LABEL, D
 
 let page = null; // l'écran en cours (gardé tant qu'on reste sur /chat)
 const ROOT = '';
-const bare = (list) => list.map(({ done, live, run, ...m }) => m); // les messages sans ce qui ne vit que dans la page
+const bare = (list) => list.map(({ done, live, run, saving, ...m }) => m); // les messages sans ce qui ne vit que dans la page
 const nameOf = (p) => p.split('/').pop();
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 const fmtBytes = (n) => (n >= 1024 ? `${Math.max(1, Math.round(n / 1024))} ${T('Ko')}` : `${n} o`);
@@ -580,17 +580,29 @@ function buildPage(ctx) {
   }
 
   // ---------- discussion ----------
-  async function save(patch, chat = cur) {
-    try {
-      const c = await api('PATCH', `/api/v1/chats/${chat.id}`, { body: patch });
-      chat.title = c.title; chat.updated = c.updated;
-      if (chat === cur && document.activeElement !== titleIn) titleIn.value = chat.title || '';
-      const entry = data.chats.find((x) => x.id === chat.id);
-      if (entry) Object.assign(entry, { title: c.title, folder: c.folder, updated: c.updated });
-      else data.chats.unshift({ id: c.id, title: c.title, folder: c.folder, updated: c.updated });
-      data.chats.sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
-      drawList();
-    } catch (e) { toast(T(e.message), { err: true }); }
+  // v0.20 : les enregistrements d'un même chat partent l'un après l'autre, avec son numéro de version
+  // (un autre onglet qui a écrit entre-temps est repéré au lieu d'être écrasé)
+  function save(patch, chat = cur, { quiet = false } = {}) {
+    const run = async () => {
+      try {
+        const body = 'messages' in patch && Number.isInteger(chat.rev) ? { ...patch, rev: chat.rev } : patch;
+        const c = await api('PATCH', `/api/v1/chats/${chat.id}`, { body });
+        chat.rev = c.rev;
+        if (quiet) return;
+        chat.title = c.title; chat.updated = c.updated;
+        if (chat === cur && document.activeElement !== titleIn) titleIn.value = chat.title || '';
+        const entry = data.chats.find((x) => x.id === chat.id);
+        if (entry) Object.assign(entry, { title: c.title, folder: c.folder, updated: c.updated, archived: c.archived === true });
+        else data.chats.unshift({ id: c.id, title: c.title, folder: c.folder, updated: c.updated });
+        data.chats.sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+        drawList();
+      } catch (e) {
+        if (e.code === 'chat_changed') toast(T(e.message), { err: true, action: { label: T('Recharger'), run: () => open(chat.id) } });
+        else if (!quiet) toast(T(e.message), { err: true });
+      }
+    };
+    chat.saving = (chat.saving || Promise.resolve()).then(run);
+    return chat.saving;
   }
   titleIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); titleIn.blur(); } });
   titleIn.addEventListener('change', () => { const t = titleIn.value.trim(); cur.title = t; if (cur.id && t) save({ title: t }); });
@@ -609,7 +621,7 @@ function buildPage(ctx) {
       if (m.doc?.path) el.append(h('div', { class: 'chat-attach' }, h('span', { class: 'composer-chip make doc', title: m.doc.path, 'data-msg-doc': m.doc.path }, ico('pen', 'ic-s'), h('span', { class: 'composer-chip-name', text: T('Modifier : {name}', { name: nameOf(m.doc.path) }) }))));
       if (m.attach?.length) el.append(h('div', { class: 'chat-attach' }, ...m.attach.map((f) => h('span', { class: 'composer-chip file', title: f.name }, ico('paperclip', 'ic-s'), h('span', { class: 'composer-chip-name', text: f.name }), h('small', { text: fmtBytes(f.size || f.text?.length || 0) })))));
       if (!busy) {
-        el.append(h('div', { class: 'chat-msg-tools' },
+        el.append(h('div', { class: 'chat-msg-tools' }, branchNav(m, i),
           h('button', { class: 'icon-btn small', type: 'button', title: T('Modifier'), 'aria-label': T('Modifier le message'), 'data-edit-msg': String(i), onclick: () => editMsg(el, i) }, ico('pen', 'ic-s'))));
       }
       return el;
@@ -713,8 +725,43 @@ function buildPage(ctx) {
     if (busy) return;
     const um = cur.messages[i - 1];
     if (um?.role !== 'user') return;
-    cur.messages.splice(i - 1);
-    ask(um.content, { attach: um.attach, make: um.make, doc: um.doc, images: um.images });
+    const alts = forkAt(cur, i - 1);
+    ask(um.content, { attach: um.attach, make: um.make, doc: um.doc, images: um.images, alts });
+  }
+  // v0.20 : relancer ou modifier ne perd plus rien : l'ancienne suite devient une autre version (‹ 1/2 ›)
+  const strip = ({ alts, alti, ...m }) => m;
+  function forkAt(chat, at) {
+    const tail = bare(chat.messages.slice(at));
+    chat.messages.splice(at);
+    if (!tail.length) return null;
+    const first = tail[0];
+    const all = [...(first.alts || [])];
+    const pos = Number.isInteger(first.alti) ? Math.min(first.alti, all.length) : all.length;
+    all.splice(pos, 0, [strip(first), ...tail.slice(1)]);
+    return all.slice(-8); // 9 versions au plus
+  }
+  function switchBranch(at, to) {
+    if (busy) return;
+    const first = cur.messages[at];
+    if (!first?.alts?.length) return;
+    const all = [...first.alts];
+    const pos = Number.isInteger(first.alti) ? Math.min(first.alti, all.length) : all.length;
+    all.splice(pos, 0, [strip(first), ...bare(cur.messages.slice(at + 1))]);
+    const pick = all[to];
+    if (!pick) return;
+    const rest = all.filter((_, k) => k !== to);
+    cur.messages.splice(at, cur.messages.length - at, { ...pick[0], alts: rest, alti: to }, ...pick.slice(1));
+    drawMsgs();
+    if (cur.id) save({ messages: bare(cur.messages) });
+  }
+  function branchNav(m, i) {
+    if (!m.alts?.length) return '';
+    const n = m.alts.length + 1;
+    const k = Number.isInteger(m.alti) ? Math.min(m.alti, n - 1) : n - 1;
+    return h('span', { class: 'chat-branch', 'data-branch': `${k + 1}/${n}` },
+      h('button', { class: 'icon-btn small', type: 'button', disabled: k === 0, 'aria-label': T('Version précédente'), title: T('Version précédente'), onclick: () => switchBranch(i, k - 1) }, ico('chevron-left', 'ic-s')),
+      h('small', { text: `${k + 1}/${n}` }),
+      h('button', { class: 'icon-btn small', type: 'button', disabled: k === n - 1, 'aria-label': T('Version suivante'), title: T('Version suivante'), onclick: () => switchBranch(i, k + 1) }, ico('chevron-right', 'ic-s')));
   }
   function fill(body, m) {
     body.hidden = !m.content && m.done === false; // pendant la réflexion, seul le bloc « Réfléchit » se voit
@@ -927,8 +974,8 @@ function buildPage(ctx) {
       const v = ta.value.trim();
       if (!v) return;
       if (v === m.content && !later) { drawMsgs(); return; }
-      cur.messages.splice(i);
-      ask(v, { attach: m.attach, make: m.make, images: m.images });
+      const alts = forkAt(cur, i);
+      ask(v, { attach: m.attach, make: m.make, images: m.images, alts });
     };
     const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`; };
     ta.addEventListener('input', fit);
@@ -958,6 +1005,7 @@ function buildPage(ctx) {
     if (want) um.make = want;
     if (doc?.path) um.doc = { path: doc.path, text: doc.text || '' };
     if (effort === 'high') um.effort = 'high';
+    if (opts.alts?.length) { um.alts = opts.alts; um.alti = opts.alts.length; }
     const chat = cur; // la réponse va à ce chat, même si on en ouvre un autre entre-temps
     chat.messages.push(um);
     const useWeb = (webOn || effort === 'high') && !webBtn.hidden;
@@ -974,7 +1022,7 @@ function buildPage(ctx) {
     if (!chat.id && !chat.temp) {
       try {
         const c = await api('POST', '/api/v1/chats', { body: { folder: chat.folder || undefined, context: chat.context, messages: [chat.messages[0]] } });
-        chat.id = c.id; chat.title = c.title;
+        chat.id = c.id; chat.title = c.title; chat.rev = c.rev;
         if (cur === chat && root.isConnected) history.replaceState({}, '', `/chat/${c.id}`);
         data.chats.unshift({ id: c.id, title: c.title, folder: c.folder, updated: c.updated });
         if (cur === chat) drawHead();
@@ -988,6 +1036,9 @@ function buildPage(ctx) {
     }
     const el = () => cur === chat && msgsEl.querySelector(`.chat-msg[data-i="${chat.messages.indexOf(answer)}"] .chat-text`);
     let raf = 0; let wrote = false;
+    // v0.20 : la réponse est enregistrée en cours de route (toutes les 8 s) : une coupure ne la perd plus
+    let lastSave = Date.now();
+    const keepPartial = () => { if (chat.id && Date.now() - lastSave > 8000) { lastSave = Date.now(); save({ messages: bare(chat.messages) }, chat, { quiet: true }); } };
     const paint = () => { raf = 0; const b = el(); if (b) { fill(b, answer); msgsEl.scrollTop = msgsEl.scrollHeight; } };
     // la carte « recherche sur le web » se place sous la réflexion, dès la 1re recherche
     const webCard = () => {
@@ -1033,7 +1084,7 @@ function buildPage(ctx) {
           reset: () => { if (wrote) think.retract('write'); answer.content = ''; wrote = false; paint(); },
           think: (t) => think.thought(t),
           // « Écrit la réponse » seulement pour du vrai texte (pas une ligne « @search … » ou « @read … »)
-          delta: (t) => { answer.content += t; if (!wrote && /\S/.test(answer.content) && !/^\s*@/.test(answer.content)) { wrote = true; think.step(st.write(), { id: 'write' }); } if (!raf) raf = requestAnimationFrame(paint); },
+          delta: (t) => { answer.content += t; keepPartial(); if (!wrote && /\S/.test(answer.content) && !/^\s*@/.test(answer.content)) { wrote = true; think.step(st.write(), { id: 'write' }); } if (!raf) raf = requestAnimationFrame(paint); },
           read: (o) => { if (wrote) think.retract('write'); answer.content = ''; wrote = false; think.step(st.read(o), { tool: 'read_file', chips: st.chips(o.paths || o.notes || []) }); },
           // l'IA relance elle-même une recherche : on efface sa ligne « @search … » ; ce qu'elle a écrit
           // avant d'appeler un outil rejoint sa réflexion
@@ -1079,7 +1130,9 @@ function buildPage(ctx) {
           ctx.isOwner() ? h('button', { class: 'btn primary', type: 'button', onclick: () => go('/settings/plus') }, ico('gears', 'ic-s'), T('Ouvrir les réglages')) : ''])));
   }
   async function open(id) {
-    if (busy) { busy.abort(); busy = null; stop.hidden = true; send.hidden = false; }
+    // v0.20 : une réponse en cours dans un chat gardé continue en arrière-plan (elle est enregistrée à la fin) ;
+    // seul un chat temporaire l'arrête, puisqu'il disparaît
+    if (busy) { if (cur?.temp || !cur?.id) busy.abort(); busy = null; stop.hidden = true; send.hidden = false; }
     const params = new URLSearchParams(location.search);
     const before = cur;
     if (!id || id === 'new' || id === 'temp') {
@@ -1116,5 +1169,5 @@ function buildPage(ctx) {
     try { await reload(); } catch (e) { if (e.code === 'ai_denied') return showBlocked('denied'); toast(T(e.message), { err: true }); }
     await open(id);
   }
-  return { root, open, start, leave: () => { busy?.abort(); dropTemp(cur); } };
+  return { root, open, start, leave: () => { if (cur?.temp || !cur?.id) busy?.abort(); dropTemp(cur); } };
 }

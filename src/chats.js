@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { badRequest, notFound } from './errors.js';
+import { badRequest, notFound, HttpError } from './errors.js';
 import { writeJsonAtomic } from './json-file.js';
 
 const MAX_CHATS = 500;
@@ -12,6 +12,8 @@ const MAX_MESSAGES = 200;
 const MAX_MSG = 60_000; // caractères par message gardé
 const MAX_FOLDERS = 100;
 const MAX_CONTEXT = 10; // dossiers et notes donnés à lire
+const MAX_MEMORY = 200; // souvenirs de l'IA
+const MAX_IMPORT = 200;
 const ID = /^[a-f0-9]{16}$/;
 
 const str = (v, max) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
@@ -48,7 +50,7 @@ function cleanStep(x) {
   return out;
 }
 
-function cleanMessages(v) {
+function cleanMessages(v, depth = 0) {
   if (!Array.isArray(v)) throw badRequest('Liste de messages attendue.', 'bad_messages');
   return v.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .slice(-MAX_MESSAGES)
@@ -118,9 +120,48 @@ function cleanMessages(v) {
       if (typeof m.make === 'string' && /^[a-z]{2,10}$/.test(m.make)) out.make = m.make;
       // v0.17.6 : « Compacter » : messages résumés, et le résumé qui les remplace pour l'IA
       if (m.compacted === true) out.compacted = true;
+      // v0.20 : autres versions de la suite (relancer / modifier ne perd plus rien), 8 au plus, 2 niveaux
+      if (depth < 2 && Array.isArray(m.alts) && m.alts.length) {
+        const alts = m.alts.slice(-8).filter(Array.isArray).map((t) => { try { return cleanMessages(t, depth + 1); } catch { return []; } }).filter((t) => t.length);
+        if (alts.length) { out.alts = alts; out.alti = Math.max(0, Math.min(Number.isInteger(m.alti) ? m.alti : alts.length, alts.length)); }
+      }
       if (m.role === 'assistant' && Number.isInteger(m.compact) && m.compact > 0) out.compact = Math.min(m.compact, MAX_MESSAGES * 10);
       return out;
     });
+}
+
+const fileName = (t) => (String(t || 'chat').replace(/[\\/:*?"<>|#\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'chat');
+const isoOf = (v) => { const d = typeof v === 'number' ? new Date(v < 1e12 ? v * 1000 : v) : new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
+
+// Reconnaît plusieurs formats d'export et rend [{ title, created, updated, folder, messages }].
+export function toChats(data) {
+  const arr = Array.isArray(data) ? data : data && typeof data === 'object' ? (data.abm === 'chat' ? [data.chat] : Array.isArray(data.chats) ? data.chats : [data]) : [];
+  const out = [];
+  for (const c of arr) {
+    if (!c || typeof c !== 'object') continue;
+    // le nôtre
+    if (Array.isArray(c.messages) && c.messages.every((m) => m && typeof m.content === 'string')) {
+      out.push({ title: c.title, created: isoOf(c.created), updated: isoOf(c.updated), folder: c.folder, messages: c.messages });
+      continue;
+    }
+    // ChatGPT : { title, create_time, mapping: { id: { message: { author: { role }, content: { parts } }, parent, children } }, current_node }
+    if (c.mapping && typeof c.mapping === 'object') {
+      const chain = [];
+      let node = c.current_node && c.mapping[c.current_node];
+      for (let guard = 0; node && guard < 5000; guard++) { chain.push(node); node = node.parent ? c.mapping[node.parent] : null; }
+      const messages = chain.reverse().map((n) => n.message).filter((m) => m && (m.author?.role === 'user' || m.author?.role === 'assistant'))
+        .map((m) => ({ role: m.author.role, content: (Array.isArray(m.content?.parts) ? m.content.parts : []).filter((x) => typeof x === 'string').join('\n').trim() }))
+        .filter((m) => m.content);
+      out.push({ title: c.title, created: isoOf(c.create_time), updated: isoOf(c.update_time), messages });
+      continue;
+    }
+    // Claude : { name, created_at, chat_messages: [{ sender: 'human'|'assistant', text | content: [{ text }] }] }
+    if (Array.isArray(c.chat_messages)) {
+      const messages = c.chat_messages.map((m) => ({ role: m.sender === 'human' ? 'user' : 'assistant', content: String(m.text || (Array.isArray(m.content) ? m.content.map((x) => x?.text || '').join('\n') : '') || '').trim() })).filter((m) => m.content);
+      out.push({ title: c.name, created: isoOf(c.created_at), updated: isoOf(c.updated_at), messages });
+    }
+  }
+  return out;
 }
 
 const autoTitle = (msgs) => {
@@ -137,6 +178,8 @@ export class ChatStore {
   constructor(dir) {
     this.dir = dir;
     this.lock = Promise.resolve();
+    // v0.20 : chats lus une fois, relus seulement s'ils ont changé sur le disque (date et taille)
+    this.cache = new Map(); // id → { mtimeMs, size, chat }
   }
 
   withLock(fn) {
@@ -153,13 +196,24 @@ export class ChatStore {
   async readAll() {
     const names = await fs.readdir(this.dir).catch(() => []);
     const out = [];
+    const seen = new Set();
     for (const n of names) {
       if (!/^[a-f0-9]{16}\.json$/.test(n)) continue;
+      const id = n.slice(0, 16);
+      seen.add(id);
       try {
-        const c = JSON.parse(await fs.readFile(path.join(this.dir, n), 'utf8'));
-        if (c && typeof c === 'object' && !Array.isArray(c) && c.id) out.push(c);
+        const f = path.join(this.dir, n);
+        const st = await fs.stat(f);
+        const hit = this.cache.get(id);
+        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) { out.push(hit.chat); continue; }
+        const c = JSON.parse(await fs.readFile(f, 'utf8'));
+        if (c && typeof c === 'object' && !Array.isArray(c) && c.id) {
+          this.cache.set(id, { mtimeMs: st.mtimeMs, size: st.size, chat: c });
+          out.push(c);
+        }
       } catch { /* fichier abîmé : ignoré */ }
     }
+    for (const id of this.cache.keys()) if (!seen.has(id)) this.cache.delete(id);
     return out;
   }
 
@@ -169,12 +223,13 @@ export class ChatStore {
 
   async saveFolders(list) {
     await fs.mkdir(this.dir, { recursive: true });
-    await fs.writeFile(path.join(this.dir, 'folders.json'), JSON.stringify([...new Set(list)].sort((a, b) => a.localeCompare(b, 'fr'))));
+    // v0.20 : écriture atomique (un arrêt au mauvais moment ne vide plus la liste)
+    await writeJsonAtomic(path.join(this.dir, 'folders.json'), [...new Set(list)].sort((a, b) => a.localeCompare(b, 'fr')), { mode: 0o600, space: 0 });
   }
 
   async list() {
     const chats = (await this.readAll())
-      .map((c) => ({ id: c.id, title: c.title || '', folder: c.folder || '', mode: c.mode || 'notes', updated: c.updated, created: c.created, pinned: c.pinned === true, count: (c.messages || []).length, context: c.context || { folders: [], notes: [] } }))
+      .map((c) => ({ id: c.id, title: c.title || '', folder: c.folder || '', mode: c.mode || 'notes', updated: c.updated, created: c.created, pinned: c.pinned === true, archived: c.archived === true, rev: c.rev || 0, count: (c.messages || []).length, context: c.context || { folders: [], notes: [] } }))
       .sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
     const folders = new Set(await this.folderNames());
     for (const c of chats) if (c.folder) folders.add(c.folder);
@@ -209,7 +264,9 @@ export class ChatStore {
   }
 
   async write(chat) {
+    chat.rev = (Number(chat.rev) || 0) + 1; // v0.20 : numéro de version, pour repérer deux onglets qui écrivent
     await writeJsonAtomic(this.file(chat.id), chat, { mode: 0o600, space: 0 });
+    this.cache.delete(chat.id);
     return chat;
   }
 
@@ -235,7 +292,12 @@ export class ChatStore {
   update(id, body = {}) {
     return this.withLock(async () => {
       const chat = await this.get(id);
+      // v0.20 : deux onglets sur le même chat : celui qui a une version dépassée est prévenu au lieu d'écraser
+      if ('messages' in body && Number.isInteger(body.rev) && body.rev !== (chat.rev || 0)) {
+        throw new HttpError(409, 'chat_changed', 'Ce chat a changé dans un autre onglet : recharge-le.', { rev: chat.rev || 0 });
+      }
       if ('title' in body) chat.title = str(body.title, 120);
+      if ('archived' in body) { if (body.archived === true) chat.archived = true; else delete chat.archived; }
       if ('folder' in body) chat.folder = body.folder ? cleanFolder(body.folder) : '';
       if ('context' in body) chat.context = cleanContext(body.context);
       if ('pinned' in body) { if (body.pinned === true) chat.pinned = true; else delete chat.pinned; }
@@ -271,6 +333,91 @@ export class ChatStore {
     });
   }
 
+  // ---------- v0.20 : projets ----------
+  // Un dossier de chats peut devenir un projet : des consignes et des dossiers ou notes à lire, donnés à
+  // l'IA dans chaque chat du dossier. Gardé dans projects.json.
+  async projects() {
+    try { const p = JSON.parse(await fs.readFile(path.join(this.dir, 'projects.json'), 'utf8')); return p && typeof p === 'object' && !Array.isArray(p) ? p : {}; } catch { return {}; }
+  }
+  async project(name) {
+    const n = cleanFolder(name || '');
+    return n ? ((await this.projects())[n] || null) : null;
+  }
+  setProject(name, body = {}) {
+    return this.withLock(async () => {
+      const n = cleanFolder(name);
+      if (!n) throw badRequest('Dossier manquant.', 'bad_folder');
+      const all = await this.projects();
+      const instructions = typeof body.instructions === 'string' ? body.instructions.slice(0, 8000).trim() : (all[n]?.instructions || '');
+      const context = 'context' in body ? cleanContext(body.context) : (all[n]?.context || { folders: [], notes: [] });
+      if (!instructions && !context.folders.length && !context.notes.length) delete all[n];
+      else all[n] = { instructions, context, updated: new Date().toISOString() };
+      await fs.mkdir(this.dir, { recursive: true });
+      await writeJsonAtomic(path.join(this.dir, 'projects.json'), all, { mode: 0o600, space: 0 });
+      const folders = await this.folderNames();
+      if (!folders.includes(n)) await this.saveFolders([...folders, n]);
+      return { folder: n, project: all[n] || null };
+    });
+  }
+
+  // ---------- v0.20 : mémoire de l'IA (ce qu'elle retient d'un chat à l'autre, visible et modifiable) ----------
+  async memory() {
+    try { const m = JSON.parse(await fs.readFile(path.join(this.dir, 'memory.json'), 'utf8')); return Array.isArray(m) ? m : []; } catch { return []; }
+  }
+  remember(text, { by = 'ia' } = {}) {
+    return this.withLock(async () => {
+      const t = str(text, 400);
+      if (!t) throw badRequest('Rien à retenir.', 'bad_memory');
+      const list = await this.memory();
+      if (!list.some((x) => plain(x.text) === plain(t))) list.push({ id: crypto.randomBytes(6).toString('hex'), text: t, by: by === 'user' ? 'user' : 'ia', at: new Date().toISOString() });
+      const keep = list.slice(-MAX_MEMORY);
+      await fs.mkdir(this.dir, { recursive: true });
+      await writeJsonAtomic(path.join(this.dir, 'memory.json'), keep, { mode: 0o600, space: 0 });
+      return { memory: keep };
+    });
+  }
+  forget(id) {
+    return this.withLock(async () => {
+      const keep = (await this.memory()).filter((x) => x.id !== id && id !== '*');
+      await writeJsonAtomic(path.join(this.dir, 'memory.json'), keep, { mode: 0o600, space: 0 });
+      return { memory: keep };
+    });
+  }
+
+  // ---------- v0.20 : export et import ----------
+  async exportChat(id, format = 'md') {
+    const c = await this.get(id);
+    if (format === 'json') return { name: `${fileName(c.title)}.json`, type: 'application/json', body: `${JSON.stringify({ abm: 'chat', version: 1, chat: { ...c, messages: cleanMessages(c.messages || []) } }, null, 2)}\n` };
+    const lines = [`# ${c.title || 'Chat'}`, '', `_${c.created || ''}_`, ''];
+    for (const m of c.messages || []) {
+      if (m.compacted) continue;
+      lines.push(`## ${m.role === 'user' ? 'Moi' : 'IA'}${m.model ? ` (${m.model})` : ''}`, '', m.content || '', '');
+      for (const f of m.attach || []) lines.push(`> Fichier joint : ${f.name}`, '');
+      if (m.web?.length) lines.push(...m.web.map((w) => `- [${w.title || w.url}](${w.url})`), '');
+    }
+    return { name: `${fileName(c.title)}.md`, type: 'text/markdown; charset=utf-8', body: lines.join('\n') };
+  }
+
+  // Notre export, une liste de nos chats, ou l'export de ChatGPT (conversations.json) ou de Claude.
+  importChats(data) {
+    return this.withLock(async () => {
+      const list = toChats(data).slice(0, MAX_IMPORT);
+      if (!list.length) throw badRequest('Aucun chat reconnu dans ce fichier (export d\'Agent Base Memory, de ChatGPT ou de Claude attendu).', 'bad_import');
+      const have = (await fs.readdir(this.dir).catch(() => [])).filter((n) => /^[a-f0-9]{16}\.json$/.test(n)).length;
+      if (have + list.length > MAX_CHATS) throw badRequest(`Trop de discussions (${MAX_CHATS} au plus) : supprime les anciennes.`, 'too_many_chats');
+      const out = [];
+      for (const x of list) {
+        const now = new Date().toISOString();
+        const messages = cleanMessages(x.messages);
+        if (!messages.length) continue;
+        const chat = { id: crypto.randomBytes(8).toString('hex'), title: str(x.title, 120) || autoTitle(messages), folder: x.folder ? cleanFolder(x.folder) : '', mode: 'notes', context: { folders: [], notes: [] }, created: x.created || now, updated: x.updated || now, messages };
+        await this.write(chat);
+        out.push({ id: chat.id, title: chat.title });
+      }
+      return { imported: out.length, chats: out };
+    });
+  }
+
   // Renomme un dossier (to) ou le supprime (to = null : ses discussions reviennent hors dossier).
   renameFolder(from, to) {
     return this.withLock(async () => {
@@ -284,6 +431,13 @@ export class ChatStore {
       const list = (await this.folderNames()).filter((x) => x !== a);
       if (b) list.push(b);
       await this.saveFolders(list);
+      // le projet suit son dossier
+      const all = await this.projects();
+      if (all[a]) {
+        if (b) all[b] = all[a];
+        delete all[a];
+        await writeJsonAtomic(path.join(this.dir, 'projects.json'), all, { mode: 0o600, space: 0 });
+      }
       return { folder: b || null };
     });
   }
