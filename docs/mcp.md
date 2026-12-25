@@ -111,6 +111,8 @@ Les présentations (`.slides.md`) sont des notes : un agent les écrit avec `wri
 | `list_tags` | lecture | Tous les tags et leur nombre. |
 | `list_folders` | lecture | Tous les dossiers, vides compris (option `under`). |
 | `get_history` | lecture | Versions passées d'une note ou d'un fichier (date, auteur, message). |
+| `read_version` | lecture | Contenu d'une version passée (hash de get_history), ou avec diff=true ce qui a changé depuis. |
+| `restore_version` | écriture | Remet une version passée ; crée une nouvelle version, rien n'est perdu. Demande expected_version. |
 | `get_base_info` | lecture | Nombre de notes, fichiers, liens et dossiers, place utilisée et restante, version de l'appli, droits du jeton. |
 | `list_files` | lecture | Fichiers qui ne sont pas des notes : documents, pages web, tableurs, code, Word/Excel/PowerPoint, PDF, modèles 3D, images. |
 | `read_file` | lecture | Contenu et version d'un document `.html`, d'un tableur `.csv`, d'un fichier de code ou d'un `.txt`. |

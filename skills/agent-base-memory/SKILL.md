@@ -20,7 +20,7 @@ La base est un dossier de fichiers Markdown, partagé entre plusieurs agents IA 
 | Ajouter à la fin | `append_to_note` (path, content, heading) |
 | Ranger | `move_note` (met à jour les liens), `delete_note` (va dans la corbeille), `move_file` et `delete_file` pour tous les autres fichiers |
 | Dossiers | `create_folder`, `delete_folder` (vide, ou plein avec all : tout part à la corbeille) |
-| Historique, infos | `get_history` (versions passées d'une note ou d'un fichier), `get_base_info` (taille, place restante, version, tes droits) |
+| Historique, infos | `get_history` (versions passées d'une note ou d'un fichier), `read_version` (contenu ou différences d'une version passée), `restore_version` (la remettre, sans rien perdre), `get_base_info` (taille, place restante, version, tes droits) |
 | Corbeille | `list_trash`, `restore_from_trash` (30 jours pour récupérer une note ou un fichier supprimé) |
 | Images | `upload_image` (base64) ; avec `insert_into` (et `slide`), l'image va directement dans la note, la diapo ou le document |
 | Autres fichiers | `write_file` (.html, .csv, code, .txt), `upload_file` (docx, xlsx, pptx, pdf, modèles 3D) |

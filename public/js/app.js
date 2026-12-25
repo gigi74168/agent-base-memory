@@ -28,7 +28,7 @@ import { toggleRow, installTooltips, installShortcutSheet, installSparks, holdTo
 import { appearanceSection } from './look.js';
 
 // ---------- petits outils ----------
-import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField, trapFocus } from './ui.js';
+import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField, trapFocus, confirmBox } from './ui.js';
 import { popover, contextMenu, loadVendor } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
 const isSlides = (p) => /\.slides\.md$/i.test(p);
@@ -1193,9 +1193,32 @@ function deleteNoteModal(path) {
 async function historyModal(path, load = notesApi.history) {
   let hist = [];
   try { hist = await load(path); } catch (e) { return toast(T(e.message), { err: true }); }
-  modal(T('Historique'), () => h('div', { class: 'palette-list' },
-    hist.length ? hist.map((x) => h('div', { class: 'palette-item' }, ico('clock', 'ic-s'), h('span', { text: x.message || T('modification') }), h('small', { text: `${x.author || '?'} · ${fmtDate(x.date)}` })))
+  // v0.20 : chaque version s'ouvre (ce qui a changé depuis) et peut être remise
+  modal(T('Historique'), (close) => h('div', { class: 'palette-list' },
+    hist.length ? hist.map((x, i) => h('button', { class: 'palette-item', type: 'button', disabled: i === 0 ? '' : null, title: i === 0 ? T('Version actuelle') : T('Voir cette version'), onclick: () => { close(); versionModal(path, x); } },
+      ico('clock', 'ic-s'), h('span', { text: x.message || T('modification') }), h('small', { text: `${x.author || '?'} · ${fmtDate(x.date)}` })))
       : h('div', { class: 'empty', text: T('Pas d\'historique (Git désactivé ou note jamais modifiée).') })));
+}
+
+async function versionModal(path, x) {
+  let d;
+  try { d = await api('GET', `/api/v1/history/diff?path=${encodeURIComponent(path)}&hash=${encodeURIComponent(x.hash)}`); } catch (e) { return toast(T(e.message), { err: true }); }
+  const lines = String(d.diff || '').split('\n').filter((l) => !/^(?:diff --git|index |--- |\+\+\+ )/.test(l));
+  modal(T('Version du {date}', { date: fmtDate(x.date) }), (close) => [
+    h('pre', { class: 'version-diff', 'aria-label': T('Ce qui a changé depuis cette version') }, lines.length ? lines.map((l) => h('span', { class: l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : l.startsWith('@@') ? 'hunk' : '', text: `${l}\n` })) : T('Aucune différence avec la version actuelle.')),
+    h('p', { class: 'muted', text: T('En vert : ajouté depuis. En rouge : retiré depuis.') }),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Fermer')),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        if (!(await confirmBox(T('Remettre cette version ? La version actuelle reste dans l\'historique.'), { ok: T('Remettre'), danger: false }))) return;
+        try {
+          const cur = path.toLowerCase().endsWith('.md') ? await notesApi.get(path) : null;
+          await api('POST', '/api/v1/history/restore', { body: { path, hash: x.hash, expected_version: cur?.version } });
+          close(); toast(T('Version remise'));
+          if (state.current?.path === path) (path.toLowerCase().endsWith('.md') ? openNote(path) : openFile(path));
+        } catch (e) { toast(T(e.message), { err: true }); }
+      } }, T('Remettre cette version'))),
+  ], { cls: 'wide' });
 }
 
 

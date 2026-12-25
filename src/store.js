@@ -1416,6 +1416,37 @@ export class NoteStore extends EventEmitter {
     return this.git ? this.git.history(p, limit) : [];
   }
 
+  async _histPath(input) {
+    let p = await this.findPath(input);
+    if (!p) {
+      const rel = cleanRelPath(input);
+      if (!this.files.has(rel)) throw notFound(`Fichier introuvable : ${input}`, 'note_not_found');
+      p = rel;
+    }
+    return p;
+  }
+
+  // v0.20 : lire une version passée, voir ce qui a changé depuis, et la remettre (une nouvelle version : rien n'est perdu)
+  async versionText(input, hash) {
+    const p = await this._histPath(input);
+    const text = this.git ? await this.git.show(p, hash) : null;
+    if (text == null) throw notFound('Version introuvable', 'version_not_found');
+    return { path: p, hash, content: text };
+  }
+
+  async versionDiff(input, hash) {
+    const p = await this._histPath(input);
+    const diff = this.git ? await this.git.diff(p, hash) : null;
+    if (diff == null) throw notFound('Version introuvable', 'version_not_found');
+    return { path: p, hash, diff: diff.length > 200_000 ? `${diff.slice(0, 200_000)}\n…` : diff };
+  }
+
+  async restoreVersion(input, hash, { expectedVersion = null, author = 'web' } = {}) {
+    const { path: p, content } = await this.versionText(input, hash);
+    const opts = { mode: 'upsert', expectedVersion, author };
+    return p.toLowerCase().endsWith(NOTE_EXT) ? this.write(p, content, opts) : this.writeText(p, content, opts);
+  }
+
   async stats() {
     await this.ensureFresh();
     const li = this.linkIndex();

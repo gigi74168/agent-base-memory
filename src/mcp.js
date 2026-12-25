@@ -139,6 +139,13 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
     annotations: ro,
   }, wrap(async ({ path, limit = 20 }) => json({ path, versions: await store.history(path, limit) })));
 
+  server.registerTool('read_version', {
+    title: 'Lire une ancienne version',
+    description: 'Le contenu d\'une note ou d\'un fichier texte à une version passée (hash donné par get_history). Avec diff=true : ce qui a changé entre cette version et aujourd\'hui.',
+    inputSchema: { path: z.string().min(1), hash: z.string().regex(/^[0-9a-f]{7,40}$/i), diff: z.boolean().optional() },
+    annotations: ro,
+  }, wrap(async ({ path, hash, diff = false }) => json(diff ? await store.versionDiff(path, hash) : await store.versionText(path, hash))));
+
   server.registerTool('get_base_info', {
     title: 'Infos sur la base',
     description: 'Nombre de notes, de fichiers et de liens, place utilisée et limite éventuelle (octets), version de l\'appli, et tes droits (lecture ou écriture).',
@@ -205,6 +212,14 @@ export function buildMcpServer(store, principal, { renderer = null, grants = nul
   }
 
   if (!canWrite) return server;
+
+  server.registerTool('restore_version', {
+    title: 'Remettre une ancienne version',
+    description: 'Remet une note ou un fichier texte comme il était à une version passée (hash de get_history). Crée une nouvelle version : rien n\'est perdu. expected_version = la version actuelle (read_note).',
+    inputSchema: { path: z.string().min(1), hash: z.string().regex(/^[0-9a-f]{7,40}$/i), expected_version: z.string().describe('Version actuelle, lue juste avant') },
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, wrap(async ({ path, hash, expected_version }) => json(await store.restoreVersion(path, hash, { expectedVersion: expected_version, author }))));
+
 
   if (canUseGrants) {
     server.registerTool('write_shared', {

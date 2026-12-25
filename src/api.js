@@ -101,6 +101,14 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
   // notes proches, pas encore reliées (sans IA : mots les plus fréquents de la note)
   r.get('/notes/*/related', read, ah(async (req, res) => res.json({ related: (await relatedNotes(req.store, req.params[0], { limit: Number(req.query.limit) || undefined })).map((x) => ({ ...x, link: linkText(req.store, x) })) })));
   r.get('/notes/*/history', read, ah(async (req, res) => res.json({ history: await req.store.history(req.params[0]) })));
+  // v0.20 : une version passée (contenu, différences) et sa remise en place
+  r.get('/history/version', read, ah(async (req, res) => res.json(await req.store.versionText(String(req.query.path || ''), String(req.query.hash || '')))));
+  r.get('/history/diff', read, ah(async (req, res) => res.json(await req.store.versionDiff(String(req.query.path || ''), String(req.query.hash || '')))));
+  r.post('/history/restore', write, express.json(), ah(async (req, res) => {
+    const { path, hash } = req.body || {};
+    const expectedVersion = req.body?.expectedVersion ?? req.body?.expected_version ?? null;
+    res.json(await req.store.restoreVersion(String(path || ''), String(hash || ''), { expectedVersion, author: req.principal?.name || 'web' }));
+  }));
 
   r.get('/notes/*', read, ah(async (req, res) => {
     const note = await req.store.get(pathParam(req));
