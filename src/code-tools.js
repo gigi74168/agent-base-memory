@@ -13,10 +13,11 @@ import { bundlePage, siblingPath, reportText, errorsOf, issuesOf, parseActions, 
 
 const ROUNDS = 24; // allers-retours d'outils en plus pour une réponse
 const MAX_LOOKS = 6; // aperçus regardés par réponse
-const MAX_TEXT = 400_000; // caractères d'un fichier de la copie de travail
+const envInt = (name, def, min, max) => { const n = Number(process.env[name]); return Number.isInteger(n) && n >= min && n <= max ? n : def; };
+const MAX_TEXT = envInt('ABM_CODE_MAX_TEXT', 400_000, 10_000, 5_000_000); // caractères d'un fichier de la copie de travail (v0.20 : réglable)
 const MAX_SHOW = 20_000; // caractères renvoyés par lecture
 const MAX_FAILS = 8; // modifications ratées d'affilée : on arrête et on le dit
-const MAX_FILES = 30; // fichiers modifiés par réponse
+const MAX_FILES = envInt('ABM_CODE_MAX_FILES', 30, 1, 500); // fichiers modifiés par réponse (v0.20 : réglable)
 const VISION_TTL = 60 * 60_000; // un refus d'images est oublié au bout d'une heure
 
 const S = (description) => ({ type: 'string', description });
