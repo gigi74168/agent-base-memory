@@ -536,7 +536,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
         // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
         const usage = { ...serverUsage(out.usage && { ...out.usage, ctxTemp: fit.passing(msgs, out.usage), trimmed: fit.trimmed + (code?.trimmed || 0) }), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
-        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: web ? web.used(text) : [], think: out.thinkInfo });
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: web ? web.used(text) : [], think: out.thinkInfo, ...(outside ? { outside: true } : {}) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }

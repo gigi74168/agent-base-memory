@@ -60,6 +60,7 @@ export class McpClients {
     }
     this.servers = next;
     this.drop(); // v0.20 : les anciennes connexions sont fermées, pas seulement oubliées
+    this.pending?.clear(); // une connexion en cours vers l'ancienne adresse ne sera pas gardée
     await this.save();
     return { servers: this.list() };
   }
@@ -94,20 +95,27 @@ export class McpClients {
         return hit;
       } catch { this.drop(s.id); }
     }
-    // une seule connexion à la fois par serveur
+    // une seule connexion à la fois par serveur ; chaque appelant garde son propre « Arrêter »
     this.pending ||= new Map();
-    if (this.pending.has(s.id)) return this.pending.get(s.id);
-    const job = (async () => {
-      const client = await this.connect(s, signal);
-      try {
-        const { tools = [] } = await client.listTools(undefined, { signal, timeout: 15_000 });
-        const entry = { client, tools, at: Date.now() };
-        this.live.set(s.id, entry);
-        return entry;
-      } catch (e) { Promise.resolve().then(() => client.close?.()).catch(() => {}); throw e; }
-    })().finally(() => this.pending.delete(s.id));
-    this.pending.set(s.id, job);
-    return job;
+    let job = this.pending.get(s.id);
+    if (!job) {
+      job = (async () => {
+        const client = await this.connect(s);
+        try {
+          const { tools = [] } = await client.listTools(undefined, { timeout: 15_000 });
+          // les réglages ont changé pendant la connexion : celle-ci n'est pas gardée
+          if (!this.servers.includes(s)) throw Object.assign(new Error('Serveur MCP modifié pendant la connexion.'), { code: 'mcp_changed' });
+          const entry = { client, tools, at: Date.now() };
+          this.live.set(s.id, entry);
+          return entry;
+        } catch (e) { Promise.resolve().then(() => client.close?.()).catch(() => {}); throw e; }
+      })().finally(() => { if (this.pending.get(s.id) === job) this.pending.delete(s.id); });
+      job.catch(() => {});
+      this.pending.set(s.id, job);
+    }
+    if (!signal) return job;
+    if (signal.aborted) throw Object.assign(new Error('aborted'), { code: 'aborted' });
+    return Promise.race([job, new Promise((_, no) => signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { code: 'aborted' })), { once: true }))]);
   }
 
   // Essai depuis les Réglages : nombre d'outils, ou l'erreur
@@ -115,6 +123,7 @@ export class McpClients {
     const s = this.servers.find((x) => x.id === id);
     if (!s) throw badRequest('Serveur MCP inconnu.', 'bad_mcp');
     this.drop(s.id);
+    this.pending?.delete(s.id);
     const t0 = Date.now();
     const { tools } = await this.toolsOf(s);
     return { ok: true, tools: tools.map((t) => t.name).slice(0, 100), ms: Date.now() - t0 };

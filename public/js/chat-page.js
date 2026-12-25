@@ -484,7 +484,6 @@ function buildPage(ctx) {
       const r = await api('PATCH', `/api/v1/chats/${c.id}`, { body });
       const entry = data.chats.find((x) => x.id === c.id) || c;
       Object.assign(entry, { title: r.title, folder: r.folder, updated: r.updated, pinned: r.pinned === true, archived: r.archived === true, rev: r.rev });
-      if (cur?.id === c.id && Number.isInteger(r.rev)) cur.rev = Math.max(cur.rev || 0, r.rev);
       if (cur?.id === c.id) { cur.title = r.title; cur.folder = r.folder || ''; cur.pinned = r.pinned === true; drawHead(); }
       drawList();
     } catch (e) { toast(T(e.message), { err: true }); }
@@ -1130,7 +1129,7 @@ function buildPage(ctx) {
     };
     try {
       await streamChat({
-        mode: 'notes', context: chat.context, project: chat.folder || undefined, webBefore: chat.messages.some((m) => m.search || (m.sources || []).some((x) => /^https?:/.test(x?.url || ''))), signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
+        mode: 'notes', context: chat.context, project: chat.folder || undefined, webBefore: chat.messages.some((m) => m.search || m.outside), signal: ctrl.signal, web: useWeb, notes: notesOn, effort, make: want || undefined, model: panel.model || undefined,
         messages: forAi(chat.messages.filter((m) => m !== answer)),
         on: {
           meta: (o) => {
@@ -1140,6 +1139,7 @@ function buildPage(ctx) {
           },
           done: (o) => {
             answer.sources = o.sources || []; if (o.web?.length) answer.web = o.web; else delete answer.web;
+            if (o.outside) answer.outside = true; // v0.20 : réponse faite avec le web ou un outil MCP
             if (o.usage) { answer.usage = o.usage; if (o.usage.ctxMax) ctxMax = o.usage.ctxMax; else if (o.usage.ctxUsed) readContext(); }
             if (o.model) answer.model = o.model;
             if (o.provider) answer.provider = o.provider;

@@ -73,6 +73,7 @@ function cleanMessages(v, depth = 0) {
         if (imgs.length) out.images = imgs;
       }
       if (m.sameImages === true && !out.images) out.sameImages = true; // v0.20 : voir plus bas (alts)
+      if (m.role === 'assistant' && m.outside === true) out.outside = true; // v0.20 : réponse faite avec le web ou un outil MCP
       // « Réfléchi pendant 3,2 s » et ses étapes (v0.10)
       if (m.thought && typeof m.thought === 'object' && Array.isArray(m.thought.steps)) {
         const ms = Math.max(0, Math.min(Number(m.thought.ms) || 0, 3600000));
