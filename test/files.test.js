@@ -34,7 +34,7 @@ test('API fichiers : tableur, document, code, dépôt Office, conflits, refus', 
     assert.match(r.json.content, /=SUM\(B2:B3\)/);
     assert.equal(r.headers.get('etag'), `"${v1}"`);
     // conflit
-    await s.req('PUT', '/api/v1/files/tableurs/budget.csv', { token, body: { content: 'a;b\n' } });
+    await s.req('PUT', '/api/v1/files/tableurs/budget.csv', { token, body: { content: 'a;b\n', overwrite: true } });
     r = await s.req('PUT', '/api/v1/files/tableurs/budget.csv', { token, body: { content: 'x', expected_version: v1 } });
     assert.equal(r.status, 409);
     // document HTML en texte brut

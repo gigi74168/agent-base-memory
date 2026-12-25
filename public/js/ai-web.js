@@ -133,7 +133,8 @@ export function webRun() {
     return li;
   };
   const t0 = performance.now();
-  const tick = f.timer ? setInterval(() => { f.timer.textContent = fmtSec(performance.now() - t0); }, 100) : 0;
+  // v0.20 : arrêté si le bloc quitte la page
+  const tick = f.timer ? setInterval(() => { if (!f.el.isConnected && performance.now() - t0 > 2000) { clearInterval(tick); return; } f.timer.textContent = fmtSec(performance.now() - t0); }, 100) : 0;
   return {
     el: f.el,
     start(queries) {
@@ -148,8 +149,10 @@ export function webRun() {
       // plusieurs tours de recherche : on garde les pages déjà trouvées
       const seen = new Set(results.map((r) => r.url));
       results = [...results, ...got.filter((r) => !seen.has(r.url))];
-      for (const x of qs.filter((y) => y.state === 'now')) {
-        x.n = got.filter((r) => r.q === x.q).length;
+      const now = qs.filter((y) => y.state === 'now');
+      for (const x of now) {
+        // v0.20 : une seule recherche en cours : le nombre trouvé par le serveur (pages déjà vues comprises)
+        x.n = now.length === 1 && Number.isInteger(o?.found) ? Math.max(o.found, got.filter((r) => r.q === x.q).length) : got.filter((r) => r.q === x.q).length;
         x.state = o?.error ? 'err' : 'ok';
         draw(x);
       }

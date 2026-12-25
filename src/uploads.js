@@ -34,6 +34,9 @@ export class ChunkedUploads {
   }
 
   async cleanup() {
+    // v0.20 : le dossier des envois n'est parcouru qu'une fois par minute (avant : à chaque morceau)
+    if (this._cleanedAt && Date.now() - this._cleanedAt < 60_000) return;
+    this._cleanedAt = Date.now();
     const entries = await fs.readdir(this.dir, { withFileTypes: true }).catch(() => []);
     const now = Date.now();
     for (const e of entries) {

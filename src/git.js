@@ -98,4 +98,15 @@ export class GitHistory {
       return { hash, author, date, message: subject };
     });
   }
+
+  // v0.20 : le contenu d'une version passée, et ce qui a changé depuis
+  async show(relPath, hash) {
+    if (!this.ready || !/^[0-9a-f]{7,40}$/i.test(String(hash || ''))) return null;
+    return run(this.root, ['-c', `safe.directory=${this.root}`, 'show', `${hash}:${relPath}`]).catch(() => null);
+  }
+
+  async diff(relPath, hash) {
+    if (!this.ready || !/^[0-9a-f]{7,40}$/i.test(String(hash || ''))) return null;
+    return run(this.root, ['-c', `safe.directory=${this.root}`, 'diff', '--no-color', '-U3', hash, 'HEAD', '--', `:(literal)${relPath}`]).catch(() => null);
+  }
 }

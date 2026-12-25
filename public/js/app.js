@@ -11,6 +11,7 @@ import { visibilityToggle } from './visibility.js';
 import { autoSummaryPanel, autoSummaryWake } from './autosum-ui.js';
 import { membersPanel, fmtSize as fmtSpace } from './accounts-ui.js';
 import { codeAiPanel, chatAiPanel } from './code-ai-ui.js';
+import { mcpServersPanel } from './mcp-ui.js';
 import { openAssistant, closeCodeAssistant } from './assistant-ui.js';
 import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
@@ -27,7 +28,7 @@ import { toggleRow, installTooltips, installShortcutSheet, installSparks, holdTo
 import { appearanceSection } from './look.js';
 
 // ---------- petits outils ----------
-import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField } from './ui.js';
+import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField, trapFocus, confirmBox } from './ui.js';
 import { popover, contextMenu, loadVendor } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
 const isSlides = (p) => /\.slides\.md$/i.test(p);
@@ -47,6 +48,7 @@ function setTheme(id) {
   try { localStorage.setItem('abm-theme', id); } catch { /* rien */ }
   refreshGraphColors();
 }
+const motionOff = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'aucune';
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------- état ----------
@@ -292,7 +294,9 @@ async function startApp() {
   const right = h('aside', { class: 'sidebar right', 'aria-label': T('Liens') },
     h('div', { class: 'side-head' }, h('h2', { text: T('Liens') }), iconBtn('cross', T('Fermer le panneau'), () => (els.app.classList.contains('right-open') ? closeDrawers() : toggleRight()))),
     h('div', { class: 'side-body', id: 'right-body' }));
-  const main = h('main', { class: 'main', id: 'main' });
+  const main = h('main', { class: 'main', id: 'main', tabindex: '-1' });
+  const skip = document.querySelector('.skip-link');
+  if (skip) skip.textContent = T('Aller au contenu');
   const ribbon = h('nav', { class: 'ribbon', 'aria-label': T('Menu') },
     h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' }, onclick: () => go('/') }),
     iconBtn('sidebar', T('Afficher/masquer les fichiers (Ctrl+B)'), () => toggleLeft()),
@@ -1092,13 +1096,15 @@ function modal(title, build, { cls = '' } = {}) {
   const overlay = h('div', { class: 'overlay' });
   const box = h('div', { class: `modal ${cls}`.trim(), role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
   const prevFocus = document.activeElement;
-  const close = () => { overlay.remove(); box.remove(); document.removeEventListener('keydown', onKey, true); prevFocus?.focus?.({ preventScroll: true }); };
+  let release = () => {};
+  const close = () => { release(); overlay.remove(); box.remove(); document.removeEventListener('keydown', onKey, true); prevFocus?.focus?.({ preventScroll: true }); };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   overlay.addEventListener('click', close);
   document.addEventListener('keydown', onKey, true);
   if (title) box.append(h('h3', { text: title }));
   box.append(...[build(close)].flat().filter(Boolean));
   document.body.append(overlay, box);
+  release = trapFocus(box, [overlay]); // v0.20 : le focus reste dans la fenêtre, le reste est inerte
   setTimeout(() => box.querySelector('input:not([type=hidden]), button.primary, button')?.focus(), 30);
   return close;
 }
@@ -1187,9 +1193,34 @@ function deleteNoteModal(path) {
 async function historyModal(path, load = notesApi.history) {
   let hist = [];
   try { hist = await load(path); } catch (e) { return toast(T(e.message), { err: true }); }
-  modal(T('Historique'), () => h('div', { class: 'palette-list' },
-    hist.length ? hist.map((x) => h('div', { class: 'palette-item' }, ico('clock', 'ic-s'), h('span', { text: x.message || T('modification') }), h('small', { text: `${x.author || '?'} · ${fmtDate(x.date)}` })))
+  // v0.20 : chaque version s'ouvre (ce qui a changé depuis) et peut être remise
+  modal(T('Historique'), (close) => h('div', { class: 'palette-list' },
+    hist.length ? hist.map((x, i) => h('button', { class: 'palette-item', type: 'button', disabled: i === 0 ? '' : null, title: i === 0 ? T('Version actuelle') : T('Voir cette version'), onclick: () => { close(); versionModal(path, x); } },
+      ico('clock', 'ic-s'), h('span', { text: x.message || T('modification') }), h('small', { text: `${x.author || '?'} · ${fmtDate(x.date)}` })))
       : h('div', { class: 'empty', text: T('Pas d\'historique (Git désactivé ou note jamais modifiée).') })));
+}
+
+async function versionModal(path, x) {
+  // v0.20 : la version affichée maintenant ; si la note change pendant qu'on regarde, la remise est refusée
+  const isNote = path.toLowerCase().endsWith('.md');
+  const seen = await (isNote ? notesApi.get(path) : filesApi.get(path)).then((r) => r?.version || null, () => null);
+  let d;
+  try { d = await api('GET', `/api/v1/history/diff?path=${encodeURIComponent(path)}&hash=${encodeURIComponent(x.hash)}`); } catch (e) { return toast(T(e.message), { err: true }); }
+  const lines = String(d.diff || '').split('\n').filter((l) => !/^(?:diff --git|index |--- |\+\+\+ )/.test(l));
+  modal(T('Version du {date}', { date: fmtDate(x.date) }), (close) => [
+    h('pre', { class: 'version-diff', 'aria-label': T('Ce qui a changé depuis cette version') }, lines.length ? lines.map((l) => h('span', { class: l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : l.startsWith('@@') ? 'hunk' : '', text: `${l}\n` })) : T('Aucune différence avec la version actuelle.')),
+    h('p', { class: 'muted', text: T('En vert : ajouté depuis. En rouge : retiré depuis.') }),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn ghost', type: 'button', onclick: close }, T('Fermer')),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        if (!(await confirmBox(T('Remettre cette version ? La version actuelle reste dans l\'historique.'), { ok: T('Remettre'), danger: false }))) return;
+        try {
+          await api('POST', '/api/v1/history/restore', { body: { path, hash: x.hash, expected_version: seen || undefined } });
+          close(); toast(T('Version remise'));
+          if (state.current?.path === path) (path.toLowerCase().endsWith('.md') ? openNote(path) : openFile(path));
+        } catch (e) { toast(T(e.message), { err: true }); }
+      } }, T('Remettre cette version'))),
+  ], { cls: 'wide' });
 }
 
 
@@ -2036,7 +2067,9 @@ function makeGraph(el, { onClick, labels = 'hover', small = false, spread = 1 } 
     .linkWidth((l) => (hover && (l.source.id === hover.id || l.target.id === hover.id) ? 2 : 1))
     .linkDirectionalParticles((l) => (hover && (l.source.id === hover.id || l.target.id === hover.id) ? 2 : 0))
     .linkDirectionalParticleWidth(2)
-    .cooldownTicks(small ? 80 : 200)
+    // v0.20 : animations coupées (appareil ou réglage) : le graphe se place d'un coup, sans bouger
+    .warmupTicks(motionOff() ? (small ? 80 : 200) : 0)
+    .cooldownTicks(motionOff() ? 0 : (small ? 80 : 200))
     .d3VelocityDecay(0.3)
     .enableNodeDrag(!small)
     .onNodeHover((n) => { if (!touch) hover = n; el.style.cursor = n ? 'pointer' : ''; })
@@ -2546,6 +2579,7 @@ function settingsSection(id) {
       ['chatbot', 'message', T('Chatbot et assistant de code'),
         note(T('L\'écran Assistant (bouton ✨ ou Ctrl+J) : tes discussions rangées dans des dossiers, et l\'IA peut lire un dossier ou une note de ta base. Dans un fichier de code, l\'assistant lit le dossier, cherche sur le web si besoin et modifie juste les lignes qu\'il faut.')),
         isOwner() ? chatAiPanel({ onOpen: () => go('/chat') }) : state.me?.ai === false ? note(T('Le propriétaire ne t\'a pas donné accès à l\'IA.')) : h('button', { class: 'btn', type: 'button', onclick: () => go('/chat') }, ico('sparkles'), T('Ouvrir l\'assistant'))],
+      ...(isOwner() ? [['mcp', 'link', T('Outils MCP'), mcpServersPanel()]] : []),
       ['toi', 'user', T('Ce que l\'IA sait de toi'), ...aiProfileSection(state.me || {})],
       ['resumes', 'paper', T('Résumés automatiques'), note(T('Choisis des dossiers : l\'IA écrit un petit résumé de chaque note, affiché en carte en haut de la note, et le refait quand la note change.')), autoSummaryPanel({ state, modal, folderPicker })],
       ['prediction', 'code', T('Prédiction de code'),

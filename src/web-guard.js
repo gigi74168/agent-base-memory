@@ -215,3 +215,55 @@ export async function fetchPage(input, { signal, resolve, maxBytes = MAX_BYTES, 
     throw err('page_unreachable', 'La page ne répond pas.');
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
 }
+
+// ---------- adresse d'un service réglé par le propriétaire (v0.20) ----------
+// L'IA (Ollama, llama.cpp…) et SearXNG tournent souvent sur le réseau de la maison : ces adresses-là restent
+// permises. On refuse seulement ce qui ne sert jamais à ça et vise les secrets d'un hébergeur : les métadonnées
+// cloud (169.254.0.0/16, fe80::/10, fd00:ec2::254, 168.63.129.16, metadata.google.internal…), 0.0.0.0, la diffusion
+// et les identifiants dans l'adresse.
+const META_V4 = new net.BlockList();
+for (const [ip, bits] of [['169.254.0.0', 16], ['0.0.0.0', 8], ['224.0.0.0', 4], ['240.0.0.0', 4], ['168.63.129.16', 32], ['100.100.100.200', 32]]) META_V4.addSubnet(ip, bits, 'ipv4');
+const META_V6 = new net.BlockList();
+for (const [ip, bits] of [['fe80::', 10], ['ff00::', 8], ['fd00:ec2::254', 128], ['::', 128]]) META_V6.addSubnet(ip, bits, 'ipv6');
+const META_HOSTS = /^(?:metadata(?:\.google\.internal)?|metadata\.azure\.com|instance-data(?:\.ec2\.internal)?)$/i;
+
+// v0.20 : une adresse IPv6 qui porte une IPv4 (::ffff:a9fe:a9fe, ::a9fe:a9fe, 64:ff9b::…) → cette IPv4
+function embeddedV4(s) {
+  if (net.isIP(s) !== 6) return null;
+  let [head, tail = ''] = s.toLowerCase().split('::');
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  const conv = (str) => str ? str.split(':').flatMap((g) => (g.includes('.') ? (() => { const b = g.split('.').map(Number); return [((b[0] << 8) | b[1]).toString(16), ((b[2] << 8) | b[3]).toString(16)]; })() : [g])) : [];
+  const h = conv(head); const t = conv(tail);
+  const groups = s.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h;
+  if (groups.length !== 8) return dotted ? dotted[1] : null;
+  const n = groups.map((g) => parseInt(g || '0', 16));
+  const mapped = n.slice(0, 5).every((x) => x === 0) && (n[5] === 0xffff || n[5] === 0);
+  const nat64 = n[0] === 0x64 && n[1] === 0xff9b && n.slice(2, 6).every((x) => x === 0);
+  if (!mapped && !nat64) return null;
+  return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join('.');
+}
+
+export function isMetadataIp(ip) {
+  let s = String(ip || '').replace(/^\[|\]$/g, '');
+  const v4 = embeddedV4(s);
+  if (v4 && v4 !== '0.0.0.1') s = v4; // « ::1 » (localhost) reste de l'IPv6
+  const v = net.isIP(s);
+  if (v === 4) return META_V4.check(s, 'ipv4');
+  if (v === 6) return META_V6.check(s, 'ipv6');
+  return true;
+}
+
+export async function assertServiceUrl(input, { resolve = (h) => dns.lookup(h, { all: true, verbatim: true }) } = {}) {
+  const bad = (m) => new HttpError(400, 'bad_url', m);
+  let u;
+  try { u = new URL(String(input || '').trim()); } catch { throw bad('Adresse invalide : elle doit commencer par http:// ou https://.'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('Adresse invalide : elle doit commencer par http:// ou https://.');
+  if (u.username || u.password) throw bad('Adresse refusée : pas d\'identifiants dans l\'adresse (mets la clé dans son champ).');
+  const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (META_HOSTS.test(host)) throw bad('Adresse refusée : elle vise les métadonnées de l\'hébergeur.');
+  let list;
+  if (net.isIP(host)) list = [{ address: host }];
+  else { try { list = await resolve(host); } catch { return u; } } // pas encore joignable : le test de connexion le dira
+  if (list.some((a) => isMetadataIp(a.address))) throw bad('Adresse refusée : elle vise une adresse réservée (métadonnées de l\'hébergeur, lien local ou diffusion).');
+  return u;
+}

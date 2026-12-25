@@ -2,6 +2,43 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.20.0] - 2026-12-25
+
+Version tirée de l'audit critique de la v0.18.6, puis relue trois fois par un deuxième relecteur.
+
+### Ajouté
+- **Chat** : relancer ou modifier un message garde l'ancienne version (flèches ‹ 1/2 ›) ; **projets** (un dossier de chats avec ses consignes et ses notes à lire) ; **mémoire de l'IA** d'un chat à l'autre, visible et effaçable ; **archives** ; **export** Markdown ou JSON ; **import** de nos chats, de ChatGPT et de Claude.
+- **Pièces jointes du chat** : PDF (200 pages), Word, Excel et PowerPoint, lus dans le navigateur, jusqu'à 25 Mo.
+- **Outils MCP pour l'IA** : branche tes propres serveurs MCP (Réglages › IA › Outils MCP), jetons chiffrés, bouton Tester.
+- **Fournisseurs** : Claude (Anthropic), Gemini, LM Studio, vLLM et LiteLLM. **Modèle de secours** et **nouveaux essais** automatiques (429, 502, 503, 504, 529, `Retry-After`).
+- **Historique** : ouvrir une ancienne version, voir ce qui a changé depuis, et la remettre (appli, API `/history/*`, outils MCP `read_version` et `restore_version`).
+- **MCP** : `edit_note`, `edit_file` (modifier un passage), `update_board_card`, `delete_board_card`. 39 outils.
+- **Accessibilité** : lien « Aller au contenu », focus gardé dans les fenêtres, focus visible partout, annonces pour lecteurs d'écran.
+- Recherche web : SearXNG derrière un proxy protégé (`ABM_SEARXNG_AUTH`), relance sur l'autre moteur principal, DuckDuckGo en deux versions.
+
+### Modifié
+- **Un agent doit donner la version lue** pour remplacer, déplacer ou supprimer un fichier existant (MCP et API avec jeton) : sinon `409 version_required`. `overwrite: true` pour le faire exprès.
+- **Bruitages coupés par défaut** (les réactiver dans Réglages › Son).
+- Animations sans flou animé ; « réduire les animations » respecté partout, carte des notes comprise.
+- Tableaux de projet : 30 colonnes au plus, refusé clairement au-delà (avant : coupé sans rien dire).
+- Les limites de l'assistant de code se règlent (`ABM_CODE_MAX_FILES`, `ABM_CODE_MAX_TEXT`).
+- La corbeille compte dans la place utilisée d'un compte.
+
+### Sécurité
+- **Clés chiffrées sur le disque** (AES-256-GCM) : IA, Tavily, Keenable, serveurs MCP. Les anciennes clés en clair sont chiffrées au premier démarrage.
+- **Pages de l'IA** (aperçus et documents) : règles CSP qui interdisent tout appel réseau, formulaire et fenêtre.
+- **Adresses des services** (IA, SearXNG, serveurs MCP) : métadonnées des hébergeurs, liens locaux et adresses réservées refusés, y compris déguisés en IPv6.
+- La recherche web ne peut plus emporter d'adresse, d'e-mail ou de longue suite de chiffres une fois qu'une page a été lue ; l'IA n'écrit rien dans sa mémoire après une page web ou un outil MCP.
+- Garde-fous des outils de l'IA : même appel répété, temps total, erreur d'un outil.
+
+### Corrigé
+- « Tester la recherche » ignorait la clé Tavily tapée mais pas encore enregistrée ; changer l'adresse SearXNG effaçait la clé Tavily.
+- Deux onglets sur le même chat s'écrasaient ; changer de chat coupait la réponse en cours ; rouvrir ce chat montre la réponse qui continue, avec Arrêter.
+- Recherche web : `a != b` gardé tel quel, doublons d'un même moteur, pages sans date classées après avec un filtre de période, compteur faux avec plusieurs recherches, quota brûlé par une recherche ou une page qui échoue, logos absents jamais redemandés.
+- Le résumé IA d'une note était coupé à toute ligne commençant par « Liens ».
+- Fuites : écouteurs et minuteries des animations et de l'IA, connexions MCP jamais fermées.
+- Statistiques écrites à moitié en cas d'arrêt brutal ; base d'un compte fermée pendant une requête en cours ; dossier des envois relu à chaque morceau.
+
 ## [0.18.6] - 2026-12-25
 
 ### Ajouté

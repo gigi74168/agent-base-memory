@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import fssync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { parseBoard } from './board.js';
+import { parseBoard, assertBoardSize } from './board.js';
 import { EventEmitter } from 'node:events';
 import { analyzeNote } from './markdown.js';
 import {
@@ -14,6 +14,12 @@ import {
 import { badRequest, notFound, conflict, HttpError } from './errors.js';
 
 export const APP_DIR = '.agent-base-memory';
+
+// v0.20 : un agent qui remplace un fichier existant doit dire quelle version il a lue (sinon il écraserait
+// sans le savoir le travail d'un autre). L'erreur donne la version actuelle pour qu'il relise.
+export function versionRequired(p, existing) {
+  return new HttpError(409, 'version_required', `« ${p} » existe déjà : relis-le et repasse expected_version (ou overwrite: true pour le remplacer exprès).`, { currentVersion: versionOf(existing) });
+}
 
 export function versionOf(content) {
   return crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
@@ -839,6 +845,7 @@ export class NoteStore extends EventEmitter {
   async toTrash(rel, abs, { author = 'web', folder = false } = {}) {
     const id = `${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
     const dir = path.join(this.trashDir, id);
+    this._trashBytes = null;
     await fs.mkdir(dir, { recursive: true });
     let size = 0, count = 0;
     if (folder) {
@@ -882,12 +889,12 @@ export class NoteStore extends EventEmitter {
     return path.join(this.trashDir, id);
   }
 
-  async trashRestore(id, { author = 'web' } = {}) {
+  async trashRestore(id, { author = 'web' } = {}) { this._trashBytes = null;
     const dir = this.trashEntry(id);
     const { result, commit } = await this.withLock(async () => {
       const meta = await fs.readFile(path.join(dir, 'meta.json'), 'utf8').then(JSON.parse).catch(() => null);
       if (!meta) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
-      await this.assertSpace(meta.size || 0);
+      await this.assertSpace(meta.size || 0, meta.size || 0); // v0.20 : la corbeille compte déjà dans la place prise
       const itemName = path.basename(String(meta.name || ''));
       if (!itemName || itemName === '.' || itemName === '..' || (meta.payload !== 'payload' && itemName === 'meta.json')) {
         throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
@@ -913,7 +920,7 @@ export class NoteStore extends EventEmitter {
     return result;
   }
 
-  async trashDelete(id) {
+  async trashDelete(id) { this._trashBytes = null;
     const dir = this.trashEntry(id);
     const st = await fs.stat(dir).catch(() => null);
     if (!st) throw notFound('Élément introuvable dans la corbeille.', 'trash_not_found');
@@ -921,11 +928,12 @@ export class NoteStore extends EventEmitter {
     return { id, deleted: true };
   }
 
-  async trashEmpty({ olderThanDays = 0 } = {}) {
+  async trashEmpty({ olderThanDays = 0 } = {}) { this._trashBytes = null;
     const limit = Date.now() - olderThanDays * 86400000;
     let removed = 0;
     for (const m of await this.trashList()) {
       if (olderThanDays && Date.parse(m.deletedAt) > limit) continue;
+      this._trashBytes = null;
       await fs.rm(path.join(this.trashDir, m.id), { recursive: true, force: true });
       removed++;
     }
@@ -961,7 +969,7 @@ export class NoteStore extends EventEmitter {
   }
 
   // mode : 'create' (échoue si existe), 'update' (échoue si absente), 'upsert'
-  async write(input, content, { mode = 'upsert', expectedVersion = null, author = 'web' } = {}) {
+  async write(input, content, { mode = 'upsert', expectedVersion = null, requireVersion = false, author = 'web' } = {}) {
     if (typeof content !== 'string') throw badRequest('Contenu manquant (texte attendu)');
     if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw badRequest('Note trop grosse (5 Mo max)', 'too_large');
     const p = notePath(input);
@@ -975,6 +983,7 @@ export class NoteStore extends EventEmitter {
           throw conflict('La note a été modifiée entre-temps (par un autre agent ou à la main). Relis-la puis réessaie.', { currentVersion: versionOf(existing) });
         }
         if (expectedVersion && existing == null) throw conflict('La note n\'existe plus.', { currentVersion: null });
+        if (requireVersion && !expectedVersion && existing != null && existing !== content) throw versionRequired(p, existing);
         await this.assertSpace(Buffer.byteLength(content), existing == null ? 0 : Buffer.byteLength(existing));
         if (existing === content) return { result: { ...this.publicMeta(this.buildMeta(p, content, null)), revision: this.revision, created: false, changed: false }, commit: null };
         // annoncé avant l'écriture : une lecture du disque au même moment ne doit pas l'attribuer au propriétaire
@@ -1051,7 +1060,7 @@ export class NoteStore extends EventEmitter {
   }
 
   // Déplace/renomme une note et met à jour les [[liens]] qui pointaient vers elle.
-  async move(fromInput, toInput, { author = 'web', updateLinks = true } = {}) {
+  async move(fromInput, toInput, { author = 'web', updateLinks = true, expectedVersion = null } = {}) {
     const from = await this.findPath(fromInput);
     if (!from) throw notFound(`Note introuvable : ${fromInput}`, 'note_not_found');
     const to = notePath(toInput);
@@ -1071,6 +1080,11 @@ export class NoteStore extends EventEmitter {
           const absTo = resolveInside(this.root, to);
           if (!(await fs.stat(absFrom).then((s) => s.isFile(), () => false))) throw notFound(`Note introuvable : ${from}`, 'note_not_found');
           if (await fs.stat(absTo).then(() => true, () => false)) throw conflict(`Une note existe déjà à ${to}`);
+          // v0.20 : la version est vérifiée sous le verrou (personne ne peut écrire entre la vérification et le déplacement)
+          if (expectedVersion) {
+            const cur = await fs.readFile(absFrom, 'utf8');
+            if (versionOf(cur) !== expectedVersion) throw conflict('La note a changé, déplacement annulé. Relis-la puis réessaie.', { currentVersion: versionOf(cur) });
+          }
           const li = this.linkIndex();
           const referrers = willUpdateLinks ? [...(li.incoming.get(from) || [])] : [];
           const missing = referrers.filter((r) => r !== from && !heldKeys.has(r));
@@ -1254,11 +1268,11 @@ export class NoteStore extends EventEmitter {
     return { ...this.fileMeta(p, st), version: versionOf(content), content };
   }
 
-  async writeText(input, content, { mode = 'upsert', expectedVersion = null, author = 'web' } = {}) {
+  async writeText(input, content, { mode = 'upsert', expectedVersion = null, requireVersion = false, author = 'web' } = {}) {
     if (typeof content !== 'string') throw badRequest('Contenu manquant (texte attendu)');
     if (Buffer.byteLength(content) > 5 * 1024 * 1024) throw badRequest('Fichier trop gros (5 Mo max)', 'too_large');
     const { p, kind } = this.textPath(input);
-    if (kind === 'board') parseBoard(content); // un tableau de projet doit rester du JSON lisible
+    if (kind === 'board') assertBoardSize(parseBoard(content)); // un tableau de projet doit rester du JSON lisible
     return this._withPathLock(p, async () => {
       const { result, commit } = await this.withLock(async () => {
         const abs = resolveInside(this.root, p);
@@ -1269,6 +1283,7 @@ export class NoteStore extends EventEmitter {
           throw conflict('Le fichier a été modifié entre-temps. Relis-le puis réessaie.', { currentVersion: versionOf(existing) });
         }
         if (expectedVersion && existing == null) throw conflict('Le fichier n\'existe plus.', { currentVersion: null });
+        if (requireVersion && !expectedVersion && existing != null && existing !== content) throw versionRequired(p, existing);
         await this.assertSpace(Buffer.byteLength(content), existing == null ? 0 : Buffer.byteLength(existing));
         let st;
         let c = null;
@@ -1344,14 +1359,18 @@ export class NoteStore extends EventEmitter {
     }
   }
 
-  async removeFile(input, { author = 'web' } = {}) {
+  async removeFile(input, { author = 'web', expectedVersion = null } = {}) {
     const p = cleanRelPath(input);
-    if (fileKind(p) === 'note' || fileKind(p) === 'slides') return this.remove(p, { author });
+    if (fileKind(p) === 'note' || fileKind(p) === 'slides') return this.remove(p, { author, expectedVersion });
     return this._withPathLock(p, async () => {
       const { result, commit } = await this.withLock(async () => {
         const abs = resolveInside(this.root, p);
         const st = await fs.stat(abs).catch(() => null);
         if (!st?.isFile()) throw notFound(`Fichier introuvable : ${p}`, 'file_not_found');
+        if (expectedVersion) {
+          const cur = versionOf(await fs.readFile(abs));
+          if (cur !== expectedVersion) throw conflict('Le fichier a changé, suppression annulée.', { currentVersion: cur });
+        }
         const trashed = await this.toTrash(p, abs, { author });
         this._applyRemoved(p, 'file', author);
         return {
@@ -1364,9 +1383,14 @@ export class NoteStore extends EventEmitter {
     });
   }
 
-  async moveFile(fromInput, toInput, { author = 'web' } = {}) {
+  async moveFile(fromInput, toInput, { author = 'web', expectedVersion = null } = {}) {
     const from = cleanRelPath(fromInput);
-    if (fileKind(from) === 'note' || fileKind(from) === 'slides') return this.move(from, toInput, { author });
+    // une note : la version est vérifiée sous le verrou de move()
+    if (fileKind(from) === 'note' || fileKind(from) === 'slides') return this.move(from, toInput, { author, expectedVersion });
+    if (expectedVersion) {
+      const cur = await fs.readFile(resolveInside(this.root, from)).then(versionOf, () => null);
+      if (cur && cur !== expectedVersion) throw conflict('Le fichier a changé, déplacement annulé. Relis-le puis réessaie.', { currentVersion: cur });
+    }
     const to = cleanRelPath(toInput);
     if (from === to) return { from, to };
     return this._withPathLocks([from, to], async () => {
@@ -1400,17 +1424,64 @@ export class NoteStore extends EventEmitter {
     return this.git ? this.git.history(p, limit) : [];
   }
 
+  async _histPath(input) {
+    let p = await this.findPath(input);
+    if (!p) {
+      const rel = cleanRelPath(input);
+      if (!this.files.has(rel)) throw notFound(`Fichier introuvable : ${input}`, 'note_not_found');
+      p = rel;
+    }
+    return p;
+  }
+
+  // v0.20 : lire une version passée, voir ce qui a changé depuis, et la remettre (une nouvelle version : rien n'est perdu)
+  async versionText(input, hash) {
+    const p = await this._histPath(input);
+    const text = this.git ? await this.git.show(p, hash) : null;
+    if (text == null) throw notFound('Version introuvable', 'version_not_found');
+    return { path: p, hash, content: text };
+  }
+
+  async versionDiff(input, hash) {
+    const p = await this._histPath(input);
+    const diff = this.git ? await this.git.diff(p, hash) : null;
+    if (diff == null) throw notFound('Version introuvable', 'version_not_found');
+    return { path: p, hash, diff: diff.length > 200_000 ? `${diff.slice(0, 200_000)}\n…` : diff };
+  }
+
+  async restoreVersion(input, hash, { expectedVersion = null, author = 'web' } = {}) {
+    const { path: p, content } = await this.versionText(input, hash);
+    const opts = { mode: 'upsert', expectedVersion, author };
+    return p.toLowerCase().endsWith(NOTE_EXT) ? this.write(p, content, opts) : this.writeText(p, content, opts);
+  }
+
   async stats() {
     await this.ensureFresh();
     const li = this.linkIndex();
     let links = 0;
     for (const s of li.outgoing.values()) links += s.size;
     const quota = this.quotaBytes();
-    return { notes: this.notes.size, files: this.files.size, links, revision: this.revision, used: this.usedBytes(), quota };
+    return { notes: this.notes.size, files: this.files.size, links, revision: this.revision, used: this.usedBytes() + await this.trashBytes(), quota };
   }
 
   // ---------- limite d'espace (comptes invités : réglée par le propriétaire) ----------
   quotaBytes() { const q = typeof this.quota === 'function' ? this.quota() : null; return q > 0 ? q : null; }
+
+  // v0.20 : place prise par la corbeille (vidée au bout de TRASH_DAYS jours), gardée 30 s
+  async trashBytes() {
+    if (this._trashBytes && Date.now() - this._trashBytes.at < 30_000) return this._trashBytes.n;
+    let n = 0;
+    const walk = async (dir) => {
+      for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) await walk(p);
+        else if (e.isFile()) n += (await fs.stat(p).catch(() => null))?.size || 0;
+      }
+    };
+    await walk(this.trashDir);
+    this._trashBytes = { n, at: Date.now() };
+    return n;
+  }
 
   usedBytes() {
     let n = 0;
@@ -1424,7 +1495,7 @@ export class NoteStore extends EventEmitter {
     const q = this.quotaBytes();
     if (!q || add <= removed) return;
     await this.ensureFresh();
-    const used = this.usedBytes();
+    const used = this.usedBytes() + await this.trashBytes(); // v0.20 : la corbeille compte aussi
     if (used - removed + add > q) {
       throw new HttpError(507, 'quota_exceeded', `Espace plein : ${fmtBytes(used)} utilisés sur ${fmtBytes(q)}. Supprime des fichiers ou demande plus d'espace au propriétaire.`, { expose: true });
     }

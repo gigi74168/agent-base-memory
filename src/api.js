@@ -9,8 +9,10 @@ import { liveStream } from './live.js';
 import path from 'node:path';
 import { search as searchWeb, diagnose, favicon } from './websearch.js';
 import { checkSearxng } from './searxng.js';
+import { assertServiceUrl } from './web-guard.js';
 import { WebSession, webLines, webRoom } from './web-tools.js';
 import { ContextFit, SteadyTools, ADDED } from './context-fit.js';
+import { REMEMBER_TOOL, REMEMBER_HINT } from './memory-tool.js';
 import { buildConversation, usedSources, readRequest, readReply, MAX_READ_ROUNDS, editConversation, cleanEdit, relatedNotes, summaryConversation, parseSummary, linkText, EFFORT, effortOf, makeHint, COMPACT_SYSTEM, READ_TOOL, ASK_TOOL, ARTIFACT_TOOL, askBlock, artifactBlock, INTERACTIVE_HINT, toolList } from './assistant.js';
 import { ChatStore } from './chats.js';
 import { APP_DIR } from './store.js';
@@ -50,7 +52,7 @@ const pathParam = (req) => {
   return p;
 };
 
-export function apiRouter({ store, auth, config, tunnel, updates, renderer = null, codeAI = null, bases = null, stats = null, grants = null }) {
+export function apiRouter({ store, auth, config, tunnel, updates, renderer = null, codeAI = null, bases = null, stats = null, grants = null, mcpClients = null }) {
   const r = express.Router();
 
   // Version installée et dernière version publiée (bandeau « mise à jour disponible »).
@@ -99,6 +101,14 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
   // notes proches, pas encore reliées (sans IA : mots les plus fréquents de la note)
   r.get('/notes/*/related', read, ah(async (req, res) => res.json({ related: (await relatedNotes(req.store, req.params[0], { limit: Number(req.query.limit) || undefined })).map((x) => ({ ...x, link: linkText(req.store, x) })) })));
   r.get('/notes/*/history', read, ah(async (req, res) => res.json({ history: await req.store.history(req.params[0]) })));
+  // v0.20 : une version passée (contenu, différences) et sa remise en place
+  r.get('/history/version', read, ah(async (req, res) => res.json(await req.store.versionText(String(req.query.path || ''), String(req.query.hash || '')))));
+  r.get('/history/diff', read, ah(async (req, res) => res.json(await req.store.versionDiff(String(req.query.path || ''), String(req.query.hash || '')))));
+  r.post('/history/restore', write, express.json(), ah(async (req, res) => {
+    const { path, hash } = req.body || {};
+    const expectedVersion = req.body?.expectedVersion ?? req.body?.expected_version ?? null;
+    res.json(await req.store.restoreVersion(String(path || ''), String(hash || ''), { expectedVersion, author: req.principal?.name || 'web' }));
+  }));
 
   r.get('/notes/*', read, ah(async (req, res) => {
     const note = await req.store.get(pathParam(req));
@@ -114,7 +124,9 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const content = isText ? req.body : req.body?.content;
     const ifMatch = (req.get('If-Match') || '').replace(/^W\//, '').replace(/"/g, '') || null;
     const expectedVersion = (!isText && req.body?.expected_version) || ifMatch;
-    const out = await req.store.write(pathParam(req), content, { mode: 'upsert', expectedVersion, author: authorOf(req) });
+    // v0.20 : un agent (jeton) qui remplace une note existante doit donner sa version (ou overwrite=true exprès)
+    const requireVersion = req.principal?.kind === 'token' && !(req.body?.overwrite === true || req.query.overwrite === 'true');
+    const out = await req.store.write(pathParam(req), content, { mode: 'upsert', expectedVersion, requireVersion, author: authorOf(req) });
     res.status(out.created ? 201 : 200).set('ETag', `"${out.version}"`).json(out);
   }));
 
@@ -195,7 +207,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const isText = typeof req.body === 'string';
     const content = isText ? req.body : req.body?.content;
     const ifMatch = (req.get('If-Match') || '').replace(/^W\//, '').replace(/"/g, '') || null;
-    const out = await req.store.writeText(pathParam(req), content, { expectedVersion: (!isText && req.body?.expected_version) || ifMatch, author: authorOf(req) });
+    const requireVersion = req.principal?.kind === 'token' && !(req.body?.overwrite === true || req.query.overwrite === 'true');
+    const out = await req.store.writeText(pathParam(req), content, { expectedVersion: (!isText && req.body?.expected_version) || ifMatch, requireVersion, author: authorOf(req) });
     res.status(out.created ? 201 : 200).set('ETag', `"${out.version}"`).json(out);
   }));
   r.post('/files', write,
@@ -237,6 +250,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     const owner = requireScope('admin');
     const session = requireScope('session');
     const small = express.json({ limit: '20kb' });
+    const TOOL_BUDGET_MS = Number(process.env.ABM_AI_TOOL_BUDGET_MS) || 10 * 60_000;
     // une personne invitée n'a l'IA que si le propriétaire le lui permet (réglage par compte)
     const aiOk = (req) => auth.aiAllowed(req.principal.user);
     const langOf = (req) => String(req.get('Accept-Language') || 'fr').slice(0, 2).toLowerCase();
@@ -251,6 +265,10 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.put('/code-ai', owner, small, ah(async (req, res) => res.json(await codeAI.update(req.body || {}))));
     r.post('/code-ai/models', owner, small, ah(async (req, res) => res.json(await codeAI.models(req.body || {}))));
     r.post('/code-ai/test', owner, small, ah(async (req, res) => res.json(await codeAI.test(req.body || {}))));
+    // v0.20 : serveurs MCP dont les outils sont donnés à l'IA du chat (propriétaire seulement)
+    r.get('/code-ai/mcp', owner, (_req, res) => res.json({ servers: mcpClients ? mcpClients.list() : [] }));
+    r.put('/code-ai/mcp', owner, express.json({ limit: '64kb' }), ah(async (req, res) => { if (!mcpClients) throw new HttpError(503, 'mcp_off', 'Client MCP indisponible.'); res.json(await mcpClients.update(req.body || {})); }));
+    r.post('/code-ai/mcp/:id/test', owner, ah(async (req, res) => { if (!mcpClients) throw new HttpError(503, 'mcp_off', 'Client MCP indisponible.'); res.json(await mcpClients.test(req.params.id).catch((e) => { throw new HttpError(502, 'mcp_unreachable', `Serveur MCP injoignable : ${e.message}`, { expose: true }); })); }));
     // v0.18.5 : ce que le serveur llama.cpp dit de lui-même (carte des Réglages, propriétaire seulement)
     r.post('/code-ai/server', owner, small, ah(async (req, res) => res.json(await codeAI.serverInfo(req.body || {}))));
     // mode routeur : charger un modèle d'avance, ou libérer la mémoire ({ target, load })
@@ -260,8 +278,10 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const engine = (req.body?.engine ?? codeAI.settings.webEngine) === 'keenable' ? 'keenable' : '';
       const url = engine ? '' : String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
       const draftKey = typeof req.body?.keenableKey === 'string' ? req.body.keenableKey.trim().slice(0, 300) : ''; // pas encore enregistrée
-      const opts = { lang: langOf(req), engine, key: codeAI.settings.webKey || '', keenableKey: draftKey || codeAI.settings.keenableKey || '' };
+      const draftTavily = typeof req.body?.webKey === 'string' ? req.body.webKey.trim().slice(0, 300) : ''; // v0.20 : clé Tavily du formulaire
+      const opts = { lang: langOf(req), engine, key: draftTavily || codeAI.settings.webKey || '', keenableKey: draftKey || codeAI.settings.keenableKey || '' };
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
+      if (url) await assertServiceUrl(url);
       const t0 = Date.now();
       // un SearXNG : ses moteurs, ceux en panne, et quoi changer s'il refuse (searxng.js)
       if (url) return res.json({ ok: true, ...await checkSearxng(url, { lang: langOf(req) }), ms: Date.now() - t0 });
@@ -337,9 +357,20 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
       const codeWeb = mode === 'code' && b.context?.web !== false && Boolean(codeAI.status().webReady);
       // le vrai contexte du modèle, s'il le donne : un gros fichier est alors montré en partie
       const ctx = mode === 'code' ? await codeAI.contextInfo(model).then((i) => i.max, () => null) : null;
-      const conv = await buildConversation(req.store, { tokens: ctx, messages: b.messages, mode, context: b.context || {}, effort, notes: b.notes !== false, web: codeWeb, preview: b.context?.preview === true });
+      // v0.20 : chat rangé dans un projet : ses consignes et ses lectures s'ajoutent
+      const cstore = mode === 'notes' ? chats(req) : null;
+      const project = cstore && typeof b.project === 'string' && b.project ? await cstore.project(b.project).catch(() => null) : null;
+      const context = { ...(b.context || {}) };
+      if (project?.context) {
+        context.folders = [...new Set([...(context.folders || []), ...project.context.folders])].slice(0, 10);
+        context.notes = [...new Set([...(context.notes || []), ...project.context.notes])].slice(0, 10);
+      }
+      const conv = await buildConversation(req.store, { tokens: ctx, messages: b.messages, mode, context, effort, notes: b.notes !== false, web: codeWeb, preview: b.context?.preview === true });
       const about = mode === 'notes' && auth?.profilePrompt ? auth.profilePrompt(req.principal?.user) : '';
-      const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', mode === 'notes' ? INTERACTIVE_HINT : '', about].filter(Boolean).join('\n');
+      const memory = cstore && b.memory !== false ? await cstore.memory().catch(() => []) : [];
+      const remembered = memory.length ? `What you remember about the user from earlier chats (they can see and edit this list):\n${memory.slice(-60).map((x) => `- ${x.text}`).join('\n')}` : '';
+      const projectNote = project?.instructions ? `Instructions for this project ("${String(b.project).slice(0, 60)}"), follow them:\n${project.instructions}` : '';
+      const extra = [mode === 'notes' ? eff.prompt : '', mode === 'notes' ? makeHint(b.make) : '', mode === 'notes' ? INTERACTIVE_HINT : '', about, remembered, projectNote, cstore && b.memory !== false ? REMEMBER_HINT : ''].filter(Boolean).join('\n\n');
       if (extra) conv.messages[0] = { ...conv.messages[0], content: `${conv.messages[0].content}\n\n${extra}` };
       const ctrl = new AbortController();
       res.on('close', () => { if (!res.writableFinished) ctrl.abort(); });
@@ -364,6 +395,11 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         const code = mode === 'code' ? new CodeAgent({ store: req.store, context: b.context || {}, conv, codeAI, model, previews, user: req.principal.user, session: req.cookieSession, send, signal: ctrl.signal, ctx }) : null;
         // L'IA peut demander à lire des fichiers (« @read chemin ») ; ses demandes web passent par web.
         const msgs = [...conv.messages];
+        const seenCalls = new Map();
+        let outside = Boolean(web?.results?.length) || b.webBefore === true; // v0.20 : du contenu venu du web est déjà dans la conversation
+        const started = Date.now();
+        // v0.20 : outils des serveurs MCP branchés par le propriétaire (pour son compte seulement)
+        const mcp = mode === 'notes' && mcpClients && req.principal?.role === 'owner' ? await mcpClients.session({ signal: ctrl.signal }).catch(() => null) : null;
         let out;
         let text = '';
         const readPaths = [];
@@ -378,6 +414,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
           if (code) list.push(...code.tools());
           else if (reads < eff.reads) list.push(READ_TOOL);
           if (mode === 'notes') list.push(ASK_TOOL, ARTIFACT_TOOL);
+          if (cstore && b.memory !== false) list.push(REMEMBER_TOOL);
+          if (mcp) list.push(...mcp.tools);
           return list.length ? list : null;
         };
         // la conversation tient dans le vrai contexte du modèle, et son début ne bouge pas (context-fit.js)
@@ -419,8 +457,29 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
             steady.called(calls.map((c) => c.name));
             for (const call of calls) {
               let content = '';
+              // v0.20 : garde-fous de la boucle d'outils : même appel répété, temps total, erreur d'un outil
+              const sig = `${call.name}:${JSON.stringify(call.args || {})}`;
+              seenCalls.set(sig, (seenCalls.get(sig) || 0) + 1);
+              if (seenCalls.get(sig) > 2) { msgs.push(codeAI.toolResult(call, 'You already called this tool with the same arguments twice. Do not call it again: answer with what you have.')); continue; }
+              if (Date.now() - started > TOOL_BUDGET_MS) { msgs.push(codeAI.toolResult(call, 'Time budget for tools is used up: answer now with what you have.')); continue; }
+              try {
+              if (call.name === 'remember' && cstore) {
+                const fact = String(call.args?.fact || '').trim();
+                // v0.20 : après une page web ou un outil MCP, rien n'est retenu (une page piégée ne s'écrit pas
+                // dans la mémoire de tous les chats suivants)
+                if (outside) content = 'Not saved: after reading web pages or external tools, memory is off for this answer. Tell the user what you would remember; they can add it themselves.';
+                else {
+                  if (fact) { await cstore.remember(fact); send({ type: 'remember', fact: fact.slice(0, 400) }); }
+                  content = fact ? 'Saved to memory.' : 'Give the fact to remember.';
+                }
+              } else if (mcp?.handles(call.name)) {
+                outside = true;
+                send({ type: 'search', queries: [], tool: true, said: undefined });
+                content = await mcp.call(call.name, call.args || {}, ctrl.signal);
+              } else
               if (code?.has(call.name)) content = await code.run(call);
               else if (web?.handles(call.name)) {
+                outside = true;
                 content = await web.call(call);
               } else if (call.name === 'read_file') {
                 const want = toolList(call.args, 'paths', 'path').slice(0, 6);
@@ -433,6 +492,10 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
                   content = rep.message;
                 }
               } else content = `Unknown tool: ${call.name}.`;
+              } catch (e) {
+                if (ctrl.signal.aborted) throw e;
+                content = `Tool error: ${String(e?.message || e).slice(0, 300)}`;
+              }
               msgs.push(codeAI.toolResult(call, content));
             }
             code?.afterTools(msgs);
@@ -473,7 +536,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
         const used = mode === 'notes' ? usedSources(text, conv.sources, { read: readPaths, pinned: conv.pinned }) : conv.sources;
         // serverUsage : valeurs du serveur (lecture du prompt, cache, contexte occupé) au dernier appel
         const usage = { ...serverUsage(out.usage && { ...out.usage, ctxTemp: fit.passing(msgs, out.usage), trimmed: fit.trimmed + (code?.trimmed || 0) }), tokens: total.out, ms: total.ms, genMs: total.genMs, tps: out.usage?.out === total.out ? out.usage.tps : total.genMs ? Math.round((total.out / total.genMs) * 10000) / 10 : 0, estimated: total.estimated };
-        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: web ? web.used(text) : [], think: out.thinkInfo });
+        send({ type: 'done', ms: out.ms, model: out.model, provider: out.provider, usage, sources: used, web: web ? web.used(text) : [], think: out.thinkInfo, ...(outside ? { outside: true } : {}) });
       } catch (e) {
         if (e.code !== 'aborted') send({ type: 'error', error: e.code || 'error', message: e.expose || e.status < 500 ? e.message : 'Erreur interne', detail: e.expose && e.detail ? String(e.detail).slice(0, 300) : undefined });
       }
@@ -629,6 +692,17 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.post('/chats', session, needAi, chatJson, ah(async (req, res) => res.status(201).json(await chats(req).create(req.body || {}))));
     r.post('/chat-folders', session, needAi, small, ah(async (req, res) => res.status(201).json(await chats(req).addFolder(req.body?.name))));
     r.put('/chat-folders', session, needAi, small, ah(async (req, res) => res.json(await chats(req).renameFolder(req.body?.from, req.body?.to ?? null))));
+    // v0.20 : projets (consignes et lectures d'un dossier de chats), mémoire de l'IA, export et import
+    r.get('/chat-projects', session, needAi, ah(async (req, res) => res.json({ projects: await chats(req).projects() })));
+    r.put('/chat-projects/:name', session, needAi, express.json({ limit: '64kb' }), ah(async (req, res) => res.json(await chats(req).setProject(req.params.name, req.body || {}))));
+    r.get('/chat-memory', session, needAi, ah(async (req, res) => res.json({ memory: await chats(req).memory() })));
+    r.post('/chat-memory', session, needAi, small, ah(async (req, res) => res.status(201).json(await chats(req).remember(req.body?.text, { by: 'user' }))));
+    r.delete('/chat-memory/:id', session, needAi, ah(async (req, res) => res.json(await chats(req).forget(req.params.id))));
+    r.post('/chats/import', session, needAi, express.json({ limit: '64mb' }), ah(async (req, res) => res.status(201).json(await chats(req).importChats(req.body))));
+    r.get('/chats/:id/export', session, needAi, ah(async (req, res) => {
+      const out = await chats(req).exportChat(req.params.id, req.query.format === 'json' ? 'json' : 'md');
+      res.set({ 'Content-Type': out.type, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(out.name)}` }).send(out.body);
+    }));
     r.get('/chats/:id', session, needAi, ah(async (req, res) => res.json(await chats(req).get(req.params.id))));
     r.patch('/chats/:id', session, needAi, chatJson, ah(async (req, res) => res.json(await chats(req).update(req.params.id, req.body || {}))));
     r.delete('/chats/:id', session, needAi, ah(async (req, res) => res.json(await chats(req).remove(req.params.id))));
@@ -664,7 +738,7 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
   r.delete('/members/:id', admin, ah(async (req, res) => {
     const out = await auth.removeMember(req.params.id);
     if (grants) await grants.removeUser(req.params.id);
-    bases?.evict(`u:${req.params.id}`);
+    bases?.evict(`u:${req.params.id}`, { now: true });
     res.json(out);
   }));
 

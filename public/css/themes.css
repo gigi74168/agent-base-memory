@@ -219,7 +219,7 @@
   --bubble-bg: var(--accent);
   --bubble-text: var(--accent-text);
   --switch-on: #4ade80;
-  --switch-off: #4a4a4a;
+  --switch-off: #6b6b6b; /* v0.20 : 3:1 au moins (WCAG 1.4.11) */
   --knob: #ffffff;
   --knob-on: var(--surface);
   --overlay: rgba(0, 0, 0, .58);
@@ -330,7 +330,7 @@
   --bubble-bg: color-mix(in srgb, var(--accent) 34%, #0a0614);
   --bubble-text: #f5f1ff;
   --switch-on: var(--accent-ink);
-  --switch-off: #453a5c;
+  --switch-off: #6c637e; /* v0.20 : 3:1 au moins (WCAG 1.4.11) */
   --knob: #f8f5ff;
   --knob-on: var(--surface);
   --overlay: rgba(6, 3, 12, .66);
@@ -442,8 +442,8 @@
   --bubble-bg: #1f1f1f;
   --bubble-text: #ebebeb;
   --switch-on: var(--accent-ink);
-  --switch-off: #3d3d3d;
-  --knob: #8f8f8f;
+  --switch-off: #5c5c5c; /* v0.20 : 3:1 au moins (WCAG 1.4.11) */
+  --knob: #cfcfcf; /* v0.20 : bien visible sur la piste éclaircie */
   --knob-on: var(--surface);
   --overlay: rgba(0, 0, 0, .76);
   --scroll-thumb: rgba(255, 255, 255, .4);
@@ -553,7 +553,7 @@
   --bubble-bg: color-mix(in srgb, var(--accent) 32%, #17150f);
   --bubble-text: #f7f5ea;
   --switch-on: var(--accent-ink);
-  --switch-off: #544d42;
+  --switch-off: #78726a; /* v0.20 : 3:1 au moins (WCAG 1.4.11) */
   --knob: #fbf7ee;
   --knob-on: var(--surface);
   --overlay: rgba(16, 13, 10, .6);

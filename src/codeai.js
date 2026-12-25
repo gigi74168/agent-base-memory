@@ -11,6 +11,8 @@ import { badRequest, conflict, HttpError } from './errors.js';
 import { estimateTokens } from './stats.js';
 import { LlamaServer, llamaRoot, readTimings, readProgress, contextError, knownError, noImages, contextFull, ollamaContext } from './llamacpp.js';
 import { stableStart } from './context-fit.js';
+import { assertServiceUrl } from './web-guard.js';
+import { SecretBox, SECRET_FIELDS, isSealed } from './secrets.js';
 
 export const PROVIDERS = {
   ollama: { name: 'Ollama', url: 'http://ollama:11434', key: false, kind: 'ollama' },
@@ -20,8 +22,24 @@ export const PROVIDERS = {
   elephantpool: { name: 'ElephantPool', url: 'https://app.elephantpool.ai/api/gateway/v1', key: true, kind: 'openai' },
   openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', key: true, kind: 'openai', headers: { 'HTTP-Referer': 'https://github.com/gigi74168/agent-base-memory', 'X-Title': 'Agent Base Memory' } },
   opencode: { name: 'OpenCode', url: 'https://opencode.ai/inference/openai/v1', key: true, kind: 'openai', modelsUrl: 'https://opencode.ai/inference/v1/models' },
+  // v0.20 : Claude et Gemini par leur point d'accès compatible OpenAI officiel, et les serveurs locaux courants
+  anthropic: { name: 'Anthropic (Claude)', url: 'https://api.anthropic.com/v1', key: true, kind: 'openai', keyHeader: 'x-api-key', headers: { 'anthropic-version': '2023-06-01' }, noTemp: true },
+  gemini: { name: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai', key: true, kind: 'openai' },
+  lmstudio: { name: 'LM Studio', url: 'http://lmstudio:1234/v1', key: false, kind: 'openai' },
+  vllm: { name: 'vLLM / SGLang', url: 'http://vllm:8000/v1', key: false, kind: 'openai' },
+  litellm: { name: 'LiteLLM', url: 'http://litellm:4000/v1', key: false, kind: 'openai' },
   custom: { name: 'Autre (compatible OpenAI)', url: '', key: false, kind: 'openai' },
 };
+
+// v0.20 : nouvel essai automatique quand le fournisseur est surchargé (429, 502, 503, 504, 529) ou injoignable,
+// en suivant son en-tête Retry-After (20 s au plus), 2 fois au plus. Seulement avant que la réponse commence.
+const RETRY_STATUS = new Set([429, 502, 503, 504, 529]);
+export function retryDelay(res, attempt) {
+  const ra = res?.headers?.get?.('retry-after');
+  let ms = ra ? (/^\d+(\.\d+)?$/.test(ra) ? Number(ra) * 1000 : Date.parse(ra) - Date.now()) : NaN;
+  if (!Number.isFinite(ms) || ms < 0) ms = 800 * 2 ** attempt + Math.floor(Math.random() * 300);
+  return Math.min(ms, Number(process.env.ABM_AI_RETRY_MAX_MS) || 20_000);
+}
 
 // longueur de la fin de t qui peut être le début d'une des balises (pour ne pas couper « <thi » + « nk> »)
 function partial(t, tags) {
@@ -37,6 +55,9 @@ const THINK_PARAMS = {
   openrouter: { reasoning: { effort: 'medium' } },
   elephantpool: { reasoning_effort: 'medium', think: true, chat_template_kwargs: { enable_thinking: true } },
   opencode: { reasoning_effort: 'medium' },
+  gemini: { reasoning_effort: 'medium' },
+  vllm: { chat_template_kwargs: { enable_thinking: true } },
+  litellm: { reasoning_effort: 'medium' },
   llamacpp: { chat_template_kwargs: { enable_thinking: true } },
   custom: { reasoning_effort: 'medium', think: true, chat_template_kwargs: { enable_thinking: true } },
 };
@@ -145,6 +166,7 @@ export function withImages(messages, ollama) {
 export class CodeAI {
   constructor(root, { env = process.env, log = console, fetchImpl = globalThis.fetch } = {}) {
     this.file = path.join(root, APP_DIR, 'code-ai.json');
+    this.secretEnv = env;
     this.log = log;
     this.fetch = fetchImpl;
     this.llama = new LlamaServer(fetchImpl);
@@ -160,6 +182,7 @@ export class CodeAI {
       maxTokens: Number(env.CODE_AI_MAX_TOKENS) || 128,
       chatEnabled: !/^(0|false|non|no)$/i.test(env.CODE_AI_CHAT || ''),
       chatModel: env.CODE_AI_CHAT_MODEL || '',
+      chatFallbackModel: env.CODE_AI_CHAT_FALLBACK_MODEL || '',
       chatMaxTokens: Number(env.CODE_AI_CHAT_MAX_TOKENS) || 2048,
       webUrl: cleanUrl(env.CODE_AI_WEB_URL || ''),
       webOff: /^(0|false|off|non|no)$/i.test(env.CODE_AI_WEB || ''),
@@ -176,8 +199,22 @@ export class CodeAI {
       if (!this.envSettings.key && this.envSettings.keyFile) this.envSettings.key = (await fs.readFile(this.envSettings.keyFile, 'utf8').catch(() => '')).trim();
       return this;
     }
+    this.box = await new SecretBox(path.dirname(this.file), { env: this.secretEnv }).init();
     const raw = await fs.readFile(this.file, 'utf8').catch(() => null);
-    if (raw) { try { this.data = { ...this.data, ...JSON.parse(raw) }; } catch { this.log.warn?.('code-ai.json illisible : prédiction IA désactivée'); } }
+    let plain = false;
+    if (raw) {
+      try {
+        const disk = JSON.parse(raw);
+        for (const k of SECRET_FIELDS) {
+          if (!disk[k]) continue;
+          if (!isSealed(disk[k])) { plain = true; continue; }
+          const v = this.box.open(disk[k]);
+          if (v == null) { this.log.warn?.(`code-ai.json : la clé « ${k} » ne peut pas être déchiffrée (ABM_SECRET_KEY changée ?) : remets-la dans les Réglages.`); disk[k] = ''; } else disk[k] = v;
+        }
+        this.data = { ...this.data, ...disk };
+      } catch { this.log.warn?.('code-ai.json illisible : prédiction IA désactivée'); }
+    }
+    if (plain) await this.save().catch(() => {}); // anciennes clés en clair : chiffrées tout de suite
     return this;
   }
 
@@ -207,6 +244,7 @@ export class CodeAI {
     const s = this.draft(draft);
     if (!this.provider(s)?.llama) throw badRequest('Ce fournisseur ne donne pas son état.', 'no_server_info');
     if (!validUrl(this.baseUrl(s))) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+    await assertServiceUrl(this.baseUrl(s));
     return this.llama.probe(this.llamaConf(s), { light: draft.light === true });
   }
 
@@ -271,6 +309,7 @@ export class CodeAI {
       chatEnabled: Boolean(s.chatEnabled),
       chatReady: Boolean(s.chatEnabled) && this.configured(this.chatSettings(s)),
       chatModel: s.chatModel || '',
+      chatFallbackModel: s.chatFallbackModel || '',
       chatMaxTokens: s.chatMaxTokens || 2048,
       // mode réflexion des modèles qui savent « penser » (Gemma 4, Qwen 3, DeepSeek R1…)
       chatThink: s.chatThink !== false,
@@ -299,6 +338,7 @@ export class CodeAI {
     if ('url' in body) {
       const u = cleanUrl(str(body.url, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+      if (u) await assertServiceUrl(u); // v0.20 : pas de métadonnées d'hébergeur ni d'adresse réservée
       if (u !== cleanUrl(next.url) && !(typeof body.key === 'string' && body.key.trim())) next.key = '';
       next.url = u;
     }
@@ -309,6 +349,8 @@ export class CodeAI {
     if ('enabled' in body) next.enabled = Boolean(body.enabled);
     if ('chatEnabled' in body) next.chatEnabled = Boolean(body.chatEnabled);
     if ('chatModel' in body) next.chatModel = str(body.chatModel, 200).trim();
+    // v0.20 : modèle de secours, si le modèle du chat est surchargé ou ne répond pas
+    if ('chatFallbackModel' in body) next.chatFallbackModel = str(body.chatFallbackModel, 200).trim();
     if ('chatThink' in body) next.chatThink = Boolean(body.chatThink);
     if ('webOff' in body) next.webOff = Boolean(body.webOff);
     if (typeof body.webKey === 'string' && body.webKey.trim()) next.webKey = body.webKey.trim().slice(0, 300);
@@ -323,7 +365,7 @@ export class CodeAI {
     if ('webUrl' in body) {
       const u = cleanUrl(str(body.webUrl, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
-      if (u !== cleanUrl(next.webUrl) && !(typeof body.webKey === 'string' && body.webKey.trim())) next.webKey = '';
+      if (u) await assertServiceUrl(u);
       next.webUrl = u;
     }
     if ('chatMaxTokens' in body) next.chatMaxTokens = Math.min(8192, Math.max(256, Number(body.chatMaxTokens) || 2048));
@@ -336,12 +378,42 @@ export class CodeAI {
   }
 
   async save() {
-    await writeJsonAtomic(this.file, this.data, { mode: 0o600, space: 2 });
+    if (!this.box) this.box = await new SecretBox(path.dirname(this.file), { env: this.secretEnv }).init();
+    const disk = { ...this.data };
+    for (const k of SECRET_FIELDS) if (disk[k]) disk[k] = this.box.seal(disk[k]);
+    await writeJsonAtomic(this.file, disk, { mode: 0o600, space: 2 });
   }
 
   headers(s) {
     const p = this.provider(s);
-    return { 'Content-Type': 'application/json', ...(s.key ? { Authorization: `Bearer ${s.key}` } : {}), ...(p?.headers || {}) };
+    return { 'Content-Type': 'application/json', ...(s.key ? { Authorization: `Bearer ${s.key}`, ...(p?.keyHeader ? { [p.keyHeader]: s.key } : {}) } : {}), ...(p?.headers || {}) };
+  }
+
+  // fetch avec nouvel essai (v0.20)
+  async send(url, opts, signal) {
+    const tries = Number(process.env.ABM_AI_RETRIES ?? 2);
+    const aborted = () => signal?.aborted || opts.signal?.aborted;
+    const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError', code: 'aborted' });
+    // v0.20 : l'attente entre deux essais s'arrête dès qu'on clique sur Arrêter
+    const wait = (ms) => new Promise((ok) => {
+      const sigs = [signal, opts.signal].filter(Boolean);
+      const done = () => { clearTimeout(t); for (const x of sigs) x.removeEventListener('abort', done); ok(); };
+      const t = setTimeout(done, ms);
+      for (const x of sigs) x.addEventListener('abort', done, { once: true });
+    });
+    for (let attempt = 0; ; attempt++) {
+      let res;
+      try { res = await this.fetch(url, opts); } catch (e) {
+        if (aborted() || attempt >= tries) throw e;
+        await wait(retryDelay(null, attempt));
+        if (aborted()) throw abortErr();
+        continue;
+      }
+      if (!RETRY_STATUS.has(res.status) || attempt >= tries) return res;
+      await res.text().catch(() => '');
+      await wait(retryDelay(res, attempt));
+      if (aborted()) throw abortErr();
+    }
   }
 
   async call(url, { method = 'POST', body, s, signal }) {
@@ -352,7 +424,7 @@ export class CodeAI {
     try {
       let res;
       try {
-        res = await this.fetch(url, { method, headers: this.headers(s), body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal });
+        res = await this.send(url, { method, headers: this.headers(s), body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal }, signal);
       } catch (e) {
         if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
         if (ctrl.signal.aborted) throw new HttpError(504, 'ai_timeout', 'Le fournisseur d\'IA n\'a pas répondu à temps.', { expose: true });
@@ -384,7 +456,7 @@ export class CodeAI {
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: `File: ${file || 'untitled'}${language ? ` (${language})` : ''}\n\n${prefix}<CURSOR>${suffix}` },
       ],
-      temperature: 0.2,
+      ...(this.provider(s)?.noTemp ? {} : { temperature: 0.2 }),
       max_tokens: s.maxTokens || 128,
       stream: false,
     };
@@ -470,7 +542,24 @@ export class CodeAI {
   // la réponse a alors toolCalls ([{ id, name, args }]). Un fournisseur qui refuse les outils (400/422)
   // est relancé sans, et retenu : toolsRefused = true, l'appelant passe aux lignes « @search ».
   // withoutTools : () => messages à envoyer à la place dans ce cas (consignes sans outils, v0.18.5).
-  async chat(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null, model = '', withoutTools = null, onProgress = null } = {}) {
+  // v0.20 : si le modèle échoue avant d'avoir écrit quoi que ce soit (surcharge, panne, délai), on passe
+  // une fois au modèle de secours (Réglages › IA), du même fournisseur.
+  async chat(messages, opts = {}) {
+    const fb = (this.settings.chatFallbackModel || '').trim();
+    let wrote = false;
+    const onDelta = opts.onDelta || (() => {});
+    const watched = { ...opts, onDelta: (t) => { wrote = true; onDelta(t); } };
+    try { return await this.chatOnce(messages, watched); } catch (e) {
+      const cur = (opts.model || this.chatSettings().model || '').trim();
+      const retryable = ['ai_rate_limited', 'ai_unreachable', 'ai_timeout', 'ai_error', 'ai_not_found'].includes(e.code) && (e.code !== 'ai_error' || (e.upstreamStatus || 0) >= 500);
+      if (!fb || fb === cur || wrote || opts.signal?.aborted || !retryable) throw e;
+      this.log.warn?.(`IA : ${cur} indisponible (${e.code}), modèle de secours ${fb}`);
+      const out = await this.chatOnce(messages, { ...watched, model: fb });
+      return { ...out, fallback: { from: cur, to: fb, why: e.code } };
+    }
+  }
+
+  async chatOnce(messages, { signal, onDelta = () => {}, onThink = () => {}, maxTokens = null, think = true, retryThink = false, tools = null, model = '', withoutTools = null, onProgress = null } = {}) {
     const s = this.chatSettings();
     // v0.17.8 : modèle choisi dans la barre de saisie (un des modèles du fournisseur)
     if (model && typeof model === 'string') s.model = model.trim().slice(0, 200);
@@ -516,7 +605,7 @@ export class CodeAI {
     if (!maxTokens && (askThink || useTag)) max = Math.min(16384, max + THINK_BUDGET);
     const body = ollama
       ? { model: s.model, messages, stream: true, options: { temperature: 0.3, num_predict: max }, ...thinkExtra }
-      : { model: s.model, messages, stream: true, temperature: 0.3, max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
+      : { model: s.model, messages, stream: true, ...(this.provider(s).noTemp ? {} : { temperature: 0.3 }), max_tokens: max, ...(USAGE_IN_STREAM.has(s.provider) ? { stream_options: { include_usage: true } } : {}), ...thinkExtra };
     this.noTools ||= new Set();
     let toolsRefused = false;
     const plain = () => { if (withoutTools) body.messages = shape(withoutTools()); };
@@ -557,7 +646,7 @@ export class CodeAI {
     try {
       let res;
       try {
-        res = await this.fetch(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal });
+        res = await this.send(url, { method: 'POST', headers: this.headers(s), body: JSON.stringify(body), signal: ctrl.signal }, signal);
       } catch (e) {
         if (signal?.aborted) throw new HttpError(499, 'aborted', 'Requête annulée.', { expose: true });
         if (ctrl.signal.aborted) throw new HttpError(504, 'ai_timeout', 'Le fournisseur d\'IA n\'a pas répondu à temps.', { expose: true });
@@ -791,6 +880,7 @@ export class CodeAI {
     if (!p) throw badRequest('Fournisseur inconnu.', 'bad_provider');
     const base = this.baseUrl(s);
     if (!validUrl(base)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');
+    await assertServiceUrl(base);
     if (p.kind === 'ollama') {
       const out = await this.call(`${base}/api/tags`, { method: 'GET', s });
       return { models: (out.models || []).map((m) => m.name || m.model).filter(Boolean).sort() };
@@ -819,6 +909,7 @@ export class CodeAI {
     const s = this.draft(draft);
     const sample = { prefix: 'function add(a, b) {\n  return ', suffix: '\n}\n', file: 'test.js', language: 'javascript' };
     if (!this.configured(s)) throw badRequest(this.provider(s)?.key && !s.key ? 'Ce fournisseur demande une clé API.' : 'Choisis un modèle et une adresse.', 'ai_incomplete');
+    await assertServiceUrl(this.baseUrl(s));
     return { ok: true, ...(await this.complete(sample, { settings: s })) };
   }
 }

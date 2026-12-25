@@ -75,12 +75,26 @@ export class Bases {
     }
   }
 
-  evict(key) {
+  evict(key, { now = false } = {}) {
     if (!key || key === 'owner') return false;
     const entry = this.map.get(key);
-    if (!entry) return false;
+    if (!entry) {
+      const p = this.parked?.get(key);
+      if (now && p) { clearTimeout(p.timer); this.parked.delete(key); try { p.entry.store.close(); } catch { /* déjà fermé */ } return true; }
+      return false;
+    }
     this.map.delete(key);
-    try { entry.store.close(); } catch { /* déjà fermé */ }
+    if (now) { try { entry.store.close(); } catch { /* déjà fermé */ } return true; } // compte supprimé : fermé tout de suite
+    // v0.20 : la fermeture attend : une requête, un flux ou un résumé encore en cours sur cette base
+    // (pris avant l'éviction) continue sans souci. Reprise d'ici là = la même base, sans rouvrir.
+    this.parked ||= new Map();
+    const timer = setTimeout(() => {
+      if (this.parked.get(key)?.entry !== entry) return;
+      this.parked.delete(key);
+      try { entry.store.close(); } catch { /* déjà fermé */ }
+    }, Number(process.env.ABM_BASE_CLOSE_DELAY_MS) || 15 * 60_000);
+    timer.unref?.();
+    this.parked.set(key, { entry, timer });
     return true;
   }
 
@@ -89,12 +103,21 @@ export class Bases {
     const have = this.map.get(key);
     if (have) {
       await have.store.ensureFresh();
-      return have.store.usedBytes();
+      return have.store.usedBytes() + await have.store.trashBytes();
     }
-    return dirBytes(this.rootOf(key));
+    // v0.20 : la corbeille (dossier caché) compte aussi, comme pour une base ouverte
+    return (await dirBytes(this.rootOf(key))) + (await dirBytes(path.join(this.rootOf(key), APP_DIR, 'trash')));
   }
 
   async get(key) {
+    // v0.20 : une base sortie de la liste mais pas encore fermée reprend sa place (rien n'est rouvert)
+    const parked = this.parked?.get(key);
+    if (parked) {
+      clearTimeout(parked.timer);
+      this.parked.delete(key);
+      this.map.set(key, parked.entry);
+      this._trimLru();
+    }
     const have = this.map.get(key);
     if (have) {
       this._touch(key, have);
@@ -134,5 +157,9 @@ export class Bases {
 
   each(fn) { for (const [key, b] of this.map) fn(b, key); }
 
-  close() { for (const [key, b] of this.map) if (key !== 'owner') b.store.close(); }
+  close() {
+    for (const [key, b] of this.map) if (key !== 'owner') b.store.close();
+    for (const { entry, timer } of this.parked?.values() || []) { clearTimeout(timer); try { entry.store.close(); } catch { /* déjà fermé */ } }
+    this.parked?.clear();
+  }
 }

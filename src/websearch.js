@@ -24,8 +24,9 @@ export function webQuery(text) {
   const cut = q.replace(FILLER, '').trim();
   if (cut.length >= 2) q = cut;
   q = q.replace(/[\s?!.…]+$/u, '');
-  // « !g », « !!g », « :fr », « <3 » en début de mot commandent SearXNG et DuckDuckGo (autre moteur, renvoi ailleurs)
-  q = q.replace(/(^|\s)[!:<]+(?=\S)/g, '$1').replace(/\s+[!:<]+(?=\s|$)/g, '').trim();
+  // « !g », « !!g », « :fr », « <3 » en début de mot commandent SearXNG et DuckDuckGo (autre moteur, langue, délai) :
+  // on retire le signe quand il est collé à une lettre ou un chiffre (v0.20 : « a != b » garde son « != »)
+  q = q.replace(/(^|\s)[!:<]+(?=[\p{L}\p{N}])/gu, '$1').replace(/\s+[!:<]+(?=\s|$)/g, '').trim();
   return clip(q, 200);
 }
 
@@ -62,13 +63,17 @@ export function rankResults(lists, query, { recency = '', site = '', max = MAX_R
   const byKey = new Map();
   for (const { items = [], weight = 1 } of lists) {
     let rank = 0;
+    const mine = new Set(); // v0.20 : une page répétée par le même moteur ne compte qu'une fois
     for (const r of items) {
       if (!r.url || r.url.length >= 600 || (site && !onSite(r.url, site))) continue; // une adresse coupée ne mène nulle part
       const date = r.date || dayFromUrl(r.url);
       if (since && date && date < since) continue;
       const key = canonical(r.url);
+      if (mine.has(key)) continue;
+      mine.add(key);
       const cur = byKey.get(key);
-      const score = weight / (10 + rank++);
+      // v0.20 : avec une période demandée, une page sans date passe après celles qui sont datées
+      const score = (weight / (10 + rank++)) * (since && !date ? 0.5 : 1);
       if (!cur) byKey.set(key, { ...r, url: cleanUrl(r.url), ...(date ? { date } : {}), score });
       else {
         cur.score += score;
@@ -353,16 +358,17 @@ function whyDown(name, status, limited) {
 // DuckDuckGo : une demande à la fois, avec une petite pause ; s'il répond « trop de demandes »
 // (page anti-robots, 202/403/429), on le laisse tranquille un moment au lieu d'insister.
 let ddgChain = Promise.resolve();
-let ddgPauseUntil = 0;
+// v0.20 : une pause par version (html, lite) : un refus de la page html ne bloque plus le secours « lite ».
+const ddgPauseUntil = { html: 0, lite: 0 };
 const ddgGap = () => Number(process.env.ABM_WEB_DDG_GAP_MS ?? 800);
 const ddgCooldown = () => Number(process.env.ABM_WEB_DDG_COOLDOWN_MS ?? 120000);
-export const ddgPaused = () => Date.now() < ddgPauseUntil;
-function ddgQueue(fn) {
+export const ddgPaused = (which = 'html') => Date.now() < ddgPauseUntil[which];
+function ddgQueue(fn, which = 'html') {
   const run = ddgChain.then(async () => {
-    if (ddgPaused()) return { status: 429, text: '', paused: true };
+    if (ddgPaused(which)) return { status: 429, text: '', paused: true };
     const r = await fn();
     if ([202, 403, 429].includes(r.status) || (r.status === 200 && /anomaly|challenge-form|captcha/i.test(r.text.slice(0, 20000)) && !/result__a|result-link/.test(r.text))) {
-      ddgPauseUntil = Date.now() + ddgCooldown();
+      ddgPauseUntil[which] = Date.now() + ddgCooldown();
     }
     await new Promise((ok) => setTimeout(ok, ddgGap()));
     return r;
@@ -415,6 +421,16 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
   let limited = false;
   try { limited = Array.isArray(JSON.parse(mainRes.text)?.error?.next_actions); } catch { /* pas de JSON */ }
   let web = main.parse(tj);
+  // v0.20 : le moteur principal ne répond pas : l'autre moteur principal s'il a une clé
+  const other = main === MAIN.keenable ? MAIN.tavily : (keenableKey ? MAIN.keenable : null);
+  if (!web.length && other && !signal?.aborted) {
+    const oKey = other === MAIN.keenable ? keenableKey : key;
+    const r2 = await getText(fetchImpl, other.url(oKey), other.request(q, oKey, { recency, site }), signal);
+    let j2 = null;
+    try { j2 = r2.status === 200 ? JSON.parse(r2.text) : null; } catch { j2 = null; }
+    web = other.parse(j2);
+    if (web.length) tj = j2;
+  }
   // DuckDuckGo en secours seulement (il bloque vite les serveurs)
   let ddg = { status: 0 };
   let lite = { status: 0 };
@@ -425,10 +441,10 @@ export async function searchBuiltin(query, { signal, fetchImpl = fetch, lang = '
       body: new URLSearchParams({ q: dq, kl, ...df }).toString(),
     }, signal));
     if (ddg.status === 200) web = parseDuckDuckGo(ddg.text);
-    if (!web.length && !ddg.paused) {
-      // DuckDuckGo renvoie parfois une page anti-robots (202) : on essaie sa version « lite »
+    if (!web.length) {
+      // DuckDuckGo renvoie parfois une page anti-robots (202) : on essaie sa version « lite » (sa propre pause)
       lite = await ddgQueue(() => getText(fetchImpl, `${ddgLiteUrl()}?${new URLSearchParams({ q: dq, kl, ...df })}`,
-        { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': l } }, signal));
+        { headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': l } }, signal), 'lite');
       if (lite.status === 200) web = parseDuckDuckGoLite(lite.text);
     }
   }
@@ -502,7 +518,12 @@ export const validHost = (h) => typeof h === 'string' && h.length <= 253 && /^([
 export async function favicon(host, { fetchImpl = fetch, signal } = {}) {
   host = String(host || '').toLowerCase().replace(/^www\./, '');
   if (!validHost(host)) return null;
-  if (ICONS.has(host)) { const v = ICONS.get(host); ICONS.delete(host); ICONS.set(host, v); return v; }
+  if (ICONS.has(host)) {
+    const v = ICONS.get(host);
+    // v0.20 : un logo absent est redemandé au bout d'une heure (avant : jamais)
+    if (v?.miss && Date.now() - v.miss > 3_600_000) ICONS.delete(host);
+    else { ICONS.delete(host); ICONS.set(host, v); return v?.miss ? null : v; }
+  }
   const ctrl = new AbortController();
   const stop = () => ctrl.abort();
   signal?.addEventListener('abort', stop, { once: true });
@@ -517,7 +538,7 @@ export async function favicon(host, { fetchImpl = fetch, signal } = {}) {
     }
   } catch { out = null; } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
   if (signal?.aborted) return null;
-  ICONS.set(host, out);
+  ICONS.set(host, out || { miss: Date.now() });
   if (ICONS.size > 500) ICONS.delete(ICONS.keys().next().value);
   return out;
 }

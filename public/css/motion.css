@@ -42,7 +42,7 @@
 .ai-model-thought ul { list-style: disc; } .ai-model-thought ol { list-style: decimal; }
 .ai-model-thought li { display: list-item; animation: none; }
 .ai-think-steps > li { animation: thinkStepIn .35s var(--m-out) both; }
-@keyframes thinkStepIn { from { opacity: 0; transform: translateY(-4px); filter: blur(2px); } }
+@keyframes thinkStepIn { from { opacity: 0; transform: translateY(-4px); } }
 /* pendant le travail : seule l'étape en cours se voit (clic sur la puce = tout voir) */
 .ai-think-steps.peek > li:not(.last):not(.todo) { display: none; }
 .ai-think-steps.peek > li.todo { opacity: .7; }
@@ -66,7 +66,7 @@
 .ai-model-thought.md code { font-size: 12px; padding: 1px 4px; border-radius: 4px; background: var(--bg-2); }
 .ai-model-thought.md pre { font-size: 12px; max-height: 140px; overflow: auto; }
 .ai-model-thought .ai-w { animation-name: thinkWordIn; }
-@keyframes thinkWordIn { 0% { opacity: 0; filter: blur(2px); color: var(--text); } 40% { opacity: 1; filter: none; color: var(--text); } }
+@keyframes thinkWordIn { 0% { opacity: 0; color: var(--text); } 40% { opacity: 1; filter: none; color: var(--text); } }
 .ai-think-steps > li.ok .ai-model-thought { max-height: 320px; }
 
 /* ---------- info-bulles (le premier attend, les voisines s'ouvrent tout de suite) ---------- */
@@ -90,8 +90,8 @@
 .hc.holding { transform: scale(.97); }
 .hc-c { display: grid; place-items: center; }
 .hc-s { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; transition: opacity .25s var(--m-out), transform .25s var(--m-out), filter .25s; }
-.hc .hc-b { opacity: 0; transform: translateY(6px); filter: blur(2px); }
-.hc.done .hc-a { opacity: 0; transform: translateY(-6px); filter: blur(2px); }
+.hc .hc-b { opacity: 0; transform: translateY(6px); }
+.hc.done .hc-a { opacity: 0; transform: translateY(-6px); }
 .hc.done .hc-b { opacity: 1; transform: none; filter: none; }
 .hc-fill { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--on-tone); background: var(--hc-color, var(--danger)); clip-path: inset(0 100% 0 0); pointer-events: none; }
 
@@ -101,7 +101,7 @@
 .eb.open { background: var(--hover, var(--bg-2)); color: var(--text); }
 .eb:focus-visible { box-shadow: 0 0 0 2px var(--text-3); outline: none; }
 .eb .eb-ic { flex: none; width: 36px; height: 36px; display: grid; place-items: center; }
-.eb .eb-lb { flex: none; white-space: nowrap; padding-right: 12px; margin-left: -6px; opacity: 0; transform: translateX(-4px); filter: blur(3px); transition: opacity .15s var(--m-out), transform .15s var(--m-out), filter .15s; }
+.eb .eb-lb { flex: none; white-space: nowrap; padding-right: 12px; margin-left: -6px; opacity: 0; transform: translateX(-4px); transition: opacity .15s var(--m-out), transform .15s var(--m-out), filter .15s; }
 .eb.open .eb-lb { opacity: 1; transform: none; filter: none; transition-duration: .3s; transition-delay: .05s; }
 
 /* ---------- bouton « Épingler » (marque-page qui se remplit + étincelles) ---------- */
@@ -141,7 +141,7 @@
 .ps-ok { position: absolute; right: 44px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%; background: var(--ok); display: grid; place-items: center; color: var(--on-tone); transform: scale(0); opacity: 0; transition: transform .35s var(--m-spring), opacity .15s; pointer-events: none; }
 .ps-ok.on { transform: scale(1); opacity: 1; }
 .ps-ok .ic { width: 12px; height: 12px; }
-.ps-more { overflow: hidden; height: 0; opacity: 0; filter: blur(4px); transition: height .35s var(--m-out), opacity .25s, filter .25s; }
+.ps-more { overflow: hidden; height: 0; opacity: 0; transition: height .35s var(--m-out), opacity .25s, filter .25s; }
 .ps-more.on { opacity: 1; filter: none; }
 .ps-meter { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; height: 14px; }
 .ps-track { position: relative; flex: 1; max-width: 256px; height: 6px; border-radius: 99px; background: var(--bg-2); overflow: hidden; }
@@ -153,7 +153,7 @@
 .ps-count .strong { color: var(--ok); font-weight: 600; }
 .ps-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-bottom: 2px; }
 .ps-chip { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px 0 9px; border-radius: 99px; background: var(--bg-2); color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: background-color .2s, color .2s; }
-.ps-chip i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-3); transition: all .2s; }
+.ps-chip i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-3); transition: background-color .2s, transform .2s, opacity .2s; }
 .ps-chip.met { background: color-mix(in srgb, var(--ok) 16%, transparent); color: color-mix(in srgb, var(--ok) 75%, var(--text)); }
 .ps-chip.met i { width: 12px; height: 12px; background: var(--ok); }
 
@@ -184,13 +184,13 @@
 
 /* ---------- questionnaire en étapes (tuto de départ, avis sur une réponse) ---------- */
 .qn { box-sizing: border-box; width: min(620px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 10px 13px 13px; animation: qnIn .6s ease-out both; }
-@keyframes qnIn { from { filter: blur(10px); opacity: 0; } }
+@keyframes qnIn { from { opacity: 0; } }
 .qn-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; margin-bottom: 9px; padding: 0 2px; font-size: 14.5px; font-weight: 650; }
 .qn-x { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; display: grid; place-items: center; border-radius: 6px; }
 .qn-x:hover { color: var(--text); background: var(--hover, var(--bg-2)); }
 .qn-body { position: relative; }
 .qn-step { display: flex; flex-direction: column; gap: 8px; animation: qnStep .35s cubic-bezier(.3, .9, .3, 1) both; }
-@keyframes qnStep { from { opacity: 0; transform: translateX(var(--dx, 12px)); filter: blur(4px); } }
+@keyframes qnStep { from { opacity: 0; transform: translateX(var(--dx, 12px)); } }
 .qn-o { display: flex; align-items: center; gap: 12px; min-height: 54px; box-sizing: border-box; padding: 8px 12px 8px 11px; border: 1px solid var(--border); background: var(--bg-2); border-radius: 12px; cursor: pointer; text-align: left; font: inherit; color: var(--text); transition: border-color .2s, background .2s, transform .15s var(--m-out); }
 .qn-o:hover { border-color: color-mix(in srgb, var(--text) 25%, var(--border)); }
 .qn-o:active { transform: scale(.99); }
@@ -224,7 +224,7 @@
 .cm-ring .val { stroke: var(--cm-c, var(--accent-ink)); stroke-linecap: round; transition: stroke-dashoffset .6s var(--m-out), stroke .3s; }
 .cm-pop { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 30; width: 270px; padding: 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-l); transform-origin: bottom right; animation: cmIn .25s var(--m-out) both; }
 .cm-pop[hidden] { display: none; }
-@keyframes cmIn { from { opacity: 0; transform: scale(.96) translateY(4px); filter: blur(2px); } }
+@keyframes cmIn { from { opacity: 0; transform: scale(.96) translateY(4px); } }
 .cm-pop { width: 320px; }
 .cm-head { display: flex; align-items: center; gap: 10px; }
 .cm-big { flex: none; }
@@ -258,8 +258,8 @@
 /* ---------- pièces jointes de la barre de saisie : arrivée et départ en douceur ---------- */
 .composer-chip { animation: chipIn .32s var(--m-spring) both; }
 .composer-chip.leaving { animation: chipOut .2s var(--m-out) both; pointer-events: none; }
-@keyframes chipIn { from { opacity: 0; transform: scale(.8) translateY(4px); filter: blur(3px); } }
-@keyframes chipOut { to { opacity: 0; transform: scale(.85); filter: blur(3px); } }
+@keyframes chipIn { from { opacity: 0; transform: scale(.8) translateY(4px); } }
+@keyframes chipOut { to { opacity: 0; transform: scale(.85); } }
 
 /* ---------- courbe d'activité (Stats) ---------- */
 .ac { border: 1px solid var(--border); border-radius: 18px; background: var(--surface); padding: 14px 14px 10px; }
@@ -296,7 +296,7 @@
 .ie.multi .ie-text { white-space: pre-wrap; padding-top: 7px; padding-bottom: 7px; align-items: flex-start; }
 .ie-text.empty { color: var(--text-3); }
 .ie-trigger { position: absolute; inset: 0; border: 0; padding: 0; background: none; cursor: text; border-radius: inherit; }
-.ie-trigger:focus-visible { outline: none; }
+.ie-trigger:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
 .ie-ic { position: absolute; right: 10px; top: 50%; translate: 0 -50%; display: grid; place-items: center; pointer-events: none; color: var(--text-3); }
 .ie.multi .ie-ic { top: 18px; }
 .ie-ic .ic { width: 15px; height: 15px; }
@@ -362,9 +362,9 @@ textarea.ie-input { height: auto; min-height: 72px; padding: 8px 10px; line-heig
 .settings.sec-in > *:nth-child(4) { animation-delay: 75ms; }
 .settings.sec-in > *:nth-child(5) { animation-delay: 100ms; }
 .settings.sec-in > *:nth-child(n+6) { animation-delay: 125ms; }
-@keyframes secIn { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } }
+@keyframes secIn { from { opacity: 0; transform: translateY(10px); } }
 .settings.sec-out { animation: secOut .14s ease-in both; }
-@keyframes secOut { to { opacity: 0; transform: translateY(-6px); filter: blur(3px); } }
+@keyframes secOut { to { opacity: 0; transform: translateY(-6px); } }
 .view.no-anim { animation: none; }
 
 /* ---------- Apparence ---------- */
@@ -569,3 +569,6 @@ article.md, .chat-msg .chat-text { font-size: calc(15px * var(--ui-scale, 1)); }
 .autosum-chip { display: inline-flex; align-items: center; gap: 6px; animation: chipIn .32s var(--m-spring) both; }
 .autosum-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .autosum .btn.busy .ic-s { animation: spin 1s linear infinite; }
+
+/* v0.20 : animation des barres de résultats (elle manquait : les barres apparaissaient d'un coup) */
+@keyframes cmGrow { from { transform: scaleX(0); } }

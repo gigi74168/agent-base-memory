@@ -8,8 +8,8 @@ import { codeBlocks, stripNumbers, applyLineEdits as applyEdits } from './line-e
 // on.meta({ sources, target, folder }), on.delta(text), on.read({ paths, read }) : l'IA a lu des fichiers,
 // le texte reçu jusque-là (la demande de lecture) est à oublier.
 // on.web({ query } puis { results, error }) : recherche web en cours, puis ses résultats.
-export function streamChat({ mode = 'notes', context = {}, messages, web = false, notes, effort, make, model, signal, on = {} }) {
-  return streamLines('/api/v1/ai/chat', { mode, context, messages, web: web || undefined, notes: notes === false ? false : undefined, effort: effort || undefined, make: make || undefined, model: model || undefined }, { signal, on });
+export function streamChat({ mode = 'notes', context = {}, messages, web = false, notes, effort, make, model, project, webBefore, signal, on = {} }) {
+  return streamLines('/api/v1/ai/chat', { mode, context, messages, web: web || undefined, notes: notes === false ? false : undefined, effort: effort || undefined, make: make || undefined, model: model || undefined, project: project || undefined, webBefore: webBefore || undefined }, { signal, on });
 }
 
 // Éditeur IA : réécrit un passage. on.delta(text) ; renvoie le texte final nettoyé par le serveur.
@@ -32,24 +32,30 @@ export async function streamLines(url, body, { signal, on = {} }) {
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
+  // v0.20 : une ligne abîmée est ignorée (au lieu de couper la réponse), et le dernier morceau sans
+  // retour à la ligne est lu aussi
+  const handle = (line) => {
+    if (!line) return;
+    let o;
+    try { o = JSON.parse(line); } catch { return; }
+    if (o.type === 'meta') on.meta?.(o);
+    else if (o.type === 'delta') on.delta?.(o.text);
+    else if (o.type === 'think') on.think?.(o.text);
+    else if (o.type === 'read') on.read?.(o);
+    else if (o.type === 'web') on.web?.(o);
+    else if (o.type === 'search') on.search?.(o);
+    else if (o.type === 'done') on.done?.(o);
+    else if (o.type === 'error') throw Object.assign(new Error(o.message), { code: o.error, detail: o.detail });
+    else if (typeof o.type === 'string' && typeof on[o.type] === 'function') on[o.type](o);
+  };
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) break;
+    if (done) { buf += dec.decode(); handle(buf.trim()); break; }
     buf += dec.decode(value, { stream: true });
     let i;
     while ((i = buf.indexOf('\n')) !== -1) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line) continue;
-      const o = JSON.parse(line);
-      if (o.type === 'meta') on.meta?.(o);
-      else if (o.type === 'delta') on.delta?.(o.text);
-      else if (o.type === 'think') on.think?.(o.text);
-      else if (o.type === 'read') on.read?.(o);
-      else if (o.type === 'web') on.web?.(o);
-      else if (o.type === 'search') on.search?.(o);
-      else if (o.type === 'done') on.done?.(o);
-      else if (o.type === 'error') throw Object.assign(new Error(o.message), { code: o.error, detail: o.detail });
-      else if (typeof o.type === 'string' && typeof on[o.type] === 'function') on[o.type](o);
+      handle(line);
     }
   }
 }

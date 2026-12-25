@@ -28,7 +28,7 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `GET /notes?folder=&tag=` | Liste des notes (chemin, titre, tags, taille, date, version). |
 | `GET /notes/{chemin}` | Une note : contenu, frontmatter, liens, rétroliens, images, version. En-tête `ETag` = version. Avec `Accept: text/markdown`, renvoie le Markdown brut. |
 | `POST /notes` | Crée une note : `{ "path": "...", "content": "...", "overwrite": false }`. |
-| `PUT /notes/{chemin}` | Crée ou remplace. Corps JSON `{ "content", "expected_version" }` ou Markdown brut (`Content-Type: text/markdown`) avec `If-Match: "version"`. |
+| `PUT /notes/{chemin}` | Crée ou remplace. Corps JSON `{ "content", "expected_version" }` ou Markdown brut (`Content-Type: text/markdown`) avec `If-Match: "version"`. v0.20 : avec un jeton, remplacer une note existante sans sa version donne `409 version_required` (ou passe `"overwrite": true` exprès). |
 | `POST /notes/{chemin}/append` | Ajoute à la fin : `{ "content", "heading" }` ou texte brut. |
 | `POST /notes/{chemin}/move` | Déplace ou renomme : `{ "to": "nouveau/chemin.md", "update_links": true }`. |
 | `DELETE /notes/{chemin}` | Met la note à la corbeille (option `If-Match`). |
@@ -45,7 +45,10 @@ Les chemins de notes sont relatifs au dossier des données, avec l'extension : `
 | `POST /images?note={chemin}` | Envoie une image (voir plus bas). Avec `insert_into={chemin}` (et `slide=n`), l'image est placée directement dans la note, la diapo ou le document. |
 | `GET /files?kind=&folder=` | Fichiers qui ne sont pas des notes : documents, tableurs, code, Office, images. `kind` : `document`, `sheet`, `code`, `text`, `docx`, `xlsx`, `pptx`, `pdf`, `image`… |
 | `GET /files/{chemin}` | Contenu d'un fichier texte (`.html`, `.csv`, `.txt`, code) avec sa version. 5 Mo au plus. |
-| `PUT /files/{chemin}` | Crée ou remplace un fichier texte : `{ "content", "expected_version" }` ou texte brut avec `If-Match`. |
+| `PUT /files/{chemin}` | Crée ou remplace un fichier texte : `{ "content", "expected_version" }` ou texte brut avec `If-Match`. Même règle de version avec un jeton (v0.20). |
+| `GET /history/version?path=…&hash=…` | Contenu d'une version passée (hash de l'historique). |
+| `GET /history/diff?path=…&hash=…` | Ce qui a changé entre cette version et aujourd'hui (format diff). |
+| `POST /history/restore` | Remet une version passée : `{ "path", "hash", "expected_version" }`. Crée une nouvelle version. |
 | `POST /files?path={chemin}` | Envoie un fichier en corps brut (ou JSON `{ "path", "data_base64" }`). Ne remplace jamais un fichier existant, sauf avec `&overwrite=true` : sinon le nom reçoit « (2) ». |
 | `POST /files/{chemin}/move` | Déplace ou renomme : `{ "to": "dossier/nom.ext" }`. |
 | `DELETE /files/{chemin}` | Met le fichier à la corbeille. |

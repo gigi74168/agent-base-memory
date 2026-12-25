@@ -203,7 +203,10 @@ export class StatsStore {
     try {
       this.prune();
       fssync.mkdirSync(path.dirname(this.file), { recursive: true });
-      fssync.writeFileSync(this.file, JSON.stringify(this.data));
+      // v0.20 : écrit à côté puis renomme (un arrêt brutal ne laisse pas un fichier à moitié), lisible du seul serveur
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      fssync.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
+      fssync.renameSync(tmp, this.file);
     } catch (e) { this.log.warn?.(`stats: ${e.message}`); }
   }
 

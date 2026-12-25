@@ -1,7 +1,7 @@
 // Tableau de projet (.board.json) : colonnes, tickets, glisser-déposer (souris et doigt), filtres, tri.
 // Le fichier reste un JSON lisible : l'IA et les agents MCP peuvent l'écrire (outils write_board, add_board_card, move_board_card).
 import { T, LOCALE } from '../i18n.js';
-import { h, ico, isMobile, toast } from '../ui.js';
+import { h, ico, isMobile, toast, promptBox } from '../ui.js';
 import { popover } from './common.js';
 
 export const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
@@ -15,7 +15,7 @@ export function normalizeBoard(input) {
   const b = input && typeof input === 'object' ? input : {};
   const used = new Set();
   let max = 0;
-  const cols = (Array.isArray(b.columns) ? b.columns : []).slice(0, 20).map((c) => {
+  const cols = (Array.isArray(b.columns) ? b.columns : []).slice(0, 30).map((c) => {
     let id = slug(c?.id || c?.name); let k = 2;
     while (used.has(id)) id = `${slug(c?.id || c?.name)}-${k++}`;
     used.add(id);
@@ -176,17 +176,17 @@ export function boardEditor(mount, { path, content, onChange }) {
   function colMenu(at, col) {
     const i = board.columns.indexOf(col);
     popover(at, [
-      { label: T('Renommer'), icon: 'pen', run: () => { const n = prompt(T('Nom de la colonne'), col.name); if (n?.trim()) { col.name = n.trim().slice(0, 60); save(); draw(); } } },
+      { label: T('Renommer'), icon: 'pen', run: async () => { const n = await promptBox(T('Nom de la colonne'), col.name); if (n?.trim()) { col.name = n.trim().slice(0, 60); save(); draw(); } } },
       { label: T('Vers la gauche'), icon: 'chevron-left', disabled: i === 0, run: () => { board.columns.splice(i, 1); board.columns.splice(i - 1, 0, col); save(); draw(); } },
       { label: T('Vers la droite'), icon: 'chevron-right', disabled: i === board.columns.length - 1, run: () => { board.columns.splice(i, 1); board.columns.splice(i + 1, 0, col); save(); draw(); } },
       '-',
       { label: T('Supprimer la colonne'), icon: 'trash', danger: true, disabled: col.cards.length > 0 || board.columns.length < 2, hint: col.cards.length ? T('vide-la d\'abord') : '', run: () => { board.columns.splice(i, 1); save(); draw(); } },
     ], { label: col.name });
   }
-  function addColumn() {
-    const n = prompt(T('Nom de la colonne'), '');
+  async function addColumn() {
+    if (board.columns.length >= 30) return toast(T('30 colonnes au plus'), { err: true });
+    const n = await promptBox(T('Nom de la colonne'), '');
     if (!n?.trim()) return;
-    if (board.columns.length >= 20) return toast(T('20 colonnes au plus'), { err: true });
     board = normalizeBoard({ title: board.title, columns: [...board.columns, { name: n.trim() }] });
     save(); draw();
   }

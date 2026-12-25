@@ -18,7 +18,8 @@ const dots = () => h('span', { class: 'ai-dots small', 'aria-hidden': 'true' },
   ...Array.from({ length: 9 }, (_, i) => h('i', { style: { '--d': (i % 3) + Math.floor(i / 3) } })));
 
 // Le résumé en cours d'écriture : seulement ce qui vient avant « LINKS: ».
-const liveSummary = (t) => t.split(/^[ \t>*#_]*(?:\d\.\s*)?\**\s*(?:LINKS|LIENS)\b/im)[0].trim();
+// v0.20 : seulement une ligne qui ne contient que ce mot (comme le serveur) : « Liens utiles du projet » reste dans le résumé
+const liveSummary = (t) => t.split(/^[ \t>*#_]*(?:\d\.\s*)?\**\s*(?:LINKS|LIENS)\s*\**\s*:?\**[ \t]*$/im)[0].trim();
 
 // ---------- changements de la note (sans réseau : app.js enregistre) ----------
 // Ajoute « - [[lien]] » dans la section « Voir aussi » (créée à la fin si elle n'existe pas).

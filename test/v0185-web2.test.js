@@ -79,7 +79,7 @@ test('SearXNG : langue, actualités, commandes « ! », deuxième essai sans lan
     assert.equal(seen[0].q, 'g secret en 3 images css important');
   });
   assert.equal(searxBase('http://nas:8080/search?q=<query>&x=1'), 'http://nas:8080');
-  assert.equal(webQuery('C++ : a != b ?'), 'C++ a = b');
+  assert.equal(webQuery('C++ : a != b ?'), 'C++ a != b'); // v0.20 : « != » n'est pas une commande
 });
 
 test('SearXNG : rien trouvé, l’IA reçoit de quoi rebondir ; moteurs en panne nommés', async () => {
@@ -231,7 +231,7 @@ test('bouton Web : les meilleures pages sont lues d’office, en parallèle ; un
     assert.match(t, /Pages déjà ouvertes par l'appli[\s\S]*10 000 €/);
     assert.equal(s.results.filter((r) => r.read).length, 1);
     assert.deepEqual(ev.filter((o) => o.type === 'open' && o.state !== 'now').map((o) => o.state).sort(), ['err', 'ok']);
-    assert.equal(s.pagesLeft, EFFORT.medium.pages - 2);
+    assert.equal(s.pagesLeft, EFFORT.medium.pages - 1); // v0.20 : la page lente, non lue, ne compte pas
   });
 });
 
