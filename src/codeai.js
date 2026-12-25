@@ -164,8 +164,10 @@ export class CodeAI {
       webUrl: cleanUrl(env.CODE_AI_WEB_URL || ''),
       webOff: /^(0|false|off|non|no)$/i.test(env.CODE_AI_WEB || ''),
       webKey: env.CODE_AI_WEB_KEY || '',
+      webEngine: /^keenable$/i.test(env.CODE_AI_WEB_ENGINE || '') ? 'keenable' : '',
+      keenableKey: env.CODE_AI_KEENABLE_KEY || '',
     } : null;
-    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048, chatThink: true, webUrl: '', webKey: '' };
+    this.data = { enabled: false, provider: 'ollama', url: '', model: '', key: '', maxTokens: 128, chatEnabled: false, chatModel: '', chatMaxTokens: 2048, chatThink: true, webUrl: '', webKey: '', webEngine: '', keenableKey: '' };
   }
 
   async init() {
@@ -277,7 +279,9 @@ export class CodeAI {
       webOff: s.webOff === true,
       // clé Tavily : jamais renvoyée, on dit seulement s'il y en a une
       hasWebKey: Boolean(s.webKey),
-      webEngine: s.webUrl ? 'searxng' : 'builtin',
+      // v0.18.6 : le moteur utilisé : builtin (Tavily), keenable ou searxng
+      webEngine: s.webEngine === 'keenable' ? 'keenable' : s.webUrl ? 'searxng' : 'builtin',
+      hasKeenableKey: Boolean(s.keenableKey),
       webReady: Boolean(s.chatEnabled) && this.configured(this.chatSettings(s)) && s.webOff !== true,
       providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url, needsKey: p.key })),
     };
@@ -309,6 +313,13 @@ export class CodeAI {
     if ('webOff' in body) next.webOff = Boolean(body.webOff);
     if (typeof body.webKey === 'string' && body.webKey.trim()) next.webKey = body.webKey.trim().slice(0, 300);
     if (body.clearWebKey) next.webKey = '';
+    if ('webEngine' in body) {
+      if (!['builtin', 'keenable', 'searxng'].includes(body.webEngine)) throw badRequest('Moteur de recherche inconnu.', 'bad_web_engine');
+      next.webEngine = body.webEngine === 'keenable' ? 'keenable' : '';
+      if (body.webEngine === 'builtin' && !('webUrl' in body)) next.webUrl = '';
+    }
+    if (typeof body.keenableKey === 'string' && body.keenableKey.trim()) next.keenableKey = body.keenableKey.trim().slice(0, 300);
+    if (body.clearKeenableKey) next.keenableKey = '';
     if ('webUrl' in body) {
       const u = cleanUrl(str(body.webUrl, 500));
       if (u && !validUrl(u)) throw badRequest('Adresse invalide : elle doit commencer par http:// ou https://.', 'bad_url');

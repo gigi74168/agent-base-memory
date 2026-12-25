@@ -143,7 +143,7 @@ test('captures de chaque écran', async ({ page, request }, ti) => {
     await page.waitForTimeout(700);
     await item.dispatchEvent('pointerup', at);
   }
-  await expect(page.getByRole('menu', { name: 'Discussion' })).toBeVisible();
+  await expect(page.getByRole('menu', { name: 'Options du chat' })).toBeVisible();
   await shot('chat-menu');
   await page.keyboard.press('Escape');
 

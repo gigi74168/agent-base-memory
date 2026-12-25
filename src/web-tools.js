@@ -219,7 +219,7 @@ export class WebSession {
     const known = new Map();
     try {
       found = await searchMany(this.settings.webUrl, list, {
-        signal: this.signal, lang: this.lang, key: this.settings.webKey || '', from: this.results.length + 1, seen: this.seen,
+        signal: this.signal, lang: this.lang, engine: this.settings.webEngine || '', key: this.settings.webKey || '', keenableKey: this.settings.keenableKey || '', from: this.results.length + 1, seen: this.seen,
         maxQueries: list.length, max: Math.min(24, Math.max(8, list.length * 3), Math.max(3, Math.floor(this.room * 0.4 / 400))),
         onKnown: (r) => { const s = this.byKey.get(canonical(r.url)); if (s) known.set(s.n, s); },
       });

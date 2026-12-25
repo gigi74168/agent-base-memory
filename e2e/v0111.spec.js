@@ -109,9 +109,9 @@ test('chat : citation [1] cliquable, message modifié, discussion supprimée par
     await page.waitForTimeout(700);
     await item.dispatchEvent('pointerup', at);
   }
-  const menu = page.getByRole('menu', { name: 'Discussion' });
+  const menu = page.getByRole('menu', { name: 'Options du chat' });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveText(['Renommer', 'Déplacer vers…', 'Supprimer']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Épingler', 'Renommer', 'Déplacer vers…', 'Supprimer']);
   await menu.getByRole('menuitem', { name: 'Supprimer' }).click();
   await page.locator('.modal [data-confirm-delete]').click();
   await expect(item).toHaveCount(0);

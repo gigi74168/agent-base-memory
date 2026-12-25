@@ -255,17 +255,20 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     r.post('/code-ai/server', owner, small, ah(async (req, res) => res.json(await codeAI.serverInfo(req.body || {}))));
     // mode routeur : charger un modèle d'avance, ou libérer la mémoire ({ target, load })
     r.post('/code-ai/server/model', owner, small, ah(async (req, res) => res.json(await codeAI.serverModel(req.body || {}))));
-    // essaie le SearXNG (adresse du formulaire ou celle enregistrée)
+    // essaie le moteur de recherche web (celui du formulaire, ou celui enregistré)
     r.post('/code-ai/web-test', owner, small, ah(async (req, res) => {
-      const url = String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
+      const engine = (req.body?.engine ?? codeAI.settings.webEngine) === 'keenable' ? 'keenable' : '';
+      const url = engine ? '' : String(req.body?.url ?? codeAI.settings.webUrl ?? '').trim().replace(/\/+$/, '');
+      const draftKey = typeof req.body?.keenableKey === 'string' ? req.body.keenableKey.trim().slice(0, 300) : ''; // pas encore enregistrée
+      const opts = { lang: langOf(req), engine, key: codeAI.settings.webKey || '', keenableKey: draftKey || codeAI.settings.keenableKey || '' };
       if (url && !/^https?:\/\/[^\s]+$/i.test(url)) throw new HttpError(400, 'bad_url', 'Adresse invalide : elle doit commencer par http:// ou https://.');
       const t0 = Date.now();
       // un SearXNG : ses moteurs, ceux en panne, et quoi changer s'il refuse (searxng.js)
       if (url) return res.json({ ok: true, ...await checkSearxng(url, { lang: langOf(req) }), ms: Date.now() - t0 });
       // moteur intégré : on dit aussi quel moteur répond depuis ce serveur
       const [found, engines] = await Promise.all([
-        searchWeb('', 'Wikipedia', { lang: langOf(req), key: codeAI.settings.webKey || '' }).catch(() => []),
-        diagnose({ lang: langOf(req), key: codeAI.settings.webKey || '' }),
+        searchWeb('', 'Wikipedia', opts).catch(() => []),
+        diagnose(opts),
       ]);
       if (!found.length) throw new HttpError(502, 'web_unreachable', 'La recherche web ne répond pas (DuckDuckGo et Wikipédia injoignables).', { expose: true });
       res.json({ ok: true, count: found.length, first: found[0]?.title || '', ms: Date.now() - t0, engines });
@@ -621,6 +624,8 @@ export function apiRouter({ store, auth, config, tunnel, updates, renderer = nul
     };
     const chatJson = express.json({ limit: '16mb' }); // v0.12 : fichiers joints gardés dans la discussion
     r.get('/chats', session, needAi, ah(async (req, res) => res.json(await chats(req).list())));
+    // v0.18.6 : chercher dans les titres et le texte des chats
+    r.get('/chats/search', session, needAi, ah(async (req, res) => res.json({ results: await chats(req).search(req.query.q) })));
     r.post('/chats', session, needAi, chatJson, ah(async (req, res) => res.status(201).json(await chats(req).create(req.body || {}))));
     r.post('/chat-folders', session, needAi, small, ah(async (req, res) => res.status(201).json(await chats(req).addFolder(req.body?.name))));
     r.put('/chat-folders', session, needAi, small, ah(async (req, res) => res.json(await chats(req).renameFolder(req.body?.from, req.body?.to ?? null))));

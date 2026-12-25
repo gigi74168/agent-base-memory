@@ -372,6 +372,8 @@ function setNav(key) {
 }
 function toggleLeft() {
   if (isMobile()) return openLeft();
+  // dans le chat, la liste des chats prend la place des fichiers : on les montre à la demande
+  if (els.main.querySelector('.chat-view')) { els.app.classList.toggle('chat-files'); return; }
   els.app.classList.toggle('left-closed');
   LS.set('abm-left-closed', els.app.classList.contains('left-closed'));
 }
@@ -2728,6 +2730,7 @@ function SHORTCUTS() {
     { keys: ['mod', 'k'], label: T('Rechercher'), run: () => palette() },
     { keys: ['mod', 'n'], label: T('Nouvelle note'), run: () => newNoteModal() },
     { keys: ['mod', 'j'], label: T('Assistant IA'), run: () => assistant() },
+    { keys: ['mod', 'shift', 'o'], label: T('Nouveau chat'), run: () => go('/chat/new') },
     { keys: ['mod', 'g'], label: T('Vue graphe'), run: () => go('/graph') },
     { keys: ['mod', 'b'], label: T('Afficher/masquer les fichiers'), run: () => toggleLeft() },
     { keys: ['mod', 'shift', 'e'], label: T('Explorateur de fichiers'), run: () => go('/browse') },
@@ -2742,7 +2745,8 @@ document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (!mod || e.defaultPrevented) return;
   const k = e.key.toLowerCase();
-  if (k === 'k' || k === 'o' || k === 'p') { e.preventDefault(); palette(); }
+  if (k === 'o' && e.shiftKey) { e.preventDefault(); go('/chat/new'); }
+  else if (k === 'k' || k === 'o' || k === 'p') { e.preventDefault(); palette(); }
   else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newNoteModal(); }
   else if (k === 'e' && e.shiftKey) { e.preventDefault(); go('/browse'); }
   else if (k === 'e' && state.current) { e.preventDefault(); toggleMode(); }

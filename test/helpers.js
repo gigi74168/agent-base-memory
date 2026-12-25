@@ -7,6 +7,7 @@ import { totp } from '../src/totp.js';
 
 // Tests : jamais de vraie recherche sur internet (Tavily injoignable), DuckDuckGo sans pause.
 process.env.ABM_WEB_TAVILY_URL ??= 'http://127.0.0.1:9/search';
+process.env.ABM_WEB_KEENABLE_URL ??= 'http://127.0.0.1:9/search';
 process.env.ABM_WEB_DDG_GAP_MS ??= '0';
 process.env.ABM_WEB_DDG_COOLDOWN_MS ??= '0';
 

@@ -149,17 +149,24 @@ export function chatAiPanel({ onOpen } = {}) {
   const result = h('p', { class: 'render-line code-ai-result', 'aria-live': 'polite' });
   const webOn = h('input', { type: 'checkbox', id: 'chat-web-on' });
   const thinkOn = h('input', { type: 'checkbox', id: 'chat-think-on', 'data-chat-think': '' });
-  const webIn = h('input', { class: 'input', id: 'chat-web-url', type: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: T('Vide : moteur intégré') });
+  const webIn = h('input', { class: 'input', id: 'chat-web-url', type: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'http://192.168.1.20:8080' });
   const webResult = h('p', { class: 'render-line web-result', 'aria-live': 'polite' });
   // clé Tavily (facultative) : gardée sur le serveur, jamais renvoyée au navigateur
   const tavIn = h('input', { class: 'input', id: 'chat-web-key', type: 'password', autocomplete: 'off', spellcheck: 'false', 'data-web-key': '' });
+  // v0.18.6 : le moteur de recherche web se choisit, et seuls ses réglages s'affichent
+  const engineSel = h('select', { class: 'input', id: 'chat-web-engine', 'data-web-engine': '' },
+    h('option', { value: 'builtin', text: T('Intégré : Tavily et Wikipédia') }),
+    h('option', { value: 'keenable', text: T('Keenable et Wikipédia') }),
+    h('option', { value: 'searxng', text: T('Mon SearXNG') }));
+  const keeIn = h('input', { class: 'input', id: 'chat-keenable-key', type: 'password', autocomplete: 'off', spellcheck: 'false', 'data-keenable-key': '' });
   let st = null;
 
   async function testWeb(b) {
+    if (engineSel.value === 'searxng' && !webIn.value.trim()) { toast(T('Écris d\'abord l\'adresse de ton SearXNG'), { err: true }); webIn.focus(); return; }
     b.disabled = true;
     webResult.replaceChildren(h('span', { text: T('Test en cours…') }));
     try {
-      const r = await api('POST', '/api/v1/code-ai/web-test', { body: { url: webIn.value.trim() } });
+      const r = await api('POST', '/api/v1/code-ai/web-test', { body: { engine: engineSel.value, url: engineSel.value === 'searxng' ? webIn.value.trim() : '', ...(keeIn.value.trim() ? { keenableKey: keeIn.value.trim() } : {}) } });
       webResult.replaceChildren(h('span', { class: 'badge ok', text: T('ça marche') }), ' ',
         h('span', { text: T('{n} résultats en {ms} ms', { n: r.count, ms: r.ms }) + (r.first ? ` : « ${r.first} »` : '') }));
       // moteur intégré : lequel répond depuis ton serveur
@@ -168,6 +175,7 @@ export function chatAiPanel({ onOpen } = {}) {
           h('span', { text: e?.count ? T('{n} résultats', { n: e.count }) : e?.status ? T('réponse {s}, aucun résultat', { s: e.status }) : T('injoignable') }));
         webResult.append(h('ul', { class: 'web-engines' },
           ...(r.engines.tavily ? [row(r.engines.tavily.key ? T('Tavily (ta clé)') : T('Tavily (sans clé)'), r.engines.tavily)] : []),
+          ...(r.engines.keenable ? [row(r.engines.keenable.key ? T('Keenable (ta clé)') : T('Keenable (sans clé)'), r.engines.keenable)] : []),
           row('Wikipédia', r.engines.wikipedia), row('DuckDuckGo', r.engines.duckduckgo), row('DuckDuckGo lite', r.engines.duckduckgoLite)));
       }
       // ton SearXNG : ses moteurs qui répondent, ceux en panne, et ce qu'il vaut mieux changer (v0.18.5)
@@ -257,6 +265,12 @@ export function chatAiPanel({ onOpen } = {}) {
     const clearTav = h('button', { class: 'btn ghost small', type: 'button', hidden: !st.hasWebKey, onclick: async () => {
       try { st = await api('PUT', '/api/v1/code-ai', { body: { clearWebKey: true } }); draw(); toast(T('Clé effacée')); } catch (ex) { toast(T(ex.message), { err: true }); }
     } }, T('Effacer la clé'));
+    engineSel.value = st.webEngine || 'builtin';
+    keeIn.value = '';
+    keeIn.placeholder = st.hasKeenableKey ? T('Clé enregistrée (laisse vide pour la garder)') : T('Facultatif');
+    const clearKee = h('button', { class: 'btn ghost small', type: 'button', hidden: !st.hasKeenableKey, 'data-clear-keenable': '', onclick: async () => {
+      try { st = await api('PUT', '/api/v1/code-ai', { body: { clearKeenableKey: true } }); draw(); toast(T('Clé effacée')); } catch (ex) { toast(T(ex.message), { err: true }); }
+    } }, T('Effacer la clé'));
     modelIn.placeholder = st.model ? T('Vide : le même que la prédiction ({model})', { model: st.model }) : T('ex : llama3.1:8b');
     const save = h('button', { class: 'btn primary', type: 'submit' }, ico('check'), T('Enregistrer'));
     const loadModels = h('button', { class: 'btn ghost small', type: 'button', onclick: async (e) => {
@@ -268,6 +282,18 @@ export function chatAiPanel({ onOpen } = {}) {
         modelIn.focus();
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { b.disabled = false; }
     } }, ico('download', 'ic-s'), T('Charger les modèles'));
+    // les réglages propres à chaque moteur
+    const per = {
+      builtin: h('div', { class: 'field', 'data-engine-box': 'builtin' }, h('label', { for: 'chat-web-key', text: T('Clé Tavily (facultatif)') }), passwordField(tavIn), clearTav,
+        h('small', { class: 'hint', text: T('Sans clé, Tavily marche mais il est vite limité. Avec une clé gratuite (tavily.com, 1 000 recherches par mois, sans carte), plus de marge. Elle reste sur ton serveur.') })),
+      keenable: h('div', { class: 'field', 'data-engine-box': 'keenable' }, h('label', { for: 'chat-keenable-key', text: T('Clé Keenable (facultatif)') }), passwordField(keeIn), clearKee,
+        h('small', { class: 'hint', text: T('Marche sans clé : 1 000 demandes par heure. Avec une clé gratuite (keenable.ai, sans carte) : 100 000 par mois. Tes recherches sont envoyées à Keenable ; la clé reste sur ton serveur.') })),
+      searxng: h('div', { class: 'field', 'data-engine-box': 'searxng' }, h('label', { for: 'chat-web-url', text: T('Adresse de ton SearXNG') }), webIn,
+        h('small', { class: 'hint', text: T('Dans son settings.yml, ajoute « json » à search.formats.') })),
+    };
+    const showEngine = () => { for (const [k, el] of Object.entries(per)) el.hidden = k !== engineSel.value; };
+    engineSel.onchange = () => { showEngine(); webResult.replaceChildren(); };
+    showEngine();
     const f = h('form', { class: 'code-ai-form' },
       line,
       h('label', { class: 'remember-row', for: 'chat-on' }, onSwitch, h('span', { text: T('Activer le chatbot et l\'assistant de code') })),
@@ -275,18 +301,18 @@ export function chatAiPanel({ onOpen } = {}) {
       h('label', { class: 'remember-row', for: 'chat-think-on' }, thinkOn, h('span', { text: T('Mode réflexion (think) pour les modèles qui savent réfléchir avant de répondre') })),
       h('small', { class: 'hint', text: T('Gemma 4, Qwen 3, DeepSeek R1… : la réflexion s\'affiche en direct dans le chat. Plus lent, mais réponses plus justes. Sans effet sur les autres modèles.') }),
       h('label', { class: 'remember-row', for: 'chat-web-on' }, webOn, h('span', { text: T('Bouton « Web » dans le chat (recherche sur internet)') })),
-      h('div', { class: 'field' }, h('label', { for: 'chat-web-url', text: T('SearXNG (facultatif)') }), webIn,
-        h('small', { class: 'hint', text: T('Vide : moteur intégré à l\'appli (Tavily + Wikipédia, DuckDuckGo en secours), rien à installer. Avec ton SearXNG, ajoute « json » à search.formats.') })),
-      h('div', { class: 'field' }, h('label', { for: 'chat-web-key', text: T('Clé Tavily (facultatif)') }), passwordField(tavIn), clearTav,
-        h('small', { class: 'hint', text: T('Sans clé, Tavily marche mais il est vite limité. Avec une clé gratuite (tavily.com, 1 000 recherches par mois, sans carte), plus de marge. Elle reste sur ton serveur.') }),
-        h('button', { class: 'btn ghost small', type: 'button', 'data-test': 'web', onclick: (e) => testWeb(e.currentTarget) }, ico('globe', 'ic-s'), T('Tester la recherche')), webResult),
+      h('div', { class: 'field' }, h('label', { for: 'chat-web-engine', text: T('Moteur de recherche') }), engineSel),
+      ...Object.values(per),
+      h('div', { class: 'field' }, h('button', { class: 'btn ghost small', type: 'button', 'data-test': 'web', onclick: (e) => testWeb(e.currentTarget) }, ico('globe', 'ic-s'), T('Tester la recherche')), webResult),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, save, testBtn(), openBtn()),
       result);
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const engine = engineSel.value;
+      if (engine === 'searxng' && !webIn.value.trim()) { toast(T('Écris d\'abord l\'adresse de ton SearXNG'), { err: true }); webIn.focus(); return; }
       save.disabled = true;
       try {
-        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), chatThink: thinkOn.checked, webUrl: webIn.value.trim(), webOff: !webOn.checked, ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
+        st = await api('PUT', '/api/v1/code-ai', { body: { chatEnabled: onSwitch.checked, chatModel: modelIn.value.trim(), chatThink: thinkOn.checked, webEngine: engine, webUrl: engine === 'searxng' ? webIn.value.trim() : '', webOff: !webOn.checked, ...(keeIn.value.trim() ? { keenableKey: keeIn.value.trim() } : {}), ...(tavIn.value.trim() ? { webKey: tavIn.value.trim() } : {}) } });
         draw();
         toast(st.chatEnabled && !st.chatReady ? T('Enregistré : choisis d\'abord un fournisseur et un modèle dans « Prédiction de code »') : T('Réglage enregistré'));
       } catch (ex) { toast(T(ex.message), { err: true }); } finally { save.disabled = false; }

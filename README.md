@@ -105,9 +105,9 @@ Tout est détaillé dans [docs/editeurs.md](docs/editeurs.md).
 
 Branche ton IA dans Réglages › Assistant IA : **Ollama** ou **llama.cpp** (contexte et vitesses réels) sur ta machine, ou un service compatible OpenAI (**OpenAI, ElephantPool, OpenRouter, OpenCode**…). La clé reste sur le serveur, jamais dans le navigateur.
 
-- **Chat sur tes notes** : réponses en direct mot à mot, discussions gardées et rangées en dossiers, choix d'un dossier précis à lire, message modifiable après envoi, 👍 / 👎 et copie sous chaque réponse.
+- **Chat sur tes notes** : réponses en direct mot à mot, chats gardés, épinglés, rangés en dossiers et par date, recherche dans leur texte, **chats temporaires** qui ne sont jamais enregistrés, choix d'un dossier précis à lire, message modifiable après envoi, 👍 / 👎 et copie sous chaque réponse.
 - **Mode réflexion** : pour les modèles qui savent réfléchir (Qwen 3, DeepSeek R1, Gemma 4…), on voit le raisonnement dans un bloc repliable. Le bouton **Tester** dit si le modèle réfléchit vraiment, et sinon pourquoi (paramètre ignoré par le fournisseur, modèle qui ne réfléchit pas chez lui, avec la liste de ceux qui le font).
-- **Recherche web intégrée** : Tavily si tu as une clé, sinon Wikipédia et DuckDuckGo, rien à installer. L'IA **ouvre et lit les pages** trouvées (ou l'adresse que tu lui donnes) au lieu de se fier aux extraits, filtre par date ou par site, et cite ses sources. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
+- **Recherche web intégrée** : Tavily ou [Keenable](https://keenable.ai) (sans clé, ou avec une clé gratuite), Wikipédia, et DuckDuckGo en secours, rien à installer. L'IA **ouvre et lit les pages** trouvées (ou l'adresse que tu lui donnes) au lieu de se fier aux extraits, filtre par date ou par site, et cite ses sources. Un interrupteur « Mes notes » pour chercher aussi dans ta base.
 - **Elle crée pour toi** : notes, présentations, documents, tableurs et pages HTML, avec un aperçu et un bouton « Modifier avec l'IA ».
 - **Assistant de code** : il lit le dossier, propose ses changements fichier par fichier, **regarde l'aperçu** de la page qu'il crée, **essaie ses boutons** et corrige ses erreurs, et la **prédiction de code** grise la suite pendant que tu tapes.
 - Dans une note, sélectionne un passage et demande à l'IA de le réécrire.
@@ -181,7 +181,7 @@ flowchart TB
 
   subgraph EXT["Services externes sortants (optionnels)"]
     LLM["Fournisseur IA (Ollama ou llama.cpp local, ou API OpenAI-compatible)"]
-    SEARCH["Recherche web (Tavily / Wikipédia / DuckDuckGo ou SearXNG)"]
+    SEARCH["Recherche web (Tavily / Keenable / Wikipédia / DuckDuckGo ou SearXNG)"]
     UPD["Lecture numéro de version (GitHub package.json)"]
   end
 

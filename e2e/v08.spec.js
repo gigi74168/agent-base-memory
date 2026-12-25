@@ -58,7 +58,8 @@ test('chatbot : désactivé il renvoie aux réglages, activé il répond avec la
 
   await page.goto('/');
   await openChat(page, ti);
-  if (mobile(ti)) await page.locator('[data-chat-new]').click();
+  // téléphone : la liste d'abord, sauf s'il n'y a encore aucun chat
+  if (mobile(ti) && await page.locator('[data-chat-new]').isVisible()) await page.locator('[data-chat-new]').click();
   await page.locator('.chat-input').fill('Combien d\'œufs pour les crêpes ?');
   await page.locator('.chat-input').press('Enter');
   const answer = page.locator('.chat-msg.assistant').last();
@@ -74,13 +75,13 @@ test('chatbot : désactivé il renvoie aux réglages, activé il répond avec la
   await expect(page.locator('.chat-msg.user')).toHaveCount(1);
   await expect(page.locator('.chat-msg.assistant')).toContainText('il faut 3 œufs');
   await expect(page.locator('.chat-title')).toHaveValue('Combien d\'œufs pour les crêpes ?');
-  // « Nouvelle discussion » repart de zéro, l'ancienne reste dans la liste
+  // « Nouveau chat » repart de zéro, l'ancienne reste dans la liste
   if (mobile(ti)) await page.locator('.chat-back').click();
   await expect(page.locator('.chat-item', { hasText: 'Combien d\'œufs pour les crêpes ?' }).first()).toBeVisible();
   await page.locator('[data-chat-new]').click();
   await expect(page).toHaveURL(/\/chat\/new$/);
   await expect(page.locator('.chat-msg')).toHaveCount(0);
-  await expect(page.locator('.chat-welcome .chip')).toHaveCount(3);
+  await expect(page.locator('.chat-welcome [data-chat-start="notes"]')).toBeVisible();
   // ouvrir une note citée
   await page.locator('.chat-input').fill('Les crêpes ?');
   await page.locator('.chat-send').click();
