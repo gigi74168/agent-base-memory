@@ -4,6 +4,9 @@
 |---|---|---|
 | [Papicons](https://github.com/PapillonApp/papicons) | Icônes de l'interface (copiées en sprite SVG) | MIT, © 2025 Association Papillon |
 | [SN Pro](https://github.com/supernotes/sn-pro) via @fontsource-variable/sn-pro | Police de l'interface | SIL Open Font License 1.1 |
+| [Inter](https://github.com/rsms/inter) (`public/vendor/fonts/inter-*.woff2`) | Police du thème Mistral | SIL Open Font License 1.1, © 2016 The Inter Project Authors (`public/vendor/fonts/OFL-Inter.txt`) |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (`public/vendor/fonts/jetbrains-mono-*.woff2`) | Police à chasse fixe du thème Mistral | SIL Open Font License 1.1, © 2020 The JetBrains Mono Project Authors (`public/vendor/fonts/OFL-JetBrainsMono.txt`) |
+| Kit « Style Mistral » de Paul Hervé (`public/vendor/mistral-pictos.svg`) | 162 pictogrammes en pixels du thème Mistral, plus 3 dessins ajoutés (pastilles code et tableau, logo caillou) | Dessins originaux inspirés du style de Mistral AI, sous la licence du projet (MIT). Ce n'est pas un produit officiel de Mistral AI ; aucun logo de Mistral AI n'est repris. |
 | [marked](https://github.com/markedjs/marked) | Rendu Markdown | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | Nettoyage du HTML et du SVG | MPL-2.0 ou Apache-2.0 |
 | [force-graph](https://github.com/vasturiano/force-graph) | Carte des notes | MIT |

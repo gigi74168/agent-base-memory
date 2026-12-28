@@ -111,7 +111,7 @@ test('chat : citation [1] cliquable, message modifié, discussion supprimée par
   }
   const menu = page.getByRole('menu', { name: 'Options du chat' });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveText(['Épingler', 'Renommer', 'Déplacer vers…', 'Supprimer']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Épingler', 'Renommer', 'Déplacer vers…', 'Archiver', 'Exporter (Markdown)', 'Exporter (JSON)', 'Supprimer']); // v0.20 : archiver et exporter
   await menu.getByRole('menuitem', { name: 'Supprimer' }).click();
   await page.locator('.modal [data-confirm-delete]').click();
   await expect(item).toHaveCount(0);

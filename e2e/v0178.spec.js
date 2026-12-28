@@ -239,6 +239,9 @@ test('réglages : son (allumé, volume, ambiance) et un son joué au clic', asyn
     AC.prototype.createBufferSource = function () { window.__sons++; return b.call(this); };
   });
   await page.goto('/settings/son');
+  // v0.20 : les sons sont coupés par défaut ; on les allume
+  await expect(page.locator('[data-sound-on]')).toHaveAttribute('aria-checked', 'false');
+  await page.locator('[data-sound-on]').click();
   await expect(page.locator('[data-sound-on]')).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('[data-sound-pack]')).toHaveCount(2); // v0.18.5 : Doux et Rétro
   await page.locator('[data-sound-pack="retro"]').click();

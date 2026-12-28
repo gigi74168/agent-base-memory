@@ -33,7 +33,7 @@ Les tests navigateur tournent **à chaque push et chaque pull request** (GitHub 
 
 ## Thèmes
 
-Cinq thèmes, tous dans `public/css/themes.css` : `studio-clair`, `studio-sombre`, `obsidian`, `oled`, `galet`. Un thème est un seul bloc de variables ; aucune autre feuille de style ne contient de couleur en dur ni de règle pour un thème précis. `test/v0185-themes.test.js` échoue si un thème oublie une variable, si une variable utilisée n'existe nulle part, si une couleur est écrite en dur ou si un texte passe sous 4,5:1 (3:1 pour un bord de champ, un interrupteur, une icône ou l'anneau de focus). `e2e/v0185-themes.spec.js` parcourt les écrans dans les cinq thèmes et repère les surfaces et textes qui n'ont pas suivi (`SHOTS=dossier` garde les captures).
+Sept thèmes, tous dans `public/css/themes.css` : `studio-clair`, `studio-sombre`, `obsidian`, `oled`, `galet`, `mistral-clair`, `mistral-sombre`. Un thème est un seul bloc de variables ; aucune autre feuille de style ne contient de couleur en dur ni de règle pour un thème précis. `test/v0185-themes.test.js` échoue si un thème oublie une variable, si une variable utilisée n'existe nulle part, si une couleur est écrite en dur ou si un texte passe sous 4,5:1 (3:1 pour un bord de champ, un interrupteur, une icône ou l'anneau de focus). `e2e/v0185-themes.spec.js` parcourt les écrans dans les sept thèmes et repère les surfaces et textes qui n'ont pas suivi (`SHOTS=dossier` garde les captures).
 
 Quand tu ajoutes un élément, prends ses couleurs ici :
 
@@ -62,6 +62,8 @@ Pour une nuance, mélange : `color-mix(in srgb, var(--accent) 12%, transparent)`
 Texte d'un état sur son propre fond teinté : `color-mix(in srgb, var(--ok) 75%, var(--text))`, sinon il passe sous 4,5:1.
 
 `public/css/contrast.css`, chargée en dernier, gère ce que l'appareil demande : « plus de contraste » et les couleurs forcées de Windows. Là, ombres et dégradés disparaissent : si un état n'est montré que par une ombre ou un fond, ajoute-lui un trait dans ce fichier.
+
+Pictogrammes en pixels (v0.21) : `ico()` pose deux dessins dans chaque icône, celui de Papicons et celui de `public/vendor/mistral-pictos.svg` (même nom) ; `swap(élément, id)` et `glyph(libellé)` (barres d'outils) font de même pour les autres dessins (`m-…`). Le thème choisit avec ses variables `--px-plain` / `--px-art` (`contents` ou `none`) et `--px-use-plain` / `--px-use-art` (`inline` ou `none`). Un nouveau dessin : son `<symbol>` dans le sprite, rien d'autre.
 
 Ajouter un thème : son bloc complet dans `themes.css`, une ligne dans la liste de `public/js/theme-boot.js` (`barre` = son `--bg`, `relief` = son `--bg-3` ; la seule liste, le serveur et les outils MCP la lisent aussi), son nom et sa description dans les traductions. Retirer ou renommer un thème : ajoute son ancien nom à la table `ANCIENS` du même fichier. Le thème des nouveaux appareils est la constante `DEFAUT`.
 
