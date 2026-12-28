@@ -2204,4 +2204,6 @@ export default {
   "Mistral sombre": "Mistral dark",
   "Papier chaud, braise orange, pixels": "Warm paper, orange ember, pixels",
   "Anthracite, ambre, pixels": "Charcoal, amber, pixels",
+  "Dépose tes fichiers ou un dossier ici": "Drop your files or a folder here",
+  "Choisir un dossier": "Choose a folder",
 };
