@@ -34,6 +34,7 @@ test('graphe au doigt : un toucher montre la note, « Ouvrir » l’ouvre', asyn
     const g = document.querySelector('#graph').__graph;
     const n = g.graphData().nodes.find((x) => x.title === 'Bienvenue');
     g.centerAt(n.x, n.y, 0);
+    g.zoom(Math.max(g.zoom(), 6), 0); // de près : une note isolée posée à côté (« Vieux projet ») ne recouvre plus « Bienvenue »
   });
   await page.waitForTimeout(300);
   const pt = await page.evaluate(() => {
