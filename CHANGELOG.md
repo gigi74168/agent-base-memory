@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.21.1] - 2026-12-28
+
+### Ajouté
+- **Importer un dossier entier**, avec ses sous-dossiers : glisse-le dans la fenêtre « Importer », dans l'explorateur ou dans l'arborescence, ou clique sur « Choisir un dossier ». L'arborescence est recréée dans la base. Les fichiers cachés et les fichiers système (`.DS_Store`, `Thumbs.db`, `desktop.ini`) sont ignorés, et un import s'arrête à 5 000 fichiers.
+
 ## [0.21.0] - 2026-12-28
 
 ### Ajouté

@@ -17,7 +17,7 @@ import { showChatPage, leaveChatPage } from './chat-page.js';
 import { folderPicker } from './folder-picker.js';
 import { noteAiSection } from './note-ai.js';
 import { otpField } from './otp.js';
-import { dropzone, fileChip } from './dropzone.js';
+import { dropzone, fileChip, relPathOf, filesFromDrop } from './dropzone.js';
 import { sankeyCard, tokensCard, aiStatsCard, latencyCard } from './stats-ui.js';
 import { keepViewport } from './viewport.js';
 import { loader, loaderNames, themeLoader } from './ai-thinking.js';
@@ -583,7 +583,7 @@ function installTreeDrop(zone) {
     e.preventDefault();
     clear(); clearTimeout(openTimer);
     const { dest } = targetOf(e);
-    if (files.length) { await uploadInto(dest, files); if (dest) { state.openFolders.add(dest); LS.set('abm-open', [...state.openFolders]); renderTree(); } return; }
+    if (files.length) { await uploadInto(dest, await filesFromDrop(e.dataTransfer)); if (dest) { state.openFolders.add(dest); LS.set('abm-open', [...state.openFolders]); renderTree(); } return; }
     const p = dragging; dragging = null;
     if (parentOf(p) !== dest) await moveInto([p], dest);
   });
@@ -1482,7 +1482,7 @@ function importFiles(folder = null, { open = true } = {}) {
       for (const [k, f] of files.entries()) {
         chips[k].set('busy', T('Import…'));
         try {
-          const target = joinPath(dest, f.name);
+          const target = joinPath(dest, relPathOf(f));
           last = /\.md$/i.test(f.name) ? (await notesApi.create(target, await f.text())).path : (await filesApi.upload(target, f)).path;
           ok++;
           chips[k].set('ok');
@@ -1763,7 +1763,7 @@ function installExplorerEvents(body) {
     e.preventDefault();
     t.classList.remove('drop-on');
     const dest = t.dataset.dropFolder;
-    if (e.dataTransfer.files?.length) return uploadInto(dest, [...e.dataTransfer.files]);
+    if (e.dataTransfer.files?.length) return uploadInto(dest, await filesFromDrop(e.dataTransfer));
     if (exp.dragging) { const list = exp.dragging; exp.dragging = null; await moveInto(list, dest); }
   });
 }
@@ -1772,10 +1772,10 @@ async function uploadInto(dest, list) {
   toast(T('Import en cours ({n})…', { n: list.length }), { ms: 1500 });
   for (const f of list) {
     try {
-      const target = joinPath(dest, f.name);
+      const target = joinPath(dest, relPathOf(f));
       if (/\.md$/i.test(f.name)) await notesApi.create(target, await f.text()); else await filesApi.upload(target, f);
       ok++;
-    } catch (e) { toast(`${f.name} : ${T(e.message)}`, { err: true, ms: 5000 }); }
+    } catch (e) { toast(`${relPathOf(f)} : ${T(e.message)}`, { err: true, ms: 5000 }); }
   }
   await loadIndex();
   if (ok) toast(T('Fichiers importés : {n}', { n: ok }));

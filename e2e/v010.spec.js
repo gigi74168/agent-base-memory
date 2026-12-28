@@ -111,9 +111,9 @@ test('import : zone où déposer les fichiers, une carte par fichier avec son é
   await page.getByRole('menuitem', { name: 'Importer des fichiers ici' }).click();
   const dlg = page.getByRole('dialog', { name: 'Importer des fichiers' });
   await expect(dlg.locator('.dz')).toBeVisible();
-  await expect(dlg.locator('.dz-title')).toHaveText('Dépose tes fichiers ici');
+  await expect(dlg.locator('.dz-title')).toHaveText('Dépose tes fichiers ou un dossier ici');
   const name = `budget-${ti.project.name}-${Date.now()}.csv`;
-  await dlg.locator('.dz input[type=file]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from('mois;total\njanvier;70\n') });
+  await dlg.locator('.dz input[type=file]:not([webkitdirectory])').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from('mois;total\njanvier;70\n') });
   const card = dlg.locator('.dz-file', { hasText: name });
   await expect(card).toHaveAttribute('data-state', 'ok');
   await expect(card.locator('.dz-badge')).toHaveText('X');

@@ -2204,4 +2204,6 @@ export default {
   "Mistral sombre": "Mistral scuro",
   "Papier chaud, braise orange, pixels": "Carta calda, brace arancione, pixel",
   "Anthracite, ambre, pixels": "Antracite, ambra, pixel",
+  "Dépose tes fichiers ou un dossier ici": "Trascina qui i file o una cartella",
+  "Choisir un dossier": "Scegli una cartella",
 };

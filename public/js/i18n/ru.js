@@ -2204,4 +2204,6 @@ export default {
   "Mistral sombre": "Mistral тёмная",
   "Papier chaud, braise orange, pixels": "Тёплая бумага, оранжевый жар, пиксели",
   "Anthracite, ambre, pixels": "Антрацит, янтарь, пиксели",
+  "Dépose tes fichiers ou un dossier ici": "Перетащите сюда файлы или папку",
+  "Choisir un dossier": "Выбрать папку",
 };
