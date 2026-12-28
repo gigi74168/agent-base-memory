@@ -686,16 +686,16 @@
   --text: #18181b;
   --text-2: #4d4d55;
   --text-3: #66666e;
-  --link: #b8360a;
+  --link: #a8300a;
   --selection: rgba(250, 80, 15, .2);
   /* accent */
-  --accent: #c73a0a;
-  --accent-2: #a8300a;
+  --accent: #a8300a;
+  --accent-2: #8f2808;
   --accent-text: #ffffff;
   --accent-ink: var(--accent);
   --accent-soft: rgba(250, 80, 15, .1);
   --ring: rgba(250, 80, 15, .3);
-  --focus: #c73a0a;
+  --focus: #a8300a;
   /* états (texte posé dessus : --on-tone) */
   --danger: #c4081d;
   --ok: #1a7a3e;
@@ -703,7 +703,7 @@
   --info: #1d55d0;
   --on-tone: #ffffff;
   /* IA */
-  --ai: #c73a0a;
+  --ai: #a8300a;
   --ai-2: #c4081d;
   /* encre : messages, info-bulles, bouton envoyer */
   --ink: #09090b;
@@ -728,8 +728,8 @@
   --bar-filter: none;
   --dock-bg: #f5f4ef;
   /* bulle de chat, interrupteurs, voile, défilement */
-  --bubble-bg: #09090b;
-  --bubble-text: #fafafa;
+  --bubble-bg: #ebe9e0;
+  --bubble-text: #18181b;
   --switch-on: var(--accent-ink);
   --switch-off: #8a877c;
   --knob: #ffffff;
@@ -757,7 +757,7 @@
   --label-track: .02em;
   /* code */
   --code-bg: #f5f4ef;
-  --syn-keyword: #b8360a;
+  --syn-keyword: #a8300a;
   --syn-string: #1a7a3e;
   --syn-number: #a14a00;
   --syn-comment: #6b6b73;
@@ -769,7 +769,7 @@
   /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
   --graph-link: rgba(24, 24, 27, .2);
   --graph-missing: #a1a1aa;
-  --graph-tag: #c73a0a;
+  --graph-tag: #a8300a;
   --cat-1: #fa500f;
   --cat-2: #ffaf01;
   --cat-3: #e51301;
@@ -844,8 +844,8 @@
   --bar-filter: none;
   --dock-bg: #101013;
   /* bulle de chat, interrupteurs, voile, défilement */
-  --bubble-bg: #fafafa;
-  --bubble-text: #09090b;
+  --bubble-bg: #2a2a2f;
+  --bubble-text: #fafafa;
   --switch-on: #4ade80;
   --switch-off: #7d7d86; /* v0.20 : 3:1 au moins (WCAG 1.4.11) */
   --knob: #fafafa;
