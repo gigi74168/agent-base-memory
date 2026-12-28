@@ -2200,4 +2200,8 @@ export default {
   "Les outils de ces serveurs sont proposés à l'IA dans tes chats (ton compte seulement). Elle les utilise quand ta question en a besoin.": "Las herramientas de estos servidores se ofrecen a la IA en tus chats (solo tu cuenta). Las usa cuando tu pregunta lo necesita.",
   "Ajouter un serveur": "Añadir un servidor",
   "Confirmer": "Confirmar",
+  "Mistral clair": "Mistral claro",
+  "Mistral sombre": "Mistral oscuro",
+  "Papier chaud, braise orange, pixels": "Papel cálido, brasa naranja, píxeles",
+  "Anthracite, ambre, pixels": "Antracita, ámbar, píxeles",
 };

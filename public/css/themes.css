@@ -21,9 +21,49 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/* Inter et JetBrains Mono (licence OFL 1.1) : les polices du thème Mistral (v0.21). */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url('/vendor/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url('/vendor/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 500;
+  src: url('/vendor/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 500;
+  src: url('/vendor/fonts/jetbrains-mono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* Ce qui ne dépend pas du thème : rythme des animations, et le papier des documents (PDF, Word, pages
    web, diapos HTML) qui reste blanc parce que c'est la couleur du document, pas celle de l'appli. */
 :root {
+  /* v0.21 : les cinq couleurs chaudes du kit Mistral (gerbes de pixels) */
+  --px-heat-1: #ffaf01;
+  --px-heat-2: #ff8204;
+  --px-heat-3: #fa500f;
+  --px-heat-4: #e51301;
+  --px-heat-5: #c4081d;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
   --dur: .22s;
@@ -156,6 +196,11 @@
   --tint-dot: 70% 45%;
   --tint-bg: 55% 90%;
   --tint-text: 50% 28%;
+  /* pictogrammes : ceux du thème (Mistral : pixels colorés) ou les habituels (v0.21) */
+  --px-plain: contents;
+  --px-art: none;
+  --px-use-plain: inline;
+  --px-use-art: none;
 }
 
 /* Studio sombre : anthracite neutre, barres en verre fumé, liseré clair en haut des boutons. */
@@ -267,6 +312,11 @@
   --tint-dot: 70% 66%;
   --tint-bg: 28% 25%;
   --tint-text: 65% 84%;
+  /* pictogrammes : ceux du thème (Mistral : pixels colorés) ou les habituels (v0.21) */
+  --px-plain: contents;
+  --px-art: none;
+  --px-use-plain: inline;
+  --px-use-art: none;
 }
 
 /* Obsidian : verre volcanique. Noir violacé, une lueur violette en haut de la page, arêtes nettes, étiquettes en chasse fixe. */
@@ -378,6 +428,11 @@
   --tint-dot: 75% 70%;
   --tint-bg: 32% 25%;
   --tint-text: 75% 86%;
+  /* pictogrammes : ceux du thème (Mistral : pixels colorés) ou les habituels (v0.21) */
+  --px-plain: contents;
+  --px-art: none;
+  --px-use-plain: inline;
+  --px-use-art: none;
 }
 
 /* OLED : noir pur partout, tout est dessiné au trait. Pas d'ombre, coins serrés.
@@ -490,6 +545,11 @@
   --tint-dot: 90% 68%;
   --tint-bg: 35% 20%;
   --tint-text: 85% 86%;
+  /* pictogrammes : ceux du thème (Mistral : pixels colorés) ou les habituels (v0.21) */
+  --px-plain: contents;
+  --px-art: none;
+  --px-use-plain: inline;
+  --px-use-art: none;
 }
 
 /* Galet : pierre chaude et vert lichen. Contrôles en capsules qu'on enfonce, titres à empattements, pas d'ombre portée sur les cartes. */
@@ -601,7 +661,247 @@
   --tint-dot: 42% 68%;
   --tint-bg: 20% 27%;
   --tint-text: 40% 84%;
+  /* pictogrammes : ceux du thème (Mistral : pixels colorés) ou les habituels (v0.21) */
+  --px-plain: contents;
+  --px-art: none;
+  --px-use-plain: inline;
+  --px-use-art: none;
 }
+
+/* Mistral clair : papier chaud, encre noire et braise orange. Coins presque droits, pas de verre ni d'ombre
+   sur les boutons, étiquettes en JetBrains Mono, et les pictogrammes en pixels colorés du kit Mistral.
+   Dessins originaux inspirés du style de Mistral AI : ce thème n'est pas un produit officiel de Mistral AI. */
+[data-theme="mistral-clair"] {
+  color-scheme: light;
+  /* fond et surfaces */
+  --bg: #fbfbf8;
+  --bg-2: #f5f4ef;
+  --bg-3: #ebe9e0;
+  --surface: #ffffff;
+  --hover: rgba(24, 24, 27, .05);
+  --border: #e4e3de;
+  --border-strong: #8a877c;
+  --ambient: none;
+  /* textes */
+  --text: #18181b;
+  --text-2: #4d4d55;
+  --text-3: #66666e;
+  --link: #b8360a;
+  --selection: rgba(250, 80, 15, .2);
+  /* accent */
+  --accent: #c73a0a;
+  --accent-2: #a8300a;
+  --accent-text: #ffffff;
+  --accent-ink: var(--accent);
+  --accent-soft: rgba(250, 80, 15, .1);
+  --ring: rgba(250, 80, 15, .3);
+  --focus: #c73a0a;
+  /* états (texte posé dessus : --on-tone) */
+  --danger: #c4081d;
+  --ok: #1a7a3e;
+  --warn: #8d4a00;
+  --info: #1d55d0;
+  --on-tone: #ffffff;
+  /* IA */
+  --ai: #c73a0a;
+  --ai-2: #c4081d;
+  /* encre : messages, info-bulles, bouton envoyer */
+  --ink: #09090b;
+  --on-ink: #fafafa;
+  /* boutons, champs, étiquettes */
+  --btn-bg: #ebe9e0;
+  --btn-bg-hover: #e2dfd4;
+  --btn-shadow: none;
+  --btn-primary-shadow: none;
+  --field-bg: #ffffff;
+  --field-shadow: none;
+  --chip-bg: #ebe9e0;
+  --chip-text: #4d4d55;
+  --chip-line: transparent;
+  /* élément choisi (fichier ouvert, rubrique, discussion) */
+  --nav-on-bg: #ebe9e0;
+  --nav-on-text: #09090b;
+  --nav-on-shadow: none;
+  /* barres */
+  --rail-bg: #f5f4ef;
+  --bar-bg: #fbfbf8;
+  --bar-filter: none;
+  --dock-bg: #f5f4ef;
+  /* bulle de chat, interrupteurs, voile, défilement */
+  --bubble-bg: #09090b;
+  --bubble-text: #fafafa;
+  --switch-on: var(--accent-ink);
+  --switch-off: #8a877c;
+  --knob: #ffffff;
+  --knob-on: var(--surface);
+  --overlay: rgba(9, 9, 11, .42);
+  --scroll-thumb: rgba(24, 24, 27, .26);
+  /* profondeur */
+  --shadow-s: 0 1px 0 rgba(9, 9, 11, .06);
+  --shadow: 0 10px 28px rgba(9, 9, 11, .1);
+  --shadow-l: 0 22px 56px rgba(9, 9, 11, .16);
+  /* formes */
+  --radius-s: 2px;
+  --radius: 6px;
+  --radius-l: 12px;
+  --radius-ctl: 6px;
+  --radius-nav: 4px;
+  /* lettres */
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-title: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --title-weight: 600;
+  --title-track: -.025em;
+  --label-font: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --label-case: none;
+  --label-track: .02em;
+  /* code */
+  --code-bg: #f5f4ef;
+  --syn-keyword: #b8360a;
+  --syn-string: #1a7a3e;
+  --syn-number: #a14a00;
+  --syn-comment: #6b6b73;
+  --syn-function: #1d55d0;
+  --syn-type: #8a3ab9;
+  --syn-property: #4d4d55;
+  --syn-tag: #c4081d;
+  --syn-punct: #55555d;
+  /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
+  --graph-link: rgba(24, 24, 27, .2);
+  --graph-missing: #a1a1aa;
+  --graph-tag: #c73a0a;
+  --cat-1: #fa500f;
+  --cat-2: #ffaf01;
+  --cat-3: #e51301;
+  --cat-4: #ff8204;
+  --cat-5: #c4081d;
+  --cat-6: #71717b;
+  --tint-dot: 70% 45%;
+  --tint-bg: 55% 90%;
+  --tint-text: 50% 28%;
+  /* pictogrammes : ceux du thème (Mistral : pixels colorés) ou les habituels (v0.21) */
+  --px-plain: none;
+  --px-art: contents;
+  --px-use-plain: none;
+  --px-use-art: inline;
+}
+
+/* Mistral sombre : anthracite, texte blanc cassé et ambre chaud. Mêmes formes et pictogrammes que Mistral clair. */
+[data-theme="mistral-sombre"] {
+  color-scheme: dark;
+  /* fond et surfaces */
+  --bg: #1a1a1e;
+  --bg-2: #101013;
+  --bg-3: #2a2a2f;
+  --surface: #232327;
+  --hover: rgba(250, 250, 250, .06);
+  --border: #313135;
+  --border-strong: #7d7d86;
+  --ambient: none;
+  /* textes */
+  --text: #fafafa;
+  --text-2: #c4c4cc;
+  --text-3: #a3a3ad;
+  --link: #ff9a3d;
+  --selection: rgba(255, 130, 4, .3);
+  /* accent */
+  --accent: #ff8204;
+  --accent-2: #ffaf01;
+  --accent-text: #09090b;
+  --accent-ink: var(--accent);
+  --accent-soft: rgba(255, 130, 4, .16);
+  --ring: rgba(255, 130, 4, .34);
+  --focus: #ff8204;
+  /* états (texte posé dessus : --on-tone) */
+  --danger: #ff7b6b;
+  --ok: #5fd48a;
+  --warn: #ffc14d;
+  --info: #7cb6ff;
+  --on-tone: #101013;
+  /* IA */
+  --ai: #ffaf01;
+  --ai-2: #ff8204;
+  /* encre : messages, info-bulles, bouton envoyer */
+  --ink: #fafafa;
+  --on-ink: #09090b;
+  /* boutons, champs, étiquettes */
+  --btn-bg: #2a2a2f;
+  --btn-bg-hover: #333339;
+  --btn-shadow: none;
+  --btn-primary-shadow: none;
+  --field-bg: #101013;
+  --field-shadow: none;
+  --chip-bg: #2a2a2f;
+  --chip-text: #c4c4cc;
+  --chip-line: transparent;
+  /* élément choisi (fichier ouvert, rubrique, discussion) */
+  --nav-on-bg: #2a2a2f;
+  --nav-on-text: #fafafa;
+  --nav-on-shadow: none;
+  /* barres */
+  --rail-bg: #101013;
+  --bar-bg: #1a1a1e;
+  --bar-filter: none;
+  --dock-bg: #101013;
+  /* bulle de chat, interrupteurs, voile, défilement */
+  --bubble-bg: #fafafa;
+  --bubble-text: #09090b;
+  --switch-on: #4ade80;
+  --switch-off: #7d7d86; /* v0.20 : 3:1 au moins (WCAG 1.4.11) */
+  --knob: #fafafa;
+  --knob-on: var(--surface);
+  --overlay: rgba(0, 0, 0, .6);
+  --scroll-thumb: rgba(250, 250, 250, .24);
+  /* profondeur */
+  --shadow-s: 0 1px 0 rgba(0, 0, 0, .3);
+  --shadow: 0 12px 32px rgba(0, 0, 0, .5);
+  --shadow-l: 0 24px 60px rgba(0, 0, 0, .6);
+  /* formes */
+  --radius-s: 2px;
+  --radius: 6px;
+  --radius-l: 12px;
+  --radius-ctl: 6px;
+  --radius-nav: 4px;
+  /* lettres */
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-title: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --title-weight: 600;
+  --title-track: -.025em;
+  --label-font: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --label-case: none;
+  --label-track: .02em;
+  /* code */
+  --code-bg: #101013;
+  --syn-keyword: #ff8a4c;
+  --syn-string: #8bd99f;
+  --syn-number: #ffc14d;
+  --syn-comment: #9a9aa3;
+  --syn-function: #8ec3ff;
+  --syn-type: #d6a8ff;
+  --syn-property: #e4e4e7;
+  --syn-tag: #ff7b6b;
+  --syn-punct: #b4b4bc;
+  /* carte des notes, graphiques, pastilles teintées (hsl(teinte + ces deux valeurs)) */
+  --graph-link: rgba(250, 250, 250, .22);
+  --graph-missing: #71717b;
+  --graph-tag: #ffaf01;
+  --cat-1: #fa500f;
+  --cat-2: #ffaf01;
+  --cat-3: #e51301;
+  --cat-4: #ff8204;
+  --cat-5: #ff6b6b;
+  --cat-6: #9f9fa9;
+  --tint-dot: 70% 66%;
+  --tint-bg: 28% 25%;
+  --tint-text: 65% 84%;
+  /* pictogrammes : ceux du thème (Mistral : pixels colorés) ou les habituels (v0.21) */
+  --px-plain: none;
+  --px-art: contents;
+  --px-use-plain: none;
+  --px-use-art: inline;
+}
+
 
 /* Recherche web en arbre (v0.17, dans tous les thèmes depuis la 0.18.5). Pas de carte : un titre, une ligne
    verticale fine, une branche par recherche (ampoule, mots-clés qui brillent pendant la recherche, nombre de

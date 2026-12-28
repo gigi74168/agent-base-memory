@@ -23,12 +23,13 @@ import { keepViewport } from './viewport.js';
 import { loader, loaderNames, themeLoader } from './ai-thinking.js';
 import { avatarEl } from './avatar.js';
 import { profileSection, aiProfileSection } from './profile-ui.js';
+import { installMistralFx } from './mistral-fx.js';
 import { installSounds, soundPrefs, setSoundPrefs, playSound, PACKS, SOUNDS } from './sound.js';
 import { toggleRow, installTooltips, installShortcutSheet, installSparks, holdToConfirm, deleteButton, archiveButton, expandButton, bookmarkButton, liveKbd, passwordStrength, areaChart, calm } from './fx.js';
 import { appearanceSection } from './look.js';
 
 // ---------- petits outils ----------
-import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField, trapFocus, confirmBox } from './ui.js';
+import { $, ico, h, iconBtn, debounce, isMobile, fmtDate, fmtSize, LS, toast, downloadBlob, passwordField, trapFocus, confirmBox, glyph, swap } from './ui.js';
 import { popover, contextMenu, loadVendor } from './editors/common.js';
 const stripMd = (p) => p.replace(/\.md$/i, '');
 const isSlides = (p) => /\.slides\.md$/i.test(p);
@@ -123,6 +124,7 @@ async function boot() {
   installTooltips();
   installSparks();
   installSounds();
+  installMistralFx(); // v0.21 : gerbes de pixels du thème Mistral
   let st;
   try { st = await api('GET', '/api/auth/status'); } catch { st = null; }
   if (!st) return renderFatal();
@@ -144,7 +146,7 @@ function renderFatal() {
 
 // ---------- installation (1re fois) ----------
 function authShell(...kids) {
-  const card = h('form', { class: 'auth-card', autocomplete: 'on' }, h('img', { class: 'auth-logo', src: '/img/logo.svg', alt: '' }), ...kids);
+  const card = h('form', { class: 'auth-card', autocomplete: 'on' }, swap(h('img', { class: 'auth-logo', src: '/img/logo.svg', alt: '' }), 'logo', 'auth-logo'), ...kids);
   $('#root').replaceChildren(h('div', { class: 'auth-screen' }, card));
   return card;
 }
@@ -298,7 +300,7 @@ async function startApp() {
   const skip = document.querySelector('.skip-link');
   if (skip) skip.textContent = T('Aller au contenu');
   const ribbon = h('nav', { class: 'ribbon', 'aria-label': T('Menu') },
-    h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' }, onclick: () => go('/') }),
+    Object.assign(swap(h('img', { class: 'logo', src: '/img/logo.svg', alt: T('Accueil'), style: { cursor: 'pointer' } }), 'logo', 'logo'), { onclick: () => go('/') }),
     iconBtn('sidebar', T('Afficher/masquer les fichiers (Ctrl+B)'), () => toggleLeft()),
     iconBtn('folder', T('Explorateur de fichiers (Ctrl+Maj+E)'), () => go('/browse'), { 'data-nav': 'browse' }),
     iconBtn('search', T('Rechercher (Ctrl+K)'), () => palette(), { 'data-tour': 'search' }),
@@ -633,7 +635,7 @@ function showHome() {
   renderRightPanel();
   const recent = [...state.notes, ...state.files.filter((f) => f.kind !== 'image').map((f) => ({ ...f, title: f.name, isFile: true }))].sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 8);
   const body = h('div', { class: 'doc stagger' },
-    h('div', { class: 'home-hero' }, h('img', { src: '/img/logo.svg', alt: '' }), h('h1', { text: T('Ta mémoire') }), h('p', { text: T('Les notes que toi et tes agents partagez.') })),
+    h('div', { class: 'home-hero' }, swap(h('img', { src: '/img/logo.svg', alt: '' }), 'logo', 'hero-logo'), h('h1', { text: T('Ta mémoire') }), h('p', { text: T('Les notes que toi et tes agents partagez.') })),
     h('div', { class: 'stats' },
       h('div', { class: 'stat' }, h('b', { text: state.notes.length }), h('span', { text: T('notes') })),
       h('div', { class: 'stat' }, h('b', { text: state.files.filter((f) => f.kind !== 'image').length }), h('span', { text: T('fichiers') })),
@@ -815,7 +817,7 @@ async function renderLiveEditor(c, view) {
   });
   c.live = ed;
   const file = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: (e) => { [...e.target.files].forEach((f) => uploadImage(f, ed.shim)); e.target.value = ''; } });
-  const tb = (label, title, fn, extra = {}) => h('button', { class: 'icon-btn', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn, ...extra }, label);
+  const tb = (label, title, fn, extra = {}) => h('button', { class: 'icon-btn', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn, ...extra }, glyph(label));
   const headMenu = (e) => popover(e.currentTarget, [1, 2, 3].map((n) => ({ label: T('Titre {n}', { n }), icon: 'paper', hint: '#'.repeat(n), run: () => ed.prefix(`${'#'.repeat(n)} `) })), { label: T('Titre') });
   const bar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': T('Mise en forme') },
     tb('H', T('Titre'), headMenu, { 'data-act': 'heading' }),
@@ -857,7 +859,7 @@ function editorToolbar(ta, toggleSplit, extra = null) {
     ta.focus(); ta.dispatchEvent(new Event('input'));
   };
   const file = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: (e) => { [...e.target.files].forEach((f) => uploadImage(f, ta)); e.target.value = ''; } });
-  const tb = (label, title, fn, extra = {}) => h('button', { class: 'icon-btn', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn, ...extra }, label);
+  const tb = (label, title, fn, extra = {}) => h('button', { class: 'icon-btn', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick: fn, ...extra }, glyph(label));
   return h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': T('Mise en forme') },
     tb('B', T('Gras (Ctrl+B)'), wrapSel('**', '**', T('gras')), { 'data-act': 'bold' }),
     tb(h('i', { text: 'I' }), T('Italique (Ctrl+I)'), wrapSel('*', '*', T('italique')), { 'data-act': 'italic' }),

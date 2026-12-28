@@ -16,6 +16,9 @@
     { id: 'obsidian', name: 'Obsidian', desc: 'Roche noire, lueur violette', dark: true, barre: '#0e0b14', relief: '#251e35', loader: 'orbit' },
     { id: 'oled', name: 'OLED', desc: 'Noir pur, traits fins', dark: true, barre: '#000000', relief: '#1a1a1a', loader: 'pulse' },
     { id: 'galet', name: 'Galet', desc: 'Pierre chaude, vert lichen', dark: true, barre: '#1d1b18', relief: '#38332c', loader: 'wave' },
+    // v0.21 : thème Mistral (kit de Paul, dessins originaux inspirés du style de Mistral AI), pictogrammes en pixels
+    { id: 'mistral-clair', name: 'Mistral clair', desc: 'Papier chaud, braise orange, pixels', dark: false, barre: '#fbfbf8', relief: '#ebe9e0', loader: 'wave' },
+    { id: 'mistral-sombre', name: 'Mistral sombre', desc: 'Anthracite, ambre, pixels', dark: true, barre: '#1a1a1e', relief: '#2a2a2f', loader: 'wave' },
   ];
   // Thèmes retirés en 0.18.5. « appareil » : clair ou sombre selon l'appareil au moment du passage, puis c'est fixe.
   var ANCIENS = {

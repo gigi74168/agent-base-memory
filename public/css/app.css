@@ -1884,3 +1884,20 @@ html[data-base="shared"] .side-head { box-shadow: inset 0 -2px 0 var(--accent-in
 .version-diff .add { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .version-diff .del { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .version-diff .hunk { color: var(--text-2); }
+
+/* v0.21 : pictogrammes en pixels (thème Mistral). Le thème choisit le dessin visible avec ses variables :
+   --px-plain / --px-art pour les éléments HTML, --px-use-plain / --px-use-art pour les icônes. */
+.px-swap { display: contents; }
+.px-plain { display: var(--px-plain); }
+.px-art { display: var(--px-art); }
+.ic > use.u-plain { display: var(--px-use-plain); }
+.ic > use.u-art { display: var(--px-use-art); }
+.px-pict { display: block; flex: none; image-rendering: pixelated; }
+.px-pict.px-glyph { width: 18px; height: 18px; }
+.px-pict.px-loader { width: 20px; height: 20px; }
+.px-pict.px-badge { width: 32px; height: 32px; }
+.px-pict.logo { width: 28px; height: 28px; cursor: pointer; }
+.px-pict.auth-logo { width: 64px; height: 64px; margin: 0 auto; }
+.px-pict.hero-logo { width: 72px; height: 72px; }
+.px-sparks { position: fixed; inset: 0; pointer-events: none; z-index: 9999; }
+.px-sparks i { position: absolute; display: block; }

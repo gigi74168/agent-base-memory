@@ -1,7 +1,7 @@
 // Zone d'import : on y glisse des fichiers (ou on clique pour les choisir). Chaque fichier devient
 // une petite carte avec son type, sa taille et l'état de l'import (en cours, importé, erreur).
 import { T } from './i18n.js';
-import { h, ico, fmtSize } from './ui.js';
+import { h, ico, swap, fmtSize } from './ui.js';
 
 // Pastille de type : lettre et couleur pour Word, Excel, PowerPoint, PDF ; sinon une icône.
 const BADGES = {
@@ -11,13 +11,19 @@ const BADGES = {
   pdf: ['PDF', 'pdf'],
   md: ['M↓', 'md'],
 };
+const PIXEL_BADGES = { word: 'fichier-word', excel: 'fichier-excel', ppt: 'fichier-powerpoint', pdf: 'fichier-pdf', md: 'fichier-markdown' };
+const CODE = /^(?:js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|c|h|cpp|cs|php|sh|ps1|sql|json|yml|yaml|toml|css|scss|vue|svelte|swift|lua)$/;
 const ICONS = { png: 'gallery', jpg: 'gallery', jpeg: 'gallery', gif: 'gallery', webp: 'gallery', avif: 'gallery', svg: 'gallery', zip: 'archive', glb: 'pillar', gltf: 'pillar', stl: 'pillar', obj: 'pillar', '3mf': 'pillar', ply: 'pillar', html: 'globe', htm: 'globe' };
 
 export function fileBadge(name) {
   const ext = (name.includes('.') ? name.split('.').pop() : '').toLowerCase();
   const b = BADGES[ext];
-  if (b) return h('span', { class: `dz-badge ${b[1]}`, 'aria-hidden': 'true', text: b[0] });
-  return h('span', { class: 'dz-badge plain', 'aria-hidden': 'true' }, ico(ICONS[ext] || 'paper', 'ic-s'));
+  // v0.21 : thème Mistral : la pastille en pixels du kit
+  if (b) return swap(h('span', { class: `dz-badge ${b[1]}`, 'aria-hidden': 'true', text: b[0] }), PIXEL_BADGES[b[1]], 'px-badge');
+  const plain = h('span', { class: 'dz-badge plain', 'aria-hidden': 'true' }, ico(ICONS[ext] || (CODE.test(ext) ? 'code' : 'paper'), 'ic-s'));
+  // v0.21 : code et tableaux de projet ont aussi leur pastille en pixels (dessins ajoutés au kit)
+  if (/\.board\.json$/i.test(name)) return swap(plain, 'fichier-tableau', 'px-badge');
+  return CODE.test(ext) ? swap(plain, 'fichier-code', 'px-badge') : plain;
 }
 
 // Carte d'un fichier. set('busy' | 'ok' | 'err', message?)
