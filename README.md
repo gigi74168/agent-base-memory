@@ -61,7 +61,7 @@ Pour une installation durable, prends un fichier compose :
 | ZimaOS / CasaOS (App Store → Installer une application personnalisée) | [`compose/zimaos.yml`](compose/zimaos.yml) |
 | Portainer, Dockge, Linux, Raspberry Pi, autre NAS | [`docker-compose.yml`](docker-compose.yml) + `.env` facultatif |
 
-**Mettre à jour** : `docker compose pull && docker compose up -d`. L'appli te prévient quand une version sort. `latest` est la dernière version testée ; pour en figer une, mets un numéro comme `0.20.0`. Chaque version a sa page dans les [Releases](https://github.com/gigi74168/agent-base-memory/releases).
+**Mettre à jour** : `docker compose pull && docker compose up -d`. L'appli te prévient quand une version sort. `latest` est la dernière version testée ; pour en figer une, mets un numéro comme `0.21.0`. Chaque version a sa page dans les [Releases](https://github.com/gigi74168/agent-base-memory/releases).
 
 64 Mo de mémoire vive suffisent pour 1 000 notes ([configuration requise](docs/configuration-requise.md)). Pas à pas : [installation sur NAS et serveur](docs/installation-nas.md).
 
@@ -135,7 +135,7 @@ Détails : [docs/securite.md](docs/securite.md).
 
 - **Pensé pour le téléphone** : barre du bas collée au bord, appui long pour les menus, installable en appli (PWA).
 - **Accessible** : navigation au clavier, focus visible, « Aller au contenu », annonces pour les lecteurs d'écran, contrastes vérifiés, et l'option « réduire les animations » respectée partout.
-- **5 langues** (français, anglais, espagnol, italien, russe) et **5 thèmes** : Studio clair, Studio sombre, Obsidian, OLED et Galet. Bruitages discrets, coupés par défaut.
+- **5 langues** (français, anglais, espagnol, italien, russe) et **7 thèmes** : Studio clair, Studio sombre, Obsidian, OLED, Galet, et **Mistral** clair et sombre, avec ses pictogrammes en pixels colorés et ses polices Inter et JetBrains Mono. Bruitages discrets, coupés par défaut.
 - **Avatars personnalisés** pour chaque compte.
 - **Docker léger** multi-architecture : NAS, Raspberry Pi, serveur, PC.
 

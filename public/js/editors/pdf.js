@@ -4,7 +4,7 @@
 // et pages (tourner, déplacer, supprimer, ajouter une page blanche, ajouter un autre PDF).
 // À l'enregistrement, pdf-lib écrit un vrai PDF : les ajouts font partie des pages.
 import { T } from '../i18n.js';
-import { h, ico, iconBtn, isMobile, LS, toast, debounce, downloadBlob } from '../ui.js';
+import { h, ico, glyph, iconBtn, isMobile, LS, toast, debounce, downloadBlob } from '../ui.js';
 import { files, enc } from '../api.js';
 import { popover } from './common.js';
 
@@ -191,7 +191,7 @@ export async function pdfView(mount, { path, size, setState }) {
   const editBtn = h('button', { class: 'btn primary small pdf-edit', type: 'button', onclick: () => setEditing(!editing) });
   const undoBtn = iconBtn('arrow-left', T('Annuler (Ctrl+Z)'), () => doUndo(), { class: 'icon-btn pdf-undo' });
   const delBtn = iconBtn('trash', T('Supprimer l’élément choisi (Suppr)'), () => deleteSel(), { class: 'icon-btn pdf-del' });
-  const toolBtns = TOOLS.map(([id, label, glyph]) => h('button', { class: 'icon-btn pdf-tool', type: 'button', title: label, 'aria-label': label, 'data-tool': id, 'aria-pressed': 'false', onclick: () => setTool(id) }, h('span', { class: 'glyph', text: glyph })));
+  const toolBtns = TOOLS.map(([id, label, sign]) => h('button', { class: 'icon-btn pdf-tool', type: 'button', title: label, 'aria-label': label, 'data-tool': id, 'aria-pressed': 'false', onclick: () => setTool(id) }, glyph(h('span', { class: 'glyph', text: sign }))));
   const swatch = h('button', { class: 'icon-btn pdf-color', type: 'button', title: T('Couleur'), 'aria-label': T('Couleur'), onclick: (e) => colorMenu(e.currentTarget) }, h('span', { class: 'dot' }));
   const widthBtn = h('button', { class: 'btn ghost small pdf-width', type: 'button', title: T('Épaisseur ou taille du texte'), onclick: (e) => widthMenu(e.currentTarget) });
   const readTools = h('div', { class: 'pdf-group' },
@@ -493,7 +493,7 @@ export async function pdfView(mount, { path, size, setState }) {
 
   // --- pages : tourner, déplacer, supprimer, ajouter ---
   function pageTools(i) {
-    const btn = (glyph, label, fn, cls = '') => h('button', { class: `icon-btn ${cls}`, type: 'button', title: label, 'aria-label': label, onclick: fn }, typeof glyph === 'string' ? h('span', { class: 'glyph', text: glyph }) : glyph);
+    const btn = (sign, label, fn, cls = '') => h('button', { class: `icon-btn ${cls}`, type: 'button', title: label, 'aria-label': label, onclick: fn }, typeof sign === 'string' ? glyph(h('span', { class: 'glyph', text: sign })) : sign);
     return h('div', { class: 'pdf-page-tools', role: 'toolbar', 'aria-label': T('Page {n}', { n: i + 1 }) },
       h('span', { class: 'pdf-pt-num', text: T('Page {n}', { n: i + 1 }) }),
       btn('↻', T('Tourner la page'), () => { remember(); pages[i].rot = (pages[i].rot + 90) % 360; layout(); changed(); }),

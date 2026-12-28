@@ -3,7 +3,7 @@
 // et ce qui est prévu (en gris). Une fois la réponse finie, tout se replie en
 // « Réfléchi pendant 3,2 s », que l'on peut rouvrir. Composants originaux.
 import { T } from './i18n.js';
-import { h, ico } from './ui.js';
+import { h, ico, swap } from './ui.js';
 import { renderMarkdown } from './md.js';
 import { revealWords } from './ai-reveal.js';
 
@@ -33,7 +33,12 @@ const star = (x, y, r) => {
   const c = r * 0.14;
   return `M${x} ${y - r}C${x + c} ${y - c} ${x + c} ${y - c} ${x + r} ${y}C${x + c} ${y + c} ${x + c} ${y + c} ${x} ${y + r}C${x - c} ${y + c} ${x - c} ${y + c} ${x - r} ${y}C${x - c} ${y - c} ${x - c} ${y - c} ${x} ${y - r}Z`;
 };
+// v0.21 : dans le thème Mistral, la même animation en pixels chauds (kit de Paul)
+const PIXEL_LOADERS = { wave: 'vague', spin: 'rotation', stars: 'etoiles', infinity: 'infini', bounce: 'saut', bars: 'egaliseur', pulse: 'pulsation', orbit: 'orbite' };
 export function loader(kind = loaderKind()) {
+  return swap(plainLoader(kind), `reflexion-${PIXEL_LOADERS[kind] || 'vague'}`, 'px-loader');
+}
+function plainLoader(kind) {
   if (kind === 'spin') {
     return h('span', { class: 'ai-loader ai-loader-spin', 'aria-hidden': 'true', 'data-loader': 'spin' },
       ...Array.from({ length: 8 }, (_, i) => h('i', { style: { '--i': i } })));

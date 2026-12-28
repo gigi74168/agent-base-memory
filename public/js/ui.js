@@ -2,14 +2,61 @@
 import { LOCALE, T } from './i18n.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const ICONS = '/vendor/papicons.svg';
+// v0.21 : les pictogrammes en pixels du thème Mistral. Chaque icône porte les deux dessins ; le thème choisit
+// lequel se voit avec ses variables --px-use-plain / --px-use-art (aucun style réservé à un thème).
+export const PICTOS = '/vendor/mistral-pictos.svg';
+const SVGNS = 'http://www.w3.org/2000/svg';
 export function ico(name, cls = '') {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const s = document.createElementNS(SVGNS, 'svg');
   s.setAttribute('class', `ic ${cls}`.trim());
   s.setAttribute('aria-hidden', 'true');
-  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  const u = document.createElementNS(SVGNS, 'use');
   u.setAttribute('href', `${ICONS}#i-${name}`);
+  u.setAttribute('class', 'u-plain');
+  const a = document.createElementNS(SVGNS, 'use');
+  a.setAttribute('href', `${PICTOS}#i-${name}`);
+  a.setAttribute('class', 'u-art');
+  s.append(u, a);
+  return s;
+}
+// Un dessin du kit (m-…), à mettre à côté de l'élément habituel avec swap()
+export function pict(id, cls = '') {
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('class', `px-pict ${cls}`.trim());
+  s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS(SVGNS, 'use');
+  u.setAttribute('href', `${PICTOS}#m-${id}`);
   s.append(u);
   return s;
+}
+// L'élément habituel, ou le dessin en pixels quand le thème le demande (--px-plain / --px-art)
+export function swap(plain, id, cls = '') {
+  if (!id) return plain;
+  const wrap = document.createElement('span');
+  wrap.className = 'px-swap';
+  const a = document.createElement('span'); a.className = 'px-plain';
+  a.append(plain);
+  const b = document.createElement('span'); b.className = 'px-art'; b.setAttribute('aria-hidden', 'true');
+  b.append(pict(id, cls));
+  wrap.append(a, b);
+  return wrap;
+}
+// Les symboles des barres d'outils (lettres et signes) → leur dessin dans le kit Mistral
+const GLYPHS = { H: 'sym-titre', B: 'sym-gras', G: 'sym-gras', I: 'sym-italique', S: 'sym-souligne', Tx: 'sym-effacer-format',
+  '•': 'sym-liste', '1.': 'sym-liste-num', '❝': 'sym-citation', '[[': 'sym-lien-note', '↶': 'sym-annuler', '↷': 'sym-retablir',
+  '⇤': 'sym-align-gauche', '⇔': 'sym-centrer-doc', '≡': 'sym-centrer-word', '⇥': 'sym-align-droite', '☰': 'sym-justifier-word',
+  '⇠': 'sym-retrait-moins', '⇢': 'sym-retrait-plus', '—': 'sym-separateur', 'Σ': 'sym-somme', 'A→Z': 'sym-trier', '||': 'sym-deux-colonnes',
+  '↑': 'sym-monter', '⌖': 'sym-pdf-selection', '✎': 'sym-pdf-dessin', '▮': 'sym-pdf-surligner', '▭': 'sym-pdf-rectangle', '◯': 'sym-pdf-rond',
+  '➜': 'sym-pdf-fleche', T: 'sym-pdf-texte', '↻': 'sym-pdf-tourner' };
+export function glyph(label) {
+  const el = typeof label === 'string' ? null : label;
+  if (el && !(el instanceof Element)) return label;
+  const text = (el ? el.textContent : String(label)).trim();
+  let id = GLYPHS[text];
+  if (el?.classList.contains('dx-swatch')) id = el.classList.contains('mark') ? 'sym-surligner-word' : 'sym-couleur-texte';
+  else if (text === 'ab' && el?.tagName === 'S') id = 'sym-barre';
+  if (!id) return label;
+  return swap(el || document.createTextNode(text), id, 'px-glyph');
 }
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);

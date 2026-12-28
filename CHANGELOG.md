@@ -2,6 +2,18 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numéros en [SemVer](https://semver.org/lang/fr/).
 
+## [0.21.0] - 2026-12-28
+
+### Ajouté
+- **Thème Mistral**, clair et sombre, fait à partir du kit « Style Mistral » : papier chaud ou anthracite, cinq couleurs chaudes (or, orange, braise, rouge, carmin), coins presque droits, boutons sans verre ni ombre, polices **Inter** et **JetBrains Mono** (étiquettes).
+- **Pictogrammes en pixels** quand le thème Mistral est actif : les 73 icônes de l'appli, les symboles des barres d'outils (notes, document, Word, tableur, présentation, PDF), les pastilles de fichiers (Word, Excel, PowerPoint, PDF, Markdown, code, tableaux de projet), les 8 animations « l'IA réfléchit » et le logo. Les autres thèmes gardent leurs icônes.
+- **Gerbe de pixels chauds** au clic sur un bouton principal, dans le thème Mistral (rien avec « réduire les animations »).
+- Trois dessins ajoutés au kit : pastille « code », pastille « tableau de projet » et le caillou de l'appli en pixels.
+
+### Modifié
+- Le lien « Aller au contenu » prend la couleur de focus du thème (son contour était trop pâle avec un accent clair).
+- Tests navigateur mis à jour pour la v0.20 : menu d'un chat (archiver, exporter) et sons coupés par défaut. Ils bloquaient la publication de la 0.20.0.
+
 ## [0.20.0] - 2026-12-25
 
 Version tirée de l'audit critique de la v0.18.6, puis relue trois fois par un deuxième relecteur.

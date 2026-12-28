@@ -15,7 +15,7 @@ import { seedEditors } from './demo-content.mjs';
 test.use({ actionTimeout: 8000 });
 const H = { 'X-ABM': '1' };
 const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
-const THEMES = { 'studio-clair': true, 'studio-sombre': false, obsidian: false, oled: false, galet: false }; // clair ?
+const THEMES = { 'studio-clair': true, 'studio-sombre': false, obsidian: false, oled: false, galet: false, 'mistral-clair': true, 'mistral-sombre': false }; // clair ? (v0.21 : + Mistral)
 const F = '```';
 const ANSWER = `Voici ce que j'ai trouvé dans tes **notes** [1], avec un [lien](https://exemple.fr) et du \`code\`.
 
@@ -374,7 +374,7 @@ test('barre du navigateur, anciens thèmes et réglages d\'Apparence par-dessus'
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'studio-clair');
-  await expect(page.locator('.theme-card')).toHaveCount(5);
+  await expect(page.locator('.theme-card')).toHaveCount(7);
   for (const id of Object.keys(THEMES)) {
     await page.locator(`.theme-card[data-theme-id="${id}"]`).click();
     await expect(html).toHaveAttribute('data-theme', id);

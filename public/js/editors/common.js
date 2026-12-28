@@ -1,6 +1,6 @@
 // Outils communs aux éditeurs : types de fichiers, chargement des bibliothèques, enregistrement automatique.
 import { T } from '../i18n.js';
-import { h, ico, debounce, toast } from '../ui.js';
+import { h, ico, glyph, debounce, toast } from '../ui.js';
 
 export const KINDS = {
   note: { label: T('Note'), icon: 'paper' },
@@ -118,7 +118,7 @@ export function conflictBanner(text, { onTheirs, onMine }) {
 // Bouton de barre d'outils qui ne vole pas le focus de l'éditeur
 export function tool(label, title, onclick, extra = {}) {
   return h('button', { class: 'icon-btn tb', type: 'button', title, 'aria-label': title, onmousedown: (e) => e.preventDefault(), onclick, ...extra },
-    typeof label === 'string' && label.startsWith('i:') ? ico(label.slice(2), 'ic-s') : label);
+    typeof label === 'string' && label.startsWith('i:') ? ico(label.slice(2), 'ic-s') : glyph(label));
 }
 export const sep = () => h('span', { class: 'sep' });
 

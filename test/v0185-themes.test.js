@@ -15,7 +15,7 @@ const root = new URL('../', import.meta.url).pathname;
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const walk = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (['vendor', 'i18n'].includes(e.name) ? [] : walk(`${d}/${e.name}`)) : [`${d}/${e.name}`]));
 const noComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-const KEPT = ['studio-clair', 'studio-sombre', 'obsidian', 'oled', 'galet'];
+const KEPT = ['studio-clair', 'studio-sombre', 'obsidian', 'oled', 'galet', 'mistral-clair', 'mistral-sombre'];
 const GONE = ['studio', 'paul', 'paul-clair', 'paul-sombre', 'basique', 'github'];
 
 // ---------- lecture de themes.css ----------
@@ -46,7 +46,7 @@ const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (
 const lum = (c) => { const [r, g, b] = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-test('les 5 thèmes gardés, et le même jeu complet de variables pour chacun', () => {
+test('les 7 thèmes (5 gardés + Mistral clair et sombre en v0.21), et le même jeu complet de variables pour chacun', () => {
   assert.deepEqual(THEMES, KEPT);
   assert.deepEqual(Object.keys(blocks).sort(), [...KEPT].sort());
   assert.ok(KEPT.includes(DEFAULT_THEME));
@@ -175,7 +175,7 @@ test('une couleur d\'accent choisie à la main reste lisible dans tous les thèm
     // changer de thème recalcule l'accent ; revenir à « celle du thème » enlève tout
     b.look({ accent: '#eab308' });
     const before = b.props['--link'];
-    b.themes.apply(id === 'studio-clair' ? 'oled' : 'studio-clair');
+    b.themes.apply(globalThis.abmThemes.get(id).dark ? 'studio-clair' : 'oled'); // v0.21 : vers un thème de l'autre famille (clair ↔ sombre)
     assert.notEqual(b.props['--link'], before);
     b.look({});
     assert.deepEqual(Object.keys(b.props), []);
